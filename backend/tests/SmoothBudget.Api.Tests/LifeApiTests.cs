@@ -128,7 +128,9 @@ public partial class LifeApiTests(TestApp app) : IClassFixture<TestApp>
         foreach (var table in tables)
         {
             var column = db.Model.GetEntityTypes().First(e => e.GetTableName() == table).FindProperty("HouseholdId") is not null ? "HouseholdId" : "HouseholdAId";
-            var left = await db.Database.SqlQueryRaw<int>($"SELECT count(*)::int AS \"Value\" FROM \"{table}\" WHERE \"{column}\" = {{0}}", me.HouseholdId).SingleAsync();
+            // The table and column names come from the EF model, never from input; the household id is a parameter.
+            var sql = "SELECT count(*)::int AS \"Value\" FROM \"" + table + "\" WHERE \"" + column + "\" = {0}";
+            var left = await db.Database.SqlQueryRaw<int>(sql, me.HouseholdId).SingleAsync();
             Assert.True(left == 0, $"{table} still has {left} rows for the deleted copy");
         }
     }
