@@ -57,7 +57,7 @@ Also:
 
 ## What's next
 
-Version 1.0 (the [`v1.0` tag](../../releases/tag/v1.0)) is the app described above, and it's what the live site and demo run.
+Version 1.0 (the [`v1.0` tag](../../releases/tag/v1.0)) is Smooth Budget as it first shipped.
 
 Next, Smooth Budget grows into **Smooth Life**: one app and account with connected sub apps that share one timeline and one task list:
 - **Days:** a calendar.
@@ -65,7 +65,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-That work happens on its own branch, so the live site keeps running 1.0 until it's ready. Fixes and polish to Smooth Budget still land here as they come.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands.
 
 ## Stack
 
