@@ -35,6 +35,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<FriendInvite> FriendInvites => Set<FriendInvite>();
     public DbSet<HouseholdLink> HouseholdLinks => Set<HouseholdLink>();
     public DbSet<ConnectionShare> ConnectionShares => Set<ConnectionShare>();
+    public DbSet<Pet> Pets => Set<Pet>();
+    public DbSet<CareRoutine> CareRoutines => Set<CareRoutine>();
+    public DbSet<CareLog> CareLogs => Set<CareLog>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -207,6 +210,38 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             // One row per sharer, link, sub app and item: turning it on again reuses it.
             e.HasIndex(x => new { x.LinkId, x.HouseholdId, x.App, x.ItemId }).IsUnique().AreNullsDistinct(false);
             e.HasIndex(x => x.ToHouseholdId);
+        });
+
+        b.Entity<Pet>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Name).HasMaxLength(60);
+            e.Property(x => x.Species).HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<CareRoutine>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Name).HasMaxLength(60);
+            e.Property(x => x.Template).HasMaxLength(20);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<CareLog>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Outcome).HasMaxLength(20);
+            e.Property(x => x.Prey).HasMaxLength(60);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.Property(x => x.LengthInches).HasPrecision(6, 1);
+            e.Property(x => x.WeightGrams).HasPrecision(9, 1);
+            // A routine or pet that's deleted takes its log with it.
+            e.HasOne<CareRoutine>().WithMany().HasForeignKey(x => x.RoutineId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.HouseholdId, x.On });
         });
 
         b.Entity<PartnerArrangement>(e =>

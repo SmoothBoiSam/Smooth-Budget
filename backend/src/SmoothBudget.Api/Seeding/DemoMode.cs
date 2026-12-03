@@ -48,6 +48,7 @@ public static class DemoMode
                 return Results.Problem("Couldn't start the demo. Try again.", statusCode: StatusCodes.Status500InternalServerError);
             }
             await seeder.SeedHouseholdAsync(household.Id, ct);
+            await DemoPets.SeedAsync(db, household, clock, ct); // saved with the people, next
             await DemoPeople.SeedAsync(db, household, clock, ct);
             await signIn.SignInAsync(user, isPersistent: false); // gone when the browser closes, like the copy a day later
             logs.CreateLogger("Demo").LogInformation("Started a demo copy ({Alive} alive)", alive + 1);
@@ -100,6 +101,9 @@ public static class DemoMode
     private static async Task DeleteOneAsync(AppDbContext db, Guid id, CancellationToken ct)
     {
         await db.ConnectionShares.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.CareLogs.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.CareRoutines.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.Pets.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.Transactions.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.PartnerArrangements.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.FriendInvites.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

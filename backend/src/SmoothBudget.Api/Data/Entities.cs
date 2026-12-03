@@ -63,6 +63,13 @@ public class Household
     /// </summary>
     public DateTime? BillLinesSplitUtc { get; set; }
 
+    /// <summary>
+    /// Pets (DECISIONS.md 340): a trip's first day still counts as home when you report at or after this time. Null: noon.
+    /// </summary>
+    public TimeOnly? HomeReportAfter { get; set; }
+    /// <summary>Pets (DECISIONS.md 340): a trip's last day still counts as home when you're released by this time. Null: 6 PM.</summary>
+    public TimeOnly? HomeReleaseBefore { get; set; }
+
     /// <summary>A copy of the demo started from the sign-in screen (DECISIONS.md 213): deleted after this time. Null for real households.</summary>
     public DateTime? DemoUntilUtc { get; set; }
 
@@ -686,4 +693,75 @@ public class ConnectionShare
     public ShareStatus Status { get; set; }
     public DateTime CreatedUtc { get; set; }
     public DateTime? AnsweredUtc { get; set; }
+}
+
+/// <summary>A pet in Smooth Pets (Smooth Life plan 5.1, DECISIONS.md 340).</summary>
+public class Pet
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public required string Name { get; set; }
+    /// <summary>"cat", "dog", "snake" or "other". Picks the icon and the weight unit (pounds for cats and dogs, grams otherwise).</summary>
+    public required string Species { get; set; }
+    public DateOnly? Birthday { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// Something you do for one or more pets on a schedule (plan 5.1, DECISIONS.md 340): scooping litter, clipping nails,
+/// feeding the snake. Its next date is worked out every time from the rule and the care log, planned on a day you're home.
+/// </summary>
+public class CareRoutine
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public required string Name { get; set; }
+    /// <summary>The template it started from ("scoop", "litter", "nails", "feed", "vet", "meds") or "custom".</summary>
+    public required string Template { get; set; }
+    /// <summary>Fixed dates (EveryDays, Weekly, Monthly, Yearly) or counted from the last time it was done (AfterDone).</summary>
+    public SmoothBudget.Core.Recurrence.RepeatKind Repeat { get; set; }
+    /// <summary>Every N days (EveryDays, AfterDone).</summary>
+    public int Every { get; set; } = 1;
+    /// <summary>Where an every-N-days schedule counts from.</summary>
+    public DateOnly? Anchor { get; set; }
+    /// <summary>Weekly: the days of the week (0 = Sunday).</summary>
+    public List<int> Weekdays { get; set; } = [];
+    /// <summary>Monthly or yearly: the day of the month (-1 = the last day).</summary>
+    public int Day { get; set; } = 1;
+    /// <summary>Yearly: the month.</summary>
+    public int Month { get; set; } = 1;
+    /// <summary>How many days early or late it can be done (plan 4.1.1).</summary>
+    public int FlexEarly { get; set; }
+    public int FlexLate { get; set; }
+    /// <summary>The pets it's for. Empty: the household (a shared litter box).</summary>
+    public List<Guid> PetIds { get; set; } = [];
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// One entry in the care log (plan 5.1, DECISIONS.md 340): a routine done, refused (a snake that wouldn't eat) or skipped,
+/// or something you noted about a pet (a shed, a weight). Done entries move the routine's next date; a refusal doesn't.
+/// </summary>
+public class CareLog
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    /// <summary>The routine it's for. Null: a note about a pet (a shed or a weight).</summary>
+    public Guid? RoutineId { get; set; }
+    /// <summary>The pet it's about. Null: a routine done for all its pets at once.</summary>
+    public Guid? PetId { get; set; }
+    /// <summary>"care" (a routine), "shed" or "weight".</summary>
+    public required string Kind { get; set; }
+    public DateOnly On { get; set; }
+    /// <summary>"done", "refused" or "skipped".</summary>
+    public required string Outcome { get; set; }
+    /// <summary>Who logged it (shown as "you" or their name). Null: imported.</summary>
+    public Guid? ByUserId { get; set; }
+    /// <summary>What was offered, for a feed ("small rat").</summary>
+    public string? Prey { get; set; }
+    public decimal? LengthInches { get; set; }
+    public decimal? WeightGrams { get; set; }
+    public string? Notes { get; set; }
+    public DateTime CreatedUtc { get; set; }
 }

@@ -76,6 +76,72 @@ export const icons = {
       <circle cx="14.2" cy="14" r="0.9" fill={C.blush} />
     </>,
   ),
+  /** A paw with pink beans: the Pets app, its widget on Home, and pet care on Tasks (DECISIONS.md 340). */
+  pets: art(
+    <>
+      {outlined(
+        <>
+          <path d="M16 14.5c4.6 0 8.6 4.4 8.6 8.4 0 3.2-2.6 4.6-5 4.1-1.5-.3-2.4-.9-3.6-.9s-2.1.6-3.6.9c-2.4.5-5-.9-5-4.1 0-4 4-8.4 8.6-8.4z" fill={C.body} />
+          <ellipse cx="6.6" cy="14.2" rx="2.7" ry="3.3" transform="rotate(-20 6.6 14.2)" fill={C.body} />
+          <ellipse cx="12" cy="8.2" rx="2.7" ry="3.4" transform="rotate(-8 12 8.2)" fill={C.body} />
+          <ellipse cx="20" cy="8.2" rx="2.7" ry="3.4" transform="rotate(8 20 8.2)" fill={C.body} />
+          <ellipse cx="25.4" cy="14.2" rx="2.7" ry="3.3" transform="rotate(20 25.4 14.2)" fill={C.body} />
+        </>,
+      )}
+      <ellipse cx="16" cy="21.6" rx="3.4" ry="2.4" fill={C.blush} />
+      <circle cx="12" cy="8.6" r="1.1" fill={C.blush} />
+      <circle cx="20" cy="8.6" r="1.1" fill={C.blush} />
+    </>,
+  ),
+  /** A cat's head, like the logo's: a cat on Pets. */
+  cat: art(
+    <>
+      {outlined(<path d="M5.5 15.5V5l6.2 4.6h8.6L26.5 5v10.5c0 6.6-4.8 11-10.5 11s-10.5-4.4-10.5-11z" fill={C.body} />)}
+      <circle cx="11.6" cy="16" r="1.7" fill={C.coin} />
+      <circle cx="20.4" cy="16" r="1.7" fill={C.coin} />
+      <path d="M14.8 19.6h2.4L16 21z" fill={C.blush} />
+      <circle cx="9.4" cy="20" r="1" fill={C.blush} />
+      <circle cx="22.6" cy="20" r="1" fill={C.blush} />
+    </>,
+  ),
+  /** A coiled snake: a snake on Pets. */
+  snake: art(
+    <>
+      <path d="M6 25.5h15.5a4.6 4.6 0 0 0 0-9.2h-11a4.6 4.6 0 0 1 0-9.2H19" fill="none" stroke={C.line} strokeWidth={7.4} strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M6 25.5h15.5a4.6 4.6 0 0 0 0-9.2h-11a4.6 4.6 0 0 1 0-9.2H19" fill="none" stroke={C.body} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M10 25.5h2M17 16.3h2M8 7.1h2" stroke={C.coin} strokeWidth={2} strokeLinecap="round" />
+      {outlined(<ellipse cx="22.5" cy="7.1" rx="4" ry="3.2" fill={C.body} />)}
+      <circle cx="23.6" cy="6.2" r="0.9" fill={C.line} />
+      <path d="M26.4 7.4l2.4.2m-.5-1.2.5 1.2-.6 1" fill="none" stroke={C.red} strokeWidth={0.9} strokeLinecap="round" />
+    </>,
+  ),
+  /** A calendar with a heart: Care, the routines on Pets. */
+  care: art(
+    <>
+      {outlined(
+        <>
+          <rect x="4.5" y="6" width="23" height="21.5" rx="3.5" fill={C.body} />
+          <rect x="9" y="3.5" width="3" height="5.5" rx="1.5" fill={C.ring} />
+          <rect x="20" y="3.5" width="3" height="5.5" rx="1.5" fill={C.ring} />
+        </>,
+      )}
+      <rect x="6.5" y="10.5" width="19" height="2" rx="1" fill={C.ring} />
+      <path d="M16 24.2s-5.2-3-5.2-6.4a2.7 2.7 0 0 1 5.2-1 2.7 2.7 0 0 1 5.2 1c0 3.4-5.2 6.4-5.2 6.4z" fill={C.blush} />
+    </>,
+  ),
+  /** An open notebook: the care log on Pets. */
+  log: art(
+    <>
+      {outlined(
+        <>
+          <path d="M3.5 7.5c4-1.6 8.2-1.4 12.5 1v19c-4.3-2.4-8.5-2.6-12.5-1z" fill={C.body} />
+          <path d="M28.5 7.5c-4-1.6-8.2-1.4-12.5 1v19c4.3-2.4 8.5-2.6 12.5-1z" fill={C.body} />
+        </>,
+      )}
+      <path d="M6.5 12.5c2.3-.6 4.6-.4 6.5.5M6.5 17c2.3-.6 4.6-.4 6.5.5M19 13c1.9-.9 4.2-1.1 6.5-.5M19 17.5c1.9-.9 4.2-1.1 6.5-.5" fill="none" stroke={C.ring} strokeWidth={1.6} strokeLinecap="round" />
+      <path d="M21 21.5h4v6.5l-2-1.5-2 1.5z" fill={C.coin} />
+    </>,
+  ),
   tasks: art(
     <>
       {outlined(

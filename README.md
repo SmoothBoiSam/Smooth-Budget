@@ -10,8 +10,8 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 ## What it does
 
 The app shows the name **Smooth Life** (the first step toward the apps in "What's next") and opens on **Home**:
-- **Tasks:** everything that needs you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, and someone asking to share with you. Done things drop off.
-- **Apps:** a widget per app, two to a row, each showing the one thing that app is about; tap it to open the app. Budget is the only one so far: its widget shows Left to Spend in a small ring, with a count of Budget's tasks.
+- **Tasks:** everything that needs you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, someone asking to share with you, and pet care that's due or overdue. Done things drop off.
+- **Apps:** a widget per app, two to a row, each showing the one thing that app is about; tap it to open the app. Budget's shows Left to Spend in a small ring, and Pets' shows the care that's next. Each has a count of its tasks.
 - A gear at the top opens **Settings** for the whole app.
 
 There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level.
@@ -40,6 +40,15 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
     - Disconnecting a bank asks whether to keep its accounts as closed history, keep tracking them, or delete them.
     - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Debt, Savings and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its savings share and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
 
+**Pets** (Smooth Pets), with its own pages under `#/pets`:
+- **Up next:** care that's due, overdue or coming in the next few days, with a **Done** button on what's due.
+- **Pets:** each pet's kind (cat, dog, snake or other), birthday and age, notes, latest weight (pounds for cats and dogs, grams otherwise) and, for a snake, the last shed. Log a weight or a shed from its page.
+- **Care:** routines started from a template (scoop the litter, change the litter, clip nails, feed, vet checkup, monthly meds, or your own), each on a fixed schedule (every N days, weekly, monthly, yearly) or counted from the last time it was done, with leeway early and late.
+  - Each is planned on a day you're home, worked out from the trips on your imported schedule: a trip's middle days are away, and its first and last days count as home when you report late enough or are released early enough. When nothing in its window works, it goes to the closest home day and says how late or early that is.
+  - Log it **done**, **skipped**, or for a feed **refused** (with what was offered). A refusal doesn't restart the count: the next try is planned a few days on.
+- **Log:** everything done, refused, skipped or noted, newest first. Tap an entry to remove it.
+- **Settings** (the gear): when a trip's first and last days count as home (report at or after noon, released by 6 PM, by default).
+
 Opened from Home's Tasks:
 - **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
 - **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings.
@@ -58,7 +67,7 @@ Also:
 - It installs to a phone's home screen.
 - When offline, Budget and Home's Budget widget show the last known numbers, and Home says its tasks will show once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
-- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to.
+- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue.
 
 ## What's next
 
@@ -70,7 +79,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, and sharing between linked people.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, and the first part of Pets. Pets' history import, charts, feeding guide and sharing a pet come next.
 
 ## Stack
 
@@ -219,7 +228,8 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
-| Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests), each merged from every sub app's sources; shared items carry `sharedBy` |
+| Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, pet care and birthdays, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests, pet care), each merged from every sub app's sources; shared items carry `sharedBy` |
+| Pets | `Pets/` | `GET /api/pets` (pets, routines with their next planned day, the latest 100 log entries, settings and templates); `POST`/`PUT`/`DELETE` on `/api/pets/pets`, `/api/pets/routines` and `/api/pets/log`, and `PUT /api/pets/settings`, each answering with the whole overview |
 
 ## Hosting
 

@@ -103,11 +103,14 @@ builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.A
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.PaydayTimelineSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.BillTimelineSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.CardDueTimelineSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Pets.PetTimelineSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.TaskListService>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.ReviewTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.PayTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.ShareRequestTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.BudgetNoticeTaskSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Pets.PetCareTaskSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Pets.PetsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Shared.SharingService>();
 builder.Services.AddSingleton<BudgetRefreshTracker>();
 builder.Services.AddScoped<AutoBudgetService>();
@@ -208,6 +211,7 @@ SmoothBudget.Api.Savings.SavingsEndpoints.MapSavingsEndpoints(app);
 SmoothBudget.Api.Payday.PaydayEndpoints.MapPaydayEndpoints(app);
 SmoothBudget.Api.Notifications.NotificationEndpoints.MapNotificationEndpoints(app);
 SmoothBudget.Api.Life.LifeEndpoints.MapLifeEndpoints(app);
+SmoothBudget.Api.Pets.PetsEndpoints.MapPetsEndpoints(app);
 app.MapGet("/api/home/summary", (HttpContext ctx, HomeSummaryService svc, CancellationToken ct) => svc.GetAsync(ctx.User.HouseholdId(), ct))
     .RequireAuthorization();
 

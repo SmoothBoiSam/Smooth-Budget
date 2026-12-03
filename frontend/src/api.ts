@@ -1701,3 +1701,120 @@ export const lifeApi = {
   },
   tasks: () => request<LifeTask[]>('GET', '/tasks'),
 }
+
+// ---- Smooth Pets (DECISIONS.md 340) ----
+
+export type Species = 'cat' | 'dog' | 'snake' | 'other'
+export type RepeatKind = 'EveryDays' | 'Weekly' | 'Monthly' | 'Yearly' | 'AfterDone'
+export type PlanFit = 'Home' | 'Maybe' | 'Outside' | 'NoHomeDay'
+
+export type CareTemplate = { key: string; name: string; for: string; repeat: RepeatKind; every: number; day: number; month: number; flexEarly: number; flexLate: number }
+
+export type PetInfo = {
+  id: string
+  name: string
+  species: Species
+  birthday: string | null
+  notes: string | null
+  /** The latest weight logged, and when. */
+  weightGrams: number | null
+  weighedOn: string | null
+  lastShed: string | null
+}
+
+/** When a routine is next planned: on a home day near its ideal day (plan 4.1.1). */
+export type CarePlan = {
+  ideal: string
+  planned: string | null
+  windowStart: string
+  windowEnd: string
+  fit: PlanFit
+  daysOutside: number
+  daysUntil: number
+  /** "Due today", "2 days overdue". */
+  label: string
+  /** Refused last time: this is another try. */
+  retry: boolean
+}
+
+export type CareRoutineInfo = {
+  id: string
+  name: string
+  template: string
+  repeat: RepeatKind
+  every: number
+  anchor: string | null
+  weekdays: number[]
+  day: number
+  month: number
+  flexEarly: number
+  flexLate: number
+  petIds: string[]
+  lastDone: string | null
+  lastRefused: string | null
+  next: CarePlan
+}
+
+export type CareLogEntry = {
+  id: string
+  routineId: string | null
+  petId: string | null
+  kind: 'care' | 'shed' | 'weight'
+  on: string
+  outcome: 'done' | 'refused' | 'skipped'
+  byYou: boolean
+  prey: string | null
+  lengthInches: number | null
+  weightGrams: number | null
+  notes: string | null
+}
+
+export type PetsOverview = {
+  today: string
+  pets: PetInfo[]
+  routines: CareRoutineInfo[]
+  log: CareLogEntry[]
+  settings: { reportAfter: string; releaseBefore: string }
+  templates: CareTemplate[]
+}
+
+export type PetInput = { name: string; species: Species; birthday: string | null; notes: string | null }
+export type RoutineInput = {
+  name: string
+  template: string
+  repeat: RepeatKind
+  every: number
+  anchor: string | null
+  weekdays: number[]
+  day: number
+  month: number
+  flexEarly: number
+  flexLate: number
+  petIds: string[]
+  lastDone?: string | null
+}
+export type LogInput = {
+  routineId?: string | null
+  petId?: string | null
+  kind: 'care' | 'shed' | 'weight'
+  on: string
+  outcome?: 'done' | 'refused' | 'skipped'
+  prey?: string | null
+  lengthInches?: number | null
+  weightGrams?: number | null
+  notes?: string | null
+}
+
+/** Every change answers with the whole overview, so the screens show the new plan at once. */
+export const petsApi = {
+  overview: () => request<PetsOverview>('GET', '/pets'),
+  addPet: (p: PetInput) => request<PetsOverview>('POST', '/pets/pets', p),
+  updatePet: (id: string, p: PetInput) => request<PetsOverview>('PUT', `/pets/pets/${id}`, p),
+  deletePet: (id: string) => request<PetsOverview>('DELETE', `/pets/pets/${id}`),
+  addRoutine: (r: RoutineInput) => request<PetsOverview>('POST', '/pets/routines', r),
+  updateRoutine: (id: string, r: RoutineInput) => request<PetsOverview>('PUT', `/pets/routines/${id}`, r),
+  deleteRoutine: (id: string) => request<PetsOverview>('DELETE', `/pets/routines/${id}`),
+  log: (l: LogInput) => request<PetsOverview>('POST', '/pets/log', l),
+  deleteLog: (id: string) => request<PetsOverview>('DELETE', `/pets/log/${id}`),
+  settings: (reportAfter: string, releaseBefore: string) => request<PetsOverview>('PUT', '/pets/settings', { reportAfter, releaseBefore }),
+}
