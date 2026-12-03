@@ -3,6 +3,7 @@ import { ApiError, debtApi, payBadge, paydayApi, savingsApi, type DebtSummary, t
 import { icons } from './icons'
 import { useRemembered, useResume } from './offline'
 import { Card, Caret, Chevron, ErrorNotice, Page, PageHeader, Row as MenuRow, Rows } from './ui'
+import { TODAY_BACK } from './today'
 import { formatCents, formatDay } from './format'
 import { finished, weekday } from './paycheck'
 
@@ -48,7 +49,7 @@ export default function PaydayScreen({ onSignedOut, onOpenItems }: { onSignedOut
 
   return (
     <Page>
-      <PageHeader title="Money" />
+      <PageHeader title="Money" back={TODAY_BACK} />
       {/* The menu shows straight away; its lines fill in as they load. Money has no cards below it, so no placeholder
           cards either (DECISIONS.md 254). */}
       <DebtSavingsLinks debt={debt} savings={savings} payday={s} />

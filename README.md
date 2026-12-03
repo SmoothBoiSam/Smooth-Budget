@@ -9,7 +9,12 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 
 ## What it does
 
-The app has five tabs.
+The app shows the name **Smooth Life** (the first step toward the sub apps in "What's next") and opens on **Today**:
+- **Today** and **Tomorrow:** trips from your schedule (report to release), paydays with what the check should bring, and bills and card payments due.
+- **To do:** everything waiting on you from every part of the app, with counts.
+- **Apps:** a row per sub app with something live from it. Budget is the only one so far; its row shows Left to Spend.
+
+Budget has five tabs. Each has a red **Today** pill at the top to go back.
 
 - **Home:**
   - **Left to Spend** for the budget month, with a ring and a cat that shows at a glance how much is left.
@@ -51,7 +56,7 @@ The app has five tabs.
 
 Also:
 - It installs to a phone's home screen.
-- When offline, it opens to the last known numbers.
+- When offline, Budget opens to the last known numbers, and Today says it will fill in once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
 - **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off.
 
@@ -65,7 +70,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first part is in: Today, the shared timeline and task list, and the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home.
 
 ## Stack
 
@@ -75,7 +80,8 @@ It's built here on `main`, a piece at a time, so the live site and demo grow as 
 
 ```
 backend/src/SmoothBudget.Core        Budget-month calendar, Left to Spend, budget generator, payoff engine, pay engine,
-                                     CSV parsing, merchant cleanup, dedup, categorizer, transfer detector
+                                     CSV parsing, merchant cleanup, dedup, categorizer, transfer detector,
+                                     repeating dates planned on home days (Recurrence/)
 backend/src/SmoothBudget.Api         EF Core model + migrations, auth, endpoints (one folder per area), Plaid,
                                      import pipeline, notifications, demo seeder
 backend/tests/SmoothBudget.Core.Tests    Unit tests for the money math and import logic
@@ -213,6 +219,7 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
+| Today | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, up to 93 days; two weeks by default) and `GET /api/tasks` (review, pay period tasks, uploads), each merged from every sub app's sources |
 
 ## Hosting
 

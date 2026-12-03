@@ -711,7 +711,7 @@ public static partial class TransactionEndpoints
     /// <summary>This budget month, and where the months the budget is built from begin (the generator's last 6).</summary>
     public sealed record ReviewWindow(DateOnly MonthStart, DateOnly MonthEnd, DateOnly WindowStart);
 
-    private static async Task<ReviewWindow> WindowAsync(Guid householdId, BudgetMonthService months, CancellationToken ct)
+    internal static async Task<ReviewWindow> WindowAsync(Guid householdId, BudgetMonthService months, CancellationToken ct)
     {
         var row = await months.EnsureCurrentAsync(householdId, ct);
         var (_, _, calendar) = await months.ContextAsync(householdId, ct);

@@ -70,7 +70,7 @@ self.addEventListener('push', (event) => {
     msg = { body: event.data ? event.data.text() : '' }
   }
   event.waitUntil(
-    self.registration.showNotification(msg.title || 'Smooth Budget', {
+    self.registration.showNotification(msg.title || 'Smooth Life', {
       body: msg.body || '',
       icon: '/icon-192.png',
       badge: '/icon-192.png',

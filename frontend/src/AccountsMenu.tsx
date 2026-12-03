@@ -604,7 +604,7 @@ function EndAccount({ account: a, mode, onCancel, onDone }: { account: ManagedAc
             Its {impact.transactionCount} transactions{impact.firstDate ? ` since ${formatDay(impact.firstDate)}` : ''}
             {impact.importCount > 0 && ` and ${impact.importCount} uploaded ${impact.importCount === 1 ? 'file' : 'files'}`}
             {a.type === 'CreditCard' && ' and its payoff details'} are deleted with it. Past months lose what they counted from it, and transfers to it become
-            transfers to an account not in Smooth Budget.{' '}
+            transfers to an account not in Smooth Life.{' '}
             {a.closedOn ? 'Being closed already keeps all of that; deleting doesn’t.' : 'To keep its history, close it instead.'}
           </p>
         )}

@@ -12,6 +12,7 @@ import FriendsScreen from './FriendsScreen'
 import FriendScreen from './FriendScreen'
 import ReviewScreen from './ReviewScreen'
 import TasksScreen from './TasksScreen'
+import TodayScreen from './TodayScreen'
 import PayTasksScreen from './PayTasksScreen'
 import PaydayScreen from './PaydayScreen'
 import PaySetupScreen from './PaySetupScreen'
@@ -69,7 +70,9 @@ function currentRoute(): Route {
   if (hash === 'income' || hash.startsWith('income/')) return 'paysetup' // Income: your pay, schedule and stubs (DECISIONS.md 254)
   // Money → Debit, and every Accounts card's Transactions (DECISIONS.md 256).
   if (hash === 'debit') return 'debit'
-  return hash.startsWith('budget') ? 'budget' : hash === 'debt' ? 'debt' : hash === 'savings' ? 'savings' : hash === 'payday' ? 'payday' : hash === 'friends' || hash.startsWith('join/') ? 'friends' : hash.startsWith('friends/') ? 'friend' : hash === 'more' || hash.startsWith('more/') ? 'more' : 'home'
+  // Budget's Home moved to #/home when Today became the front door at the bare address (DECISIONS.md 334).
+  if (hash === 'home') return 'home'
+  return hash.startsWith('budget') ? 'budget' : hash === 'debt' ? 'debt' : hash === 'savings' ? 'savings' : hash === 'payday' ? 'payday' : hash === 'friends' || hash.startsWith('join/') ? 'friends' : hash.startsWith('friends/') ? 'friend' : hash === 'more' || hash.startsWith('more/') ? 'more' : 'today'
 }
 
 export default function App() {
@@ -183,7 +186,7 @@ export default function App() {
   const signedIn = useCallback((m: Me) => {
     saved.setMe(m)
     setMe(m)
-    // The sign-in screen set the address (Home, or Friends from an invite) without a hashchange, so read it again;
+    // The sign-in screen set the address (Today, or Friends from an invite) without a hashchange, so read it again;
     // otherwise you'd land back on the tab you signed out from (DECISIONS.md 219).
     setRoute(currentRoute())
   }, [])
@@ -204,6 +207,7 @@ export default function App() {
       <ConfirmHost />
       {me.demo && <DemoBar onLeave={() => void api.logout().finally(() => { window.history.replaceState(null, '', '#/'); signedOut() })} />}
       <div ref={screen}>
+      {route === 'today' && <TodayScreen me={me} onSignedOut={signedOut} />}
       {route === 'home' && <HomeScreen me={me} onSignedOut={signedOut} onNoticeCount={setHomeCount} />}
       {(route === 'budget' || route === 'transactions') && <BudgetScreen key={route} demo={me.demo} onChanged={refreshInbox} onSignedOut={signedOut} />}
       {route === 'tasks' && (
@@ -225,7 +229,8 @@ export default function App() {
       {route === 'friend' && <FriendScreen key={window.location.hash} id={window.location.hash.slice('#/friends/'.length)} onSignedOut={signedOut} />}
       {route === 'more' && <MoreScreen me={me} onChanged={refreshInbox} onSignedOut={signedOut} />}
       </div>
-      <BottomNav route={route} badges={{ home: homeCount, tasks: inboxCount + planCount }} />
+      {/* Today is above the sub apps, so it has no tab bar of its own; each sub app keeps its tabs (DECISIONS.md 334). */}
+      {route !== 'today' && <BottomNav route={route} badges={{ home: homeCount, tasks: inboxCount + planCount }} />}
       {/* The pets (DECISIONS.md 295, 297): now and then Lola asleep on a card, or Draco coiled round a bar. */}
       <Pets />
     </>

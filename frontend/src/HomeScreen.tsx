@@ -4,7 +4,8 @@ import { homeBadge, homeNotices } from './homeNotices'
 import { formatCents, formatDay, formatTime, isMaxed, spendingBar } from './format'
 import { useArrivals, useTween } from './motion'
 import { saved, useOnline, useResume } from './offline'
-import { Card, Chevron, Loading, Notice, Pill, Rows } from './ui'
+import { BackPill, Card, Chevron, Loading, Notice, Pill, Rows } from './ui'
+import { TODAY_BACK } from './today'
 
 /**
  * How Left to Spend looks (DECISIONS.md 188): green with plenty left, yellow once it's getting low (under 40% of the
@@ -183,6 +184,7 @@ export default function HomeScreen({ me, onSignedOut, onNoticeCount }: { me: Me;
         </div>
       )}
       <header className="px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
+        <BackPill {...TODAY_BACK} />
         <h1 className="text-2xl font-bold">{summary ? summary.budgetMonth.label : 'This month'}</h1>
         {summary && (
           <p className="text-xs text-ink-faint">

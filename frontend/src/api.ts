@@ -86,7 +86,7 @@ export class ApiError extends Error {
   }
 }
 
-export const OFFLINE_MESSAGE = "Can't reach Smooth Budget right now. Check your connection and try again."
+export const OFFLINE_MESSAGE = "Can't reach Smooth Life right now. Check your connection and try again."
 
 /** fetch, but a network failure becomes an ApiError with status 0 and a plain message. */
 async function send(input: string, init: RequestInit): Promise<Response> {
@@ -1623,4 +1623,53 @@ export interface CashCheck {
   savingsStillToMoveCents: number
   leftoverToMoveCents: number
   availableCents: number
+}
+
+/**
+ * Smooth Life's shared timeline (plan 4.2, DECISIONS.md 332): every dated thing from every sub app, worked out fresh each
+ * time. Times are the household's local time with no offset ("2026-12-07T00:00:00"); an all-day item starts at midnight.
+ */
+export interface TimelineItem {
+  source: string
+  sourceId: string
+  kind: 'trip' | 'payday' | 'bill' | 'card' | (string & {})
+  title: string
+  start: string
+  end: string | null
+  allDay: boolean
+  detail: string | null
+  link: string
+  color: string
+}
+export interface Timeline {
+  from: string
+  to: string
+  today: string
+  items: TimelineItem[]
+}
+
+/** One thing waiting on you, from any sub app (plan 4.3). Done lives with its source; the list never keeps a copy. */
+export interface LifeTask {
+  source: string
+  key: string
+  title: string
+  detail: string | null
+  due: string | null
+  status: 'todo' | 'done' | 'snoozed'
+  progress: { done: number; total: number } | null
+  link: string
+  canTickByHand: boolean
+  count: number
+}
+
+export const lifeApi = {
+  /** Dates as "2026-12-03"; without them, today and the next 13 days. */
+  timeline: (from?: string, to?: string) => {
+    const q = new URLSearchParams()
+    if (from) q.set('from', from)
+    if (to) q.set('to', to)
+    const s = q.toString()
+    return request<Timeline>('GET', `/timeline${s ? `?${s}` : ''}`)
+  },
+  tasks: () => request<LifeTask[]>('GET', '/tasks'),
 }

@@ -97,6 +97,15 @@ builder.Services.AddScoped<SmoothBudget.Api.Bills.RecurringService>();
 builder.Services.AddScoped<SmoothBudget.Api.Savings.SavingsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Payday.PaydayService>();
 builder.Services.AddScoped<SmoothBudget.Api.Payday.IncomeHistory>();
+// Smooth Life's shared timeline and task list (plan 4.2 and 4.3, DECISIONS.md 332): each sub app adds its sources here.
+builder.Services.AddScoped<SmoothBudget.Api.Life.TimelineService>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.TripTimelineSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.PaydayTimelineSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.BillTimelineSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Life.CardDueTimelineSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.TaskListService>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.ReviewTaskSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.PayTaskSource>();
 builder.Services.AddSingleton<BudgetRefreshTracker>();
 builder.Services.AddScoped<AutoBudgetService>();
 builder.Services.AddScoped<CategoryArchiveService>();
@@ -195,6 +204,7 @@ SmoothBudget.Api.Bills.RecurringEndpoints.MapRecurringEndpoints(app);
 SmoothBudget.Api.Savings.SavingsEndpoints.MapSavingsEndpoints(app);
 SmoothBudget.Api.Payday.PaydayEndpoints.MapPaydayEndpoints(app);
 SmoothBudget.Api.Notifications.NotificationEndpoints.MapNotificationEndpoints(app);
+SmoothBudget.Api.Life.LifeEndpoints.MapLifeEndpoints(app);
 app.MapGet("/api/home/summary", (HttpContext ctx, HomeSummaryService svc, CancellationToken ct) => svc.GetAsync(ctx.User.HouseholdId(), ct))
     .RequireAuthorization();
 

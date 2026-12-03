@@ -5,7 +5,7 @@ import type { ReactNode } from 'react'
 import { icons } from './icons'
 import { bubbleStyle, bubbleText } from './theme'
 
-export type Route = 'home' | 'transactions' | 'budget' | 'tasks' | 'review' | 'paytasks' | 'debt' | 'savings' | 'payday' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend'
+export type Route = 'today' | 'home' | 'transactions' | 'budget' | 'tasks' | 'review' | 'paytasks' | 'debt' | 'savings' | 'payday' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend'
 
 const tabs: { label: string; route: Route; icon: ReactNode; also: Route[] }[] = [
   { label: 'Home', route: 'home', icon: icons.home, also: [] },
@@ -30,7 +30,7 @@ export default function BottomNav({ route, badges }: { route: Route; badges: Par
           return (
             <li key={tab.label} className="flex-1">
               <a
-                href={`#/${tab.route === 'home' ? '' : tab.route}`}
+                href={`#/${tab.route}`}
                 aria-current={active ? 'page' : undefined}
                 aria-label={count > 0 ? `${tab.label}, ${count} to do` : tab.label}
                 className={`flex flex-col items-center gap-1 pb-2 ${active ? "text-accent" : "text-ink-faint"}`}

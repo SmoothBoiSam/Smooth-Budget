@@ -1,0 +1,200 @@
+using System.Globalization;
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using SmoothBudget.Api.Auth;
+using SmoothBudget.Api.Bills;
+using SmoothBudget.Api.Data;
+using SmoothBudget.Api.Home;
+using SmoothBudget.Api.Payday;
+using SmoothBudget.Core.Pay;
+using SmoothBudget.Core.Recurrence;
+
+namespace SmoothBudget.Api.Life;
+
+/// <summary>
+/// One dated thing on the shared timeline (Smooth Life plan 4.2, DECISIONS.md 332). Times are the household's local time,
+/// with no offset. Nothing here is stored: each source works its items out from its own data every time it's asked.
+/// </summary>
+/// <param name="Source">The sub app it belongs to ("budget"; later "pets", "days", "flights", "quests").</param>
+/// <param name="SourceId">Stable within its source, so the same item has the same id each time.</param>
+/// <param name="Kind">"trip", "payday", "bill" or "card" today.</param>
+/// <param name="End">When it ends, for things with a length (a trip). Null for a moment or a whole day.</param>
+/// <param name="AllDay">A day, not a time: <paramref name="Start"/> is that day's midnight.</param>
+/// <param name="Link">The app route that opens it ("#/payday").</param>
+/// <param name="Color">The sub app's color name, not a hex value, so light and dark can each pick their own.</param>
+/// <param name="OwnerUserId">Whose it is, once items can be shared between people (L1b). Null: the household's.</param>
+/// <param name="Private">Shown only to its owner, once items can be shared (L1b).</param>
+public sealed record TimelineItem(
+    string Source, string SourceId, string Kind, string Title, DateTime Start, DateTime? End, bool AllDay, string? Detail, string Link, string Color,
+    Guid? OwnerUserId = null, bool Private = false);
+
+/// <summary>A sub app's dated things, for the timeline (plan 4.2).</summary>
+public interface ITimelineSource
+{
+    Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct);
+}
+
+/// <summary>Merges every source's items for a range, in time order (GET /api/timeline).</summary>
+public sealed class TimelineService(IEnumerable<ITimelineSource> sources)
+{
+    /// <summary>The longest range asked for at once: about three months.</summary>
+    public const int MaxDays = 93;
+
+    public async Task<List<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var all = new List<TimelineItem>();
+        // One at a time: the sources share the request's database context.
+        foreach (var s in sources) all.AddRange(await s.ItemsAsync(householdId, viewerUserId, from, to, ct));
+        return all
+            .Where(i => DateOnly.FromDateTime(i.End ?? i.Start) >= from && DateOnly.FromDateTime(i.Start) <= to)
+            .OrderBy(i => i.Start).ThenBy(i => i.AllDay ? 0 : 1).ThenBy(i => i.Title, StringComparer.Ordinal).ToList();
+    }
+}
+
+/// <summary>Trips from your imported schedules, report to release (dropped ones left out).</summary>
+public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
+{
+    public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        // A trip can start in the month before the range, so that month's schedule is read too.
+        var first = from.AddMonths(-1);
+        var months = await db.ScheduleMonths.AsNoTracking()
+            .Where(m => m.HouseholdId == householdId
+                        && (m.Year * 12 + m.Month) >= first.Year * 12 + first.Month && (m.Year * 12 + m.Month) <= to.Year * 12 + to.Month)
+            .ToListAsync(ct);
+        var items = new List<TimelineItem>();
+        foreach (var m in months)
+        {
+            var input = PaydayService.Input(m);
+            foreach (var p in input.Schedule.Pairings.Where(p => input.DroppedKeys?.Contains(p.Key) != true))
+            {
+                var legs = p.Days.Sum(d => d.Legs.Count);
+                var days = p.Days.Count;
+                var route = string.Join("–", p.Days.SelectMany(d => d.Legs).Select(l => l.Origin)
+                    .Append(p.Days.LastOrDefault()?.Legs.LastOrDefault()?.Destination ?? "").Where(s => s.Length > 0));
+                items.Add(new TimelineItem("budget", $"trip:{p.Key}", "trip", $"Trip {p.Code}", p.Start, p.End, false,
+                    $"{days} {(days == 1 ? "day" : "days")} · {legs} {(legs == 1 ? "leg" : "legs")}{(route.Length > 0 ? " · " + route : "")}",
+                    "#/income/schedules", "trip"));
+            }
+        }
+        return items;
+    }
+}
+
+/// <summary>Paydays from the pay calendar, with what the check is expected to (or did) bring, for anyone with pay set up.</summary>
+public sealed class PaydayTimelineSource(AppDbContext db) : ITimelineSource
+{
+    public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        // Paydays come from the pay setup, so only once you've imported a schedule or a pay stub (like uploads due).
+        var hasPay = await db.ScheduleMonths.AnyAsync(m => m.HouseholdId == householdId, ct) || await db.PayStubs.AnyAsync(s => s.HouseholdId == householdId, ct);
+        if (!hasPay) return [];
+        var profile = await db.PayProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.HouseholdId == householdId, ct);
+        var rules = profile is null ? PayRules.Default : PaydayService.RulesOf(profile);
+        var forecasts = await db.PayPeriodForecasts.AsNoTracking().Where(f => f.HouseholdId == householdId && f.PayDate >= from && f.PayDate <= to)
+            .ToDictionaryAsync(f => f.PayDate, ct);
+        var stubs = await db.PayStubs.AsNoTracking().Where(s => s.HouseholdId == householdId && s.PayDate >= from.AddDays(-3) && s.PayDate <= to.AddDays(3))
+            .Select(s => new { s.PayDate, s.NetCents }).ToListAsync(ct);
+
+        var items = new List<TimelineItem>();
+        foreach (var p in PayCalendar.From(from, rules).TakeWhile(p => p.PayDate <= to))
+        {
+            var stub = stubs.FirstOrDefault(s => Math.Abs(s.PayDate.DayNumber - p.PayDate.DayNumber) <= 3);
+            forecasts.TryGetValue(p.PayDate, out var f);
+            var detail = stub is not null ? $"{PayEngine.Dollars(stub.NetCents)} take-home"
+                : f?.ActualNetCents is { } got ? $"{PayEngine.Dollars(got)} landed"
+                : f is not null && f.PredictedNetCents > 0 ? $"About {PayEngine.Dollars(f.PredictedNetCents)}"
+                : null;
+            items.Add(new TimelineItem("budget", $"payday:{p.PayDate:yyyy-MM-dd}", "payday", "Payday", p.PayDate.ToDateTime(TimeOnly.MinValue), null, true,
+                detail, "#/payday", "budget"));
+        }
+        return items;
+    }
+}
+
+/// <summary>Bills and subscriptions due, from their next expected date on, repeating at their own pace.</summary>
+public sealed class BillTimelineSource(RecurringService bills) : ITimelineSource
+{
+    public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var summary = await bills.SummaryAsync(householdId, ct);
+        var items = new List<TimelineItem>();
+        foreach (var b in summary.Items.Where(b => b.Status is not ("possiblyCanceled" or "canceled") && b.ReplacedBy is null))
+            foreach (var day in Dates(b.Frequency, b.NextExpected, b.DueDay, to).Where(d => d >= from))
+                items.Add(new TimelineItem("budget", $"bill:{b.Key}:{day:yyyy-MM-dd}", "bill", b.Name, day.ToDateTime(TimeOnly.MinValue), null, true,
+                    $"{PayEngine.Dollars(b.AmountCents)} due", "#/budget", "budget"));
+        return items;
+    }
+
+    /// <summary>Each date it's expected, from the next one through <paramref name="to"/>.</summary>
+    public static IEnumerable<DateOnly> Dates(string frequency, DateOnly next, int? dueDay, DateOnly to)
+    {
+        var rule = frequency switch
+        {
+            "Weekly" => RecurrenceRule.EveryDays(7, next),
+            "Biweekly" => RecurrenceRule.EveryDays(14, next),
+            "Monthly" => RecurrenceRule.Monthly(dueDay ?? next.Day),
+            "Yearly" => RecurrenceRule.Yearly(next.Month, next.Day),
+            _ => null, // quarterly: every third month, below
+        };
+        for (var (d, i) = (next, 0); d <= to && i < 400; i++)
+        {
+            yield return d;
+            d = rule is null ? next.AddMonths(3 * (i + 1)) : Repeat.FixedOnOrAfter(rule, d.AddDays(1));
+        }
+    }
+}
+
+/// <summary>Each card's and loan's payment due day, every month (left-out ones skipped).</summary>
+public sealed class CardDueTimelineSource(AppDbContext db) : ITimelineSource
+{
+    public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var debts = await db.DebtAccounts.AsNoTracking().Where(d => d.HouseholdId == householdId && !d.IsHidden && d.DueDay != null)
+            .Select(d => new { d.Id, d.Name, d.DueDay, d.MinimumPaymentCents }).ToListAsync(ct);
+        var items = new List<TimelineItem>();
+        foreach (var d in debts)
+        {
+            var rule = RecurrenceRule.Monthly(d.DueDay!.Value);
+            for (var day = Repeat.FixedOnOrAfter(rule, from); day <= to; day = Repeat.FixedOnOrAfter(rule, day.AddDays(1)))
+                items.Add(new TimelineItem("budget", $"card:{d.Id}:{day:yyyy-MM-dd}", "card", $"{d.Name} payment due", day.ToDateTime(TimeOnly.MinValue), null, true,
+                    d.MinimumPaymentCents is { } min && min > 0 ? $"Minimum {PayEngine.Dollars(min)}" : null, "#/debt", "budget"));
+        }
+        return items;
+    }
+}
+
+public static class LifeEndpoints
+{
+    public static void MapLifeEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api").RequireAuthorization();
+
+        // Everything dated between two days (plan 4.2). Without dates: today and the next 13 days.
+        g.MapGet("/timeline", async (string? from, string? to, HttpContext ctx, AppDbContext db, TimeProvider clock, TimelineService timeline, CancellationToken ct) =>
+        {
+            var householdId = ctx.User.HouseholdId();
+            var zone = await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct);
+            var today = HomeSummaryService.TodayIn(zone, clock);
+            if (!TryDay(from, today, out var start) || !TryDay(to, start.AddDays(13), out var end))
+                return Results.BadRequest(new { error = "Dates look like 2027-03-11." });
+            if (end < start || end.DayNumber - start.DayNumber >= TimelineService.MaxDays)
+                return Results.BadRequest(new { error = $"Ask for 1 to {TimelineService.MaxDays} days at a time." });
+            return Results.Ok(new { from = start, to = end, today, items = await timeline.ItemsAsync(householdId, ctx.User.UserId(), start, end, ct) });
+        });
+
+        // Everything waiting on you, from every sub app (plan 4.3).
+        g.MapGet("/tasks", async (HttpContext ctx, TaskListService tasks, CancellationToken ct) =>
+            Results.Ok(await tasks.ItemsAsync(ctx.User.HouseholdId(), ctx.User.UserId(), ct)));
+    }
+
+    private static bool TryDay(string? text, DateOnly fallback, out DateOnly day)
+    {
+        if (string.IsNullOrEmpty(text)) { day = fallback; return true; }
+        return DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+    }
+
+    /// <summary>The signed-in person's id (the timeline and tasks will filter by it once things can be shared, L1b).</summary>
+    public static Guid UserId(this ClaimsPrincipal user) =>
+        Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
+}

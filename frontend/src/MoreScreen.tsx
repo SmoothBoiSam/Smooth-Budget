@@ -8,6 +8,7 @@ import Mystery from './Mystery'
 import BankConnections from './BankConnections'
 import { formatCents, formatTime } from './format'
 import { Card, Chevron, ErrorNotice, headerActionCls, Page, PageHeader, Row, Rows, smallBtn } from './ui'
+import { TODAY_BACK } from './today'
 
 const accountTypeLabel: Record<Account['type'], string> = { Checking: 'Checking', Savings: 'Savings', CreditCard: 'Credit card' }
 
@@ -98,7 +99,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
 
   return (
     <Page>
-      <PageHeader title="More" />
+      <PageHeader title="More" back={TODAY_BACK} />
       {errorBox}
 
       <Card title="Accounts">

@@ -55,7 +55,7 @@ public sealed class TransferFiling(AppDbContext db, Guid householdId)
         (t.IsTransfer, t.TransferAccountId, t.IncomeType, t.FriendId, t.IsPartnerTransfer, t.SuggestedCategoryId, t.CountsForMonthStart) =
             (true, to?.Id, null, null, false, null, null);
         (t.CategoryId, t.DebtAccountId) = (null, null);
-        var name = to is not null ? Label(to.Name, to.Mask) : loan?.Name ?? "an account not in Smooth Budget";
+        var name = to is not null ? Label(to.Name, to.Mask) : loan?.Name ?? "an account not in Smooth Life";
 
         if (t.AmountCents > 0)
         {

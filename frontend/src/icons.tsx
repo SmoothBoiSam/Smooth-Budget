@@ -30,6 +30,36 @@ export const icons = {
       <path d="M18 3.5a11 11 0 0 1 10.5 10.5" fill="none" stroke={C.coinRim} strokeWidth={1} />
     </>,
   ),
+  /** A gold coin: the Budget sub app in Today's Apps list (DECISIONS.md 334). Centered in the box like the other row icons. */
+  budgetApp: art(
+    <>
+      {outlined(<circle cx="16" cy="16" r="12.5" fill={C.coin} />)}
+      <circle cx="16" cy="16" r="9.6" fill="none" stroke={C.coinRim} strokeWidth={1.4} />
+      <path d="M16 8.6v14.8" stroke={C.dollar} strokeWidth={1.8} strokeLinecap="round" />
+      <path
+        d="M19.4 12.6c-.6-1.2-1.8-1.9-3.4-1.9-1.9 0-3.3 1-3.3 2.5 0 3.4 7 1.9 7 5.6 0 1.6-1.5 2.7-3.7 2.7-1.8 0-3.1-.8-3.7-2.1"
+        fill="none"
+        stroke={C.dollar}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+    </>,
+  ),
+  /** A plane, tilted as if climbing: a trip on Today's timeline (DECISIONS.md 334), and later the Flights sub app. */
+  plane: art(
+    <g transform="rotate(45 16 16)">
+      {outlined(
+        <>
+          <path d="M16 12 29 19v2.5l-13-4-13 4V19z" fill={C.body} />
+          <path d="M16 23.5 21 27v1.8l-5-1.2-5 1.2V27z" fill={C.body} />
+          <rect x="13.8" y="3" width="4.4" height="25" rx="2.2" fill={C.body} />
+        </>,
+      )}
+      <circle cx="9.6" cy="19.6" r="1.3" fill={C.coin} />
+      <circle cx="22.4" cy="19.6" r="1.3" fill={C.coin} />
+      <rect x="15" y="6" width="2" height="3" rx="1" fill={C.ring} />
+    </g>,
+  ),
   tasks: art(
     <>
       {outlined(
@@ -56,27 +86,32 @@ export const icons = {
       <circle cx="24.3" cy="20.5" r="2.1" fill={C.blush} fillOpacity={0.9} />
     </>,
   ),
+  /**
+   * A piggy bank with a gold coin dropping into its slot: Savings (DECISIONS.md 330). Drawn so the whole outlined shape
+   * is centered in the 32 × 32 box (top of the coin to the feet, tail to snout), so it sits level with the other row
+   * icons; the old stack of coins sat low.
+   */
   savings: art(
     <>
-      {/* The outline comes from the coins themselves (same 2.4 white stroke as the other icons), then the coins on top. */}
+      {/* The curly tail, with its own white outline under it. */}
+      <path d="M5.2 16.2c-1.9-.6-2.9 1.2-1.9 2.2 1 1 2.4-.2 1.4-1.2" fill="none" stroke="#fff" strokeWidth={4} strokeLinecap="round" />
+      <path d="M5.2 16.2c-1.9-.6-2.9 1.2-1.9 2.2 1 1 2.4-.2 1.4-1.2" fill="none" stroke={C.body} strokeWidth={1.6} strokeLinecap="round" />
       {outlined(
         <>
-          {[22, 17, 12].map((y) => (
-            <g key={y} fill="#fff">
-              <rect x="7" y={y} width="18" height="4.5" />
-              <ellipse cx="16" cy={y + 4.5} rx="9" ry="2.5" />
-              <ellipse cx="16" cy={y} rx="9" ry="2.5" />
-            </g>
-          ))}
+          <circle cx="14" cy="6.6" r="3.4" fill={C.coin} />
+          <rect x="8.5" y="20" width="4.2" height="7.8" rx="1.8" fill={C.body} />
+          <rect x="18.3" y="20" width="4.2" height="7.8" rx="1.8" fill={C.body} />
+          <path d="M19.6 10.6 22.4 5.8l2.2 6.4z" fill={C.body} />
+          <ellipse cx="15.5" cy="17" rx="10.8" ry="7.8" fill={C.body} />
+          <rect x="24.6" y="13.8" width="4.6" height="6.4" rx="2.2" fill={C.ring} />
         </>,
       )}
-      {[22, 17, 12].map((y) => (
-        <g key={y}>
-          <rect x="7" y={y} width="18" height="4.5" fill={C.coinSide} />
-          <ellipse cx="16" cy={y + 4.5} rx="9" ry="2.5" fill={C.coinSide} />
-          <ellipse cx="16" cy={y} rx="8.55" ry="2.05" fill={C.coin} stroke={C.coinRim} strokeWidth={0.9} />
-        </g>
-      ))}
+      <circle cx="14" cy="6.6" r="2.6" fill="none" stroke={C.coinRim} strokeWidth={0.9} />
+      <rect x="11" y="10.3" width="6" height="1.6" rx="0.8" fill={C.ring} />
+      <circle cx="26.2" cy="17" r="0.75" fill={C.body} />
+      <circle cx="27.8" cy="17" r="0.75" fill={C.body} />
+      <circle cx="21.2" cy="14.2" r="1.15" fill={C.coin} />
+      <circle cx="21.6" cy="19.2" r="1.9" fill={C.blush} fillOpacity={0.9} />
     </>,
   ),
   /** A bank with a coin in its roof: Debit, your checking accounts (DECISIONS.md 256). */

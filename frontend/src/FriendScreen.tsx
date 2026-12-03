@@ -70,9 +70,9 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
 
   async function share() {
     if (!link) return
-    const text = `${o?.yourName ?? 'I'} invited you to Smooth Budget, to split bills and purchases. Your budget stays your own.`
+    const text = `${o?.yourName ?? 'I'} invited you to Smooth Life, to split bills and purchases. Your budget stays your own.`
     try {
-      if (navigator.share) await navigator.share({ title: 'Smooth Budget', text, url: link.url })
+      if (navigator.share) await navigator.share({ title: 'Smooth Life', text, url: link.url })
       else {
         await navigator.clipboard.writeText(link.url)
         setCopied(true)

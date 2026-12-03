@@ -44,7 +44,7 @@ export default function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => vo
         me = await api.login(email, password)
         if (invited) await sharedApi.join(invite!)
       }
-      // Signing in opens Home (DECISIONS.md 219); from a friend's invite, Friends, to see you're linked.
+      // Signing in opens Today (DECISIONS.md 334, once Home: 219); from a friend’s invite, Friends, to see you’re linked.
       window.history.replaceState(null, '', invite ? '#/friends' : '#/')
       onSignedIn(me)
     } catch (err) {
@@ -79,7 +79,7 @@ export default function LoginScreen({ onSignedIn }: { onSignedIn: (me: Me) => vo
       <div className="animate-cat-in mb-4 w-24">
         <img src="/brand/logo-large.png" alt="" aria-hidden className="animate-cat-bounce w-24" />
       </div>
-      <h1 className="text-3xl font-bold tracking-tight">Smooth Budget</h1>
+      <h1 className="text-3xl font-bold tracking-tight">Smooth Life</h1>
       <p className="mt-1 text-ink-soft">Know what's safe to spend, right now.</p>
 
       {invite && peek && (

@@ -4,6 +4,7 @@ import { icons } from './icons'
 import { useResume } from './offline'
 import { weekday } from './paycheck'
 import { Card, Page, PageHeader, Row, Rows } from './ui'
+import { TODAY_BACK } from './today'
 
 /**
  * The Tasks tab (DECISIONS.md 206): everything waiting on you, in one card like Plan's. Each part opens its own page and
@@ -65,7 +66,7 @@ export default function TasksScreen({
 
   return (
     <Page>
-      <PageHeader title="Tasks" />
+      <PageHeader title="Tasks" back={TODAY_BACK} />
       <Card>
         <Rows>
           {/* No separate bill review (DECISIONS.md 248): a bill's charge is reviewed as a transaction. */}

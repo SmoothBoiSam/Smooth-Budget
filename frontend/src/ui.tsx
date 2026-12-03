@@ -10,18 +10,23 @@ export function Page({ children, className = '' }: { children: ReactNode; classN
   return <div className={`mx-auto max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(7rem+env(safe-area-inset-bottom))] ${className}`}>{children}</div>
 }
 
+/** The red pill that goes back a level, above a screen's title. */
+export function BackPill({ href, label }: { href: string; label: string }) {
+  return (
+    <a href={href} className="neu-sm mb-3 inline-flex items-center gap-1 rounded-full py-1.5 pr-3.5 pl-2.5 text-xs font-semibold text-danger">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-3.5">
+        <path d="m12 5-5 5 5 5" />
+      </svg>
+      {label}
+    </a>
+  )
+}
+
 /** Every screen's title. A sub-page gets a back pill above it; `action` sits on the right (a small button or link). */
 export function PageHeader({ title, sub, back, action }: { title: ReactNode; sub?: ReactNode; back?: { href: string; label: string }; action?: ReactNode }) {
   return (
     <header>
-      {back && (
-        <a href={back.href} className="neu-sm mb-3 inline-flex items-center gap-1 rounded-full py-1.5 pr-3.5 pl-2.5 text-xs font-semibold text-danger">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-3.5">
-            <path d="m12 5-5 5 5 5" />
-          </svg>
-          {back.label}
-        </a>
-      )}
+      {back && <BackPill {...back} />}
       <div className="flex items-center justify-between gap-3">
         <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight">{title}</h1>
         {action}

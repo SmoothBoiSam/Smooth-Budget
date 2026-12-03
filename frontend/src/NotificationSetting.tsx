@@ -40,8 +40,8 @@ export default function NotificationSetting() {
         let next: State
         if (!status.enabled || !status.publicKey) next = { kind: 'unavailable', why: status.problem ?? "Notifications aren't set up on the server yet." }
         else if (isIos && !standalone)
-          next = { kind: 'unavailable', why: 'On iPhone, add Smooth Budget to your Home Screen first (Share → Add to Home Screen), then open it from there.' }
-        else if (!reg) next = { kind: 'unavailable', why: 'This browser can’t show notifications from Smooth Budget.' }
+          next = { kind: 'unavailable', why: 'On iPhone, add Smooth Life to your Home Screen first (Share → Add to Home Screen), then open it from there.' }
+        else if (!reg) next = { kind: 'unavailable', why: 'This browser can’t show notifications from Smooth Life.' }
         else next = { kind: 'ready', on: Notification.permission === 'granted' && !!(await reg.pushManager.getSubscription()), publicKey: status.publicKey }
         if (live) setState(next)
       } catch (e) {
@@ -61,7 +61,7 @@ export default function NotificationSetting() {
     setMessage(null)
     try {
       const reg = await registration()
-      if (!reg) throw new Error('This browser can’t show notifications from Smooth Budget.')
+      if (!reg) throw new Error('This browser can’t show notifications from Smooth Life.')
       if (state.on) {
         const sub = await reg.pushManager.getSubscription()
         if (sub) {
@@ -71,7 +71,7 @@ export default function NotificationSetting() {
         setState({ ...state, on: false })
       } else {
         if ((await Notification.requestPermission()) !== 'granted') {
-          setMessage('Notifications are blocked. Allow them for Smooth Budget in your phone’s settings, then try again.')
+          setMessage('Notifications are blocked. Allow them for Smooth Life in your phone’s settings, then try again.')
           return
         }
         const sub = (await reg.pushManager.getSubscription())

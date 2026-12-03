@@ -399,7 +399,7 @@ function ReviewCard({
     (income === 'friend' && (friend === NEW ? friendName.trim().length > 0 : !!pickedFriend) && (!fixed || !!fixedToward)) ||
     (income === 'bonus' && (bonus === NEW ? bonusName.trim().length > 0 : !!pickedBonus))
 
-  // Transfer: every other account of yours, loans you track by hand, or an account that isn't in Smooth Budget.
+  // Transfer: every other account of yours, loans you track by hand, or an account that isn't in Smooth Life.
   const accounts = choices?.accounts.filter((a) => a.id !== t.accountId) ?? []
   const other =
     otherPick ??
@@ -416,7 +416,7 @@ function ReviewCard({
   const goals = otherAccount?.type === 'savings' && !moneyIn ? otherAccount.goals : []
   const goal = goalPick || (goals.length === 1 ? goals[0].id : '')
   const transferReady = (other === OUTSIDE || !!otherAccount || !!otherLoan) && (goals.length < 2 || !!goal)
-  const otherName = other === OUTSIDE ? 'an account not in Smooth Budget' : (otherAccount?.name ?? otherLoan?.name ?? '')
+  const otherName = other === OUTSIDE ? 'an account not in Smooth Life' : (otherAccount?.name ?? otherLoan?.name ?? '')
 
   // Interest: the card or loan that charged it, or the savings account that paid it.
   const own = choices?.accounts.find((a) => a.id === t.accountId)
@@ -878,7 +878,7 @@ function ReviewCard({
                     ))}
                   </optgroup>
                 )}
-                <option value={OUTSIDE}>An account not in Smooth Budget</option>
+                <option value={OUTSIDE}>An account not in Smooth Life</option>
               </select>
               {goals.length > 1 && (
                 <select aria-label="Which savings goal" value={goal} onChange={(e) => setGoalPick(e.target.value)} className={select(!!goal)}>
@@ -1092,7 +1092,7 @@ function mostLikely(t: Transaction, categories: Category[]): string {
 
 /** The dropdown's last choice: make a new one instead. */
 const NEW = '__new'
-/** A transfer to or from an account that isn't in Smooth Budget: counted nowhere. */
+/** A transfer to or from an account that isn't in Smooth Life: counted nowhere. */
 const OUTSIDE = '__outside'
 /** A new bill's own new line, named after it. */
 const OWN = '__own'

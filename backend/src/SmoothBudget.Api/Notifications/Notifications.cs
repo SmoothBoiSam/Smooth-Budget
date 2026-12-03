@@ -202,15 +202,15 @@ public class NotificationService(
         var month = $"{h.BudgetMonth.Start:yyyy-MM-dd}";
         if (h.Status == "overspent")
             list.Add(("low", $"overspent:{month}", new PushMessage("Overspent",
-                $"Left to Spend is {PayEngine.Dollars(-h.LeftToSpendCents)} below zero with {Days(h.DaysRemaining)} left. What's spent beyond it comes out of next month.", "#/", "low")));
+                $"Left to Spend is {PayEngine.Dollars(-h.LeftToSpendCents)} below zero with {Days(h.DaysRemaining)} left. What's spent beyond it comes out of next month.", "#/home", "low")));
         else if (h.Status == "low")
             list.Add(("low", $"low:{month}", new PushMessage("Left to Spend is running low",
-                $"{PayEngine.Dollars(h.LeftToSpendCents)} left with {Days(h.DaysRemaining)} to go: about {PayEngine.Dollars(h.SafeToSpendPerDayCents)} a day.", "#/", "low")));
+                $"{PayEngine.Dollars(h.LeftToSpendCents)} left with {Days(h.DaysRemaining)} to go: about {PayEngine.Dollars(h.SafeToSpendPerDayCents)} a day.", "#/home", "low")));
 
         // Safe to Spend: checking can't cover Left to Spend until payday (DECISIONS.md 275, 276). Once per payday.
         if (h.SafeToSpend is { } bp)
             list.Add(("cash", $"cash:{bp.PayDate:yyyy-MM-dd}", new PushMessage("Safe to Spend",
-                $"Checking can cover {PayEngine.Dollars(bp.SafeCents)} until {bp.Until}, less than Left to Spend.", "#/", "cash")));
+                $"Checking can cover {PayEngine.Dollars(bp.SafeCents)} until {bp.Until}, less than Left to Spend.", "#/home", "cash")));
 
         // A price rise you haven't said "Got it" to, once per new price.
         foreach (var i in (await recurring.SummaryAsync(householdId, ct)).Items.Where(i => i.Status == "priceUp"))
@@ -244,7 +244,7 @@ public class NotificationService(
     public async Task SendTestAsync(Guid householdId, CancellationToken ct)
     {
         foreach (var device in await db.PushDevices.Where(d => d.HouseholdId == householdId).ToListAsync(ct))
-            if (!await sender.SendAsync(device, new PushMessage("Smooth Budget", "Notifications are on. Choose which kinds you get in More → Notifications.", "#/", "test"), ct))
+            if (!await sender.SendAsync(device, new PushMessage("Smooth Life", "Notifications are on. Choose which kinds you get in More → Notifications.", "#/", "test"), ct))
                 db.PushDevices.Remove(device);
         await db.SaveChangesAsync(ct);
     }

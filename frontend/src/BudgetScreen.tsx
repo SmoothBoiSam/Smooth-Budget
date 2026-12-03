@@ -21,6 +21,7 @@ import {
 } from './api'
 import { useRemembered, useResume } from './offline'
 import { Caret, DateField, ErrorNotice, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { TODAY_BACK } from './today'
 import BudgetPlanner from './BudgetPlanner'
 import SweepSetting from './SweepSetting'
 import CategoryEditSheet from './CategoryEditSheet'
@@ -154,7 +155,7 @@ export default function BudgetScreen({ demo = false, onChanged, onSignedOut }: {
         sub={view.kind === 'overview' && summary ? `${summary.budgetMonth.label} · ${formatDay(summary.budgetMonth.start)} – ${formatDay(summary.budgetMonth.end)}` : undefined}
         back={
           view.kind === 'overview'
-            ? undefined
+            ? TODAY_BACK
             : view.kind === 'all'
               ? backFromHash()
               : { href: '#/budget', label: 'Budget' }

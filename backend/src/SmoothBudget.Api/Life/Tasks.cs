@@ -1,0 +1,86 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using SmoothBudget.Api.Budget;
+using SmoothBudget.Api.Data;
+using SmoothBudget.Api.Payday;
+using SmoothBudget.Api.Transactions;
+
+namespace SmoothBudget.Api.Life;
+
+/// <summary>Steps done out of the total, for a task with a progress bar.</summary>
+public sealed record TaskProgress(int Done, int Total);
+
+/// <summary>
+/// One thing waiting on you (Smooth Life plan 4.3, DECISIONS.md 332). "Done" lives with its source (a confirmed
+/// transaction, a pay step the bank saw happen); the task list never keeps a copy of it.
+/// </summary>
+/// <param name="Source">The sub app it belongs to ("budget" today).</param>
+/// <param name="Key">Stable within its source.</param>
+/// <param name="Status">"todo" or "done" ("snoozed" comes with Quests).</param>
+/// <param name="Count">How many things it stands for (purchases to confirm, steps left), for the count bubble.</param>
+/// <param name="CanTickByHand">False when the app ticks it off itself from the data.</param>
+/// <param name="AssignedTo">Who it's for, once tasks can go to a connection (L1b). Null: you.</param>
+public sealed record TaskItem(
+    string Source, string Key, string Title, string? Detail, DateOnly? Due, string Status, TaskProgress? Progress, string Link,
+    bool CanTickByHand, int Count = 0, string? AssignedTo = null);
+
+/// <summary>A sub app's tasks (plan 4.3).</summary>
+public interface ITaskSource
+{
+    Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct);
+}
+
+/// <summary>Merges every source's tasks (GET /api/tasks): to-dos first, the soonest due first, then the rest.</summary>
+public sealed class TaskListService(IEnumerable<ITaskSource> sources)
+{
+    public async Task<List<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
+    {
+        var all = new List<TaskItem>();
+        foreach (var s in sources) all.AddRange(await s.ItemsAsync(householdId, viewerUserId, ct));
+        return all.OrderBy(t => t.Status == "todo" ? 0 : 1).ThenBy(t => t.Due ?? DateOnly.MaxValue).ToList();
+    }
+}
+
+/// <summary>Transactions to confirm this budget month: the same count as the Tasks tab's Review transactions.</summary>
+public sealed class ReviewTaskSource(AppDbContext db, BudgetMonthService months) : ITaskSource
+{
+    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
+    {
+        var w = await TransactionEndpoints.WindowAsync(householdId, months, ct);
+        var n = await TransactionEndpoints.Inbox(db, householdId).CountAsync(t => t.Date >= w.MonthStart && t.Date <= w.MonthEnd, ct)
+                + await TransactionEndpoints.Review(db, householdId).CountAsync(t => t.Date >= w.MonthStart && t.Date <= w.MonthEnd, ct);
+        return
+        [
+            new TaskItem("budget", "review", "Review transactions",
+                n > 0 ? $"{n} {(n == 1 ? "purchase" : "purchases")} to confirm" : "All caught up", null, n > 0 ? "todo" : "done", null,
+                "#/tasks/transactions", false, n),
+        ];
+    }
+}
+
+/// <summary>
+/// The pay side: the steps for the check you're on (with a progress bar), and each schedule or pay stub to upload. Only
+/// for anyone with pay set up.
+/// </summary>
+public sealed class PayTaskSource(PaydayService payday) : ITaskSource
+{
+    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
+    {
+        var p = await payday.GetAsync(householdId, ct);
+        var items = new List<TaskItem>();
+        var current = p.Checks.FirstOrDefault(c => c.IsCurrent && c.Plan is { Items.Count: > 0 });
+        if (current?.Plan is { } plan)
+        {
+            var total = plan.Items.Count;
+            var open = plan.Items.Count(i => !i.Done && !i.Skipped);
+            var day = current.PayDate.ToString("ddd MMM d", CultureInfo.InvariantCulture);
+            items.Add(new TaskItem("budget", $"paytasks:{current.PayDate:yyyy-MM-dd}", "Pay period tasks",
+                open > 0 ? $"{open} to do for the check paid {day}" : $"All done for the check paid {day}", current.PayDate,
+                open > 0 ? "todo" : "done", new TaskProgress(total - open, total), "#/tasks/payday", false, open));
+        }
+        foreach (var u in p.UploadsDue ?? [])
+            items.Add(new TaskItem("budget", $"upload:{u.Kind}:{u.Date:yyyy-MM-dd}", u.Kind == "schedule" ? $"Upload your {u.Label}" : $"Upload the {char.ToLowerInvariant(u.Label[0])}{u.Label[1..]}",
+                u.Kind == "schedule" ? "Keeps the paycheck forecast right" : "So the forecast learns from what you were paid", u.Date, "todo", null, "#/income", false, 1));
+        return items;
+    }
+}
