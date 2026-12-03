@@ -21,21 +21,20 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - Notices for anything that needs you, like a bank to reconnect or someone's late payment.
 - The month overview, in numbers: income in vs expected, bills, spending, debt and savings, and the next payday.
 - Pull to refresh.
-- Rows for **Breakdown**, **Money** and **Accounts**:
+- Rows for **Breakdown**, **Debit**, **Debt**, **Savings**, **Income**, **Transactions** and **Accounts**:
   - **Breakdown:**
     - Spending categories, bills (one line each), debt payments and savings, each with spent vs limit and a "Maxed" state.
     - The **automatic budget** proposes limits from your history and your expected pay. It squeezes the least important spending first when a month brings in less. Limits you set yourself stay.
     - Budget settings (the gear): **Extra money**, one savings/debt split for what's left each month after bills, spending and card minimums (and for anything unspent when a month closes); income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
-  - **Money:**
-    - **Paychecks:** import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
-      - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
-      - A pay period starts when its paycheck actually lands.
-    - **Income:** past and expected income, including bonuses you expect.
-    - **Debit:** checking and cash.
-    - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in Accounts, where cards and loans are added and edited.
-      - The payoff engine uses Avalanche by default and compares Snowball. It shows a debt-free date and a payoff chart under a line at your cards' total credit limit. **Payment settings** picks Avalanche or Snowball and shows the extra each month, the debt side of the split.
-    - **Savings:** balances, counting transfers still on their way in. Goals with projected dates from their account's share of the month's savings, a rainy-day fund, and a 12-month chart. **Payment settings** shows the savings side of the split and divides it between your savings accounts by percent, and the pay period tasks send each its part.
-    - **Transactions:** every transaction, with search.
+  - **Income:** your paychecks. Import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
+    - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
+    - A pay period starts when its paycheck actually lands.
+    - Past and expected income, including bonuses you expect.
+  - **Debit:** checking and cash.
+  - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in Accounts, where cards and loans are added and edited.
+    - The payoff engine uses Avalanche by default and compares Snowball. It shows a debt-free date and a payoff chart under a line at your cards' total credit limit. **Payment settings** picks Avalanche or Snowball and shows the extra each month, the debt side of the split.
+  - **Savings:** balances, counting transfers still on their way in. Goals with projected dates from their account's share of the month's savings, a rainy-day fund, and a 12-month chart. **Payment settings** shows the savings side of the split and divides it between your savings accounts by percent, and the pay period tasks send each its part.
+  - **Transactions:** every transaction, with search.
   - **Accounts:** every account by kind, with where its numbers come from (its bank, uploads, or you), its balance, and anything it needs from you. Add one: connect a bank through Plaid, add one you upload CSVs for (Chase checking, Chase credit, Apple Card), or track one yourself with a balance you update, or add a loan. A new card asks what it owes today; its later charges and payments count from there. A card's page and a loan's page hold its payoff details: what it owes, APR, minimum, due day, limit, and leaving it out of the plan. Bank connections and uploaded files are here too.
     - Each account has its own page: a **nickname** used everywhere in place of its bank name and last four digits, its kind (checking and savings can swap, and its transfers are filed again), the balance of one the bank doesn't sync, when it last synced, its uploads with undo, its transactions, its savings share and goals or a card's APR, minimum and due day, and **Count in budget**.
     - Disconnecting a bank asks whether to keep its accounts as closed history, keep tracking them, or delete them.
@@ -52,7 +51,7 @@ Opened from Home's Tasks:
 **Settings** (the gear on Home), for the whole app:
 - **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
   - With a linked person, a **Sharing** card turns on what you share (your trips, for now: days with report and release times, never pay, crew or notes). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share will show in the Days app's timeline once it's built.
-- Appearance (System, Light or Dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime).
+- Appearance (System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime).
 - Your account, and Sign out.
 
 Also:

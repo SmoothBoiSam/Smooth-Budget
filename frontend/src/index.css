@@ -120,6 +120,22 @@ body {
 }
 
 /*
+  The icons (DECISIONS.md 339): on the light theme, white shapes with a charcoal outline and light grey details; on the
+  dark theme, charcoal shapes with a white outline and darker grey details. Gold, pink and red stay the same. The cat
+  logo is a picture and stays black.
+*/
+:root {
+  --icon-body: #ffffff;
+  --icon-ring: #c3c7d0;
+  --icon-line: #2a2b33;
+}
+:root.dark {
+  --icon-body: #2a2b33;
+  --icon-ring: #4a4a57;
+  --icon-line: #ffffff;
+}
+
+/*
   Dark mode: a plain deep grey with no tint, never black (DECISIONS.md 187). Every color in the app comes from CSS
   variables, so dark mode redefines them instead of adding dark: variants:
   - the palette above;

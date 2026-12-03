@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
 
-// Icons drawn in the style of your cat logo (DECISIONS.md 140): flat charcoal shapes, gold coins, pink blush and a
-// white outline that keeps them clear on the dark theme.
-const C = { body: '#2A2B33', ring: '#4A4A57', coin: '#FFCE47', coinRim: '#F2B533', coinSide: '#E0A12A', dollar: '#D99A1E', blush: '#F28DA8', red: '#E25B5B' }
+// Icons drawn in the style of your cat logo (DECISIONS.md 140): flat shapes, gold coins, pink blush and an outline.
+// The shapes, their grey details and the outline follow the theme (DECISIONS.md 339): charcoal shapes with a white
+// outline on the dark theme, white shapes with a charcoal outline on the light one. Gold, pink and red stay the same.
+const C = { body: 'var(--icon-body)', ring: 'var(--icon-ring)', line: 'var(--icon-line)', coin: '#FFCE47', coinRim: '#F2B533', coinSide: '#E0A12A', dollar: '#D99A1E', blush: '#F28DA8', red: '#E25B5B' }
 
 const art = (children: ReactNode) => (
   <svg viewBox="0 0 32 32" aria-hidden className="mx-auto size-7">
     {children}
   </svg>
 )
-/** Shapes inside get the logo's white outline, drawn behind their fill. */
+/** Shapes inside get the logo's outline (white on dark, charcoal on light), drawn behind their fill. */
 const outlined = (children: ReactNode) => (
-  <g stroke="#fff" strokeWidth={2.4} strokeLinejoin="round" style={{ paintOrder: 'stroke' }}>
+  <g stroke={C.line} strokeWidth={2.4} strokeLinejoin="round" style={{ paintOrder: 'stroke' }}>
     {children}
   </g>
 )
@@ -108,8 +109,8 @@ export const icons = {
    */
   savings: art(
     <>
-      {/* The curly tail, with its own white outline under it. */}
-      <path d="M5.2 16.2c-1.9-.6-2.9 1.2-1.9 2.2 1 1 2.4-.2 1.4-1.2" fill="none" stroke="#fff" strokeWidth={4} strokeLinecap="round" />
+      {/* The curly tail, with its own outline under it. */}
+      <path d="M5.2 16.2c-1.9-.6-2.9 1.2-1.9 2.2 1 1 2.4-.2 1.4-1.2" fill="none" stroke={C.line} strokeWidth={4} strokeLinecap="round" />
       <path d="M5.2 16.2c-1.9-.6-2.9 1.2-1.9 2.2 1 1 2.4-.2 1.4-1.2" fill="none" stroke={C.body} strokeWidth={1.6} strokeLinecap="round" />
       {outlined(
         <>
@@ -170,7 +171,7 @@ export const icons = {
       <path d="M12 6.8v3.6" stroke={C.dollar} strokeWidth={1.4} strokeLinecap="round" />
       {outlined(<rect x="3" y="11" width="25" height="17" rx="4" fill={C.body} />)}
       <path d="M3 15h25" stroke={C.ring} strokeWidth={1.6} />
-      <rect x="19" y="17" width="11" height="7.5" rx="2.5" fill={C.ring} stroke="#fff" strokeWidth={1.2} />
+      <rect x="19" y="17" width="11" height="7.5" rx="2.5" fill={C.ring} stroke={C.line} strokeWidth={1.2} />
       <circle cx="23.5" cy="20.75" r="1.7" fill={C.blush} />
     </>,
   ),
@@ -182,8 +183,8 @@ export const icons = {
         </>,
       )}
       <path d="M4 10a3.5 3.5 0 0 1 3.5-3.5h17A3.5 3.5 0 0 1 28 10v2.5H4z" fill={C.red} />
-      <rect x="9.5" y="3.5" width="3" height="6" rx="1.5" fill={C.ring} stroke="#fff" strokeWidth={1.2} />
-      <rect x="19.5" y="3.5" width="3" height="6" rx="1.5" fill={C.ring} stroke="#fff" strokeWidth={1.2} />
+      <rect x="9.5" y="3.5" width="3" height="6" rx="1.5" fill={C.ring} stroke={C.line} strokeWidth={1.2} />
+      <rect x="19.5" y="3.5" width="3" height="6" rx="1.5" fill={C.ring} stroke={C.line} strokeWidth={1.2} />
       <circle cx="16" cy="20.5" r="5.6" fill={C.coinRim} />
       <circle cx="16" cy="20.5" r="4.3" fill={C.coin} />
       <path
@@ -220,7 +221,7 @@ export const icons = {
         </>,
       )}
       <path d="m5 9.5 11 8.5 11-8.5" fill="none" stroke={C.ring} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="16" cy="18.5" r="4.9" fill={C.coinRim} stroke="#fff" strokeWidth={1.2} />
+      <circle cx="16" cy="18.5" r="4.9" fill={C.coinRim} stroke={C.line} strokeWidth={1.2} />
       <circle cx="16" cy="18.5" r="3.6" fill={C.coin} />
       <path d="M16 16.4v4.2" stroke={C.dollar} strokeWidth={1.4} strokeLinecap="round" />
     </>,
@@ -233,7 +234,7 @@ export const icons = {
         'M13.5 26.5h-5A2.5 2.5 0 0 1 6 24v-4.5m2.6 2.4L6 19.3l-2.6 2.6',
       ].map((d) => (
         <g key={d} fill="none" strokeLinecap="round" strokeLinejoin="round">
-          <path d={d} stroke="#fff" strokeWidth={4.6} />
+          <path d={d} stroke={C.line} strokeWidth={4.6} />
           <path d={d} stroke={C.body} strokeWidth={2.2} />
         </g>
       ))}
