@@ -6,6 +6,7 @@ using SmoothBudget.Api.Bills;
 using SmoothBudget.Api.Data;
 using SmoothBudget.Api.Home;
 using SmoothBudget.Api.Payday;
+using SmoothBudget.Api.Shared;
 using SmoothBudget.Core.Pay;
 using SmoothBudget.Core.Recurrence;
 
@@ -22,11 +23,12 @@ namespace SmoothBudget.Api.Life;
 /// <param name="AllDay">A day, not a time: <paramref name="Start"/> is that day's midnight.</param>
 /// <param name="Link">The app route that opens it ("#/payday").</param>
 /// <param name="Color">The sub app's color name, not a hex value, so light and dark can each pick their own.</param>
-/// <param name="OwnerUserId">Whose it is, once items can be shared between people (L1b). Null: the household's.</param>
-/// <param name="Private">Shown only to its owner, once items can be shared (L1b).</param>
+/// <param name="SharedBy">For something a linked person shares with you (DECISIONS.md 335): their name as you know them.
+/// Null: it's yours.</param>
+/// <param name="Private">Never shared, whatever the sharing settings (crew notes, later).</param>
 public sealed record TimelineItem(
     string Source, string SourceId, string Kind, string Title, DateTime Start, DateTime? End, bool AllDay, string? Detail, string Link, string Color,
-    Guid? OwnerUserId = null, bool Private = false);
+    string? SharedBy = null, bool Private = false);
 
 /// <summary>A sub app's dated things, for the timeline (plan 4.2).</summary>
 public interface ITimelineSource
@@ -51,33 +53,47 @@ public sealed class TimelineService(IEnumerable<ITimelineSource> sources)
     }
 }
 
-/// <summary>Trips from your imported schedules, report to release (dropped ones left out).</summary>
+/// <summary>
+/// Trips from your imported schedules, report to release (dropped ones left out), and the trips of each linked person who
+/// shares theirs with you (DECISIONS.md 335). Theirs show only the days and the report and release times: no trip code,
+/// route or pay.
+/// </summary>
 public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
 {
     public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        // A trip can start in the month before the range, so that month's schedule is read too.
+        var items = new List<TimelineItem>();
+        foreach (var p in await PairingsAsync(db, householdId, from, to, ct))
+        {
+            var legs = p.Days.Sum(d => d.Legs.Count);
+            var days = p.Days.Count;
+            var route = string.Join("–", p.Days.SelectMany(d => d.Legs).Select(l => l.Origin)
+                .Append(p.Days.LastOrDefault()?.Legs.LastOrDefault()?.Destination ?? "").Where(s => s.Length > 0));
+            items.Add(new TimelineItem("budget", $"trip:{p.Key}", "trip", $"Trip {p.Code}", p.Start, p.End, false,
+                $"{days} {(days == 1 ? "day" : "days")} · {legs} {(legs == 1 ? "leg" : "legs")}{(route.Length > 0 ? " · " + route : "")}",
+                "#/income/schedules", "trip"));
+        }
+        // Read through the one sharing filter (plan 4.4): only accepted shares, only on links still active.
+        foreach (var sharer in await SharingService.SharedWithAsync(db, householdId, "flights", ct))
+            foreach (var p in await PairingsAsync(db, sharer.HouseholdId, from, to, ct))
+            {
+                var days = p.Days.Count;
+                items.Add(new TimelineItem("people", $"trip:{sharer.HouseholdId:N}:{p.Key}", "trip", $"{sharer.Name}’s trip", p.Start, p.End, false,
+                    $"Away {days} {(days == 1 ? "day" : "days")}", $"#/friends/{sharer.FriendId}", "person", sharer.Name));
+            }
+        return items;
+    }
+
+    /// <summary>One household's trips that touch the range (a trip can start in the month before it).</summary>
+    private static async Task<List<Pairing>> PairingsAsync(AppDbContext db, Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
         var first = from.AddMonths(-1);
         var months = await db.ScheduleMonths.AsNoTracking()
             .Where(m => m.HouseholdId == householdId
                         && (m.Year * 12 + m.Month) >= first.Year * 12 + first.Month && (m.Year * 12 + m.Month) <= to.Year * 12 + to.Month)
             .ToListAsync(ct);
-        var items = new List<TimelineItem>();
-        foreach (var m in months)
-        {
-            var input = PaydayService.Input(m);
-            foreach (var p in input.Schedule.Pairings.Where(p => input.DroppedKeys?.Contains(p.Key) != true))
-            {
-                var legs = p.Days.Sum(d => d.Legs.Count);
-                var days = p.Days.Count;
-                var route = string.Join("–", p.Days.SelectMany(d => d.Legs).Select(l => l.Origin)
-                    .Append(p.Days.LastOrDefault()?.Legs.LastOrDefault()?.Destination ?? "").Where(s => s.Length > 0));
-                items.Add(new TimelineItem("budget", $"trip:{p.Key}", "trip", $"Trip {p.Code}", p.Start, p.End, false,
-                    $"{days} {(days == 1 ? "day" : "days")} · {legs} {(legs == 1 ? "leg" : "legs")}{(route.Length > 0 ? " · " + route : "")}",
-                    "#/income/schedules", "trip"));
-            }
-        }
-        return items;
+        return months.Select(PaydayService.Input)
+            .SelectMany(input => input.Schedule.Pairings.Where(p => input.DroppedKeys?.Contains(p.Key) != true)).ToList();
     }
 }
 

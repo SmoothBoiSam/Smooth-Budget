@@ -48,6 +48,17 @@ public static class SharedEndpoints
         g.MapDelete("/friends/{id:guid}/link", async (Guid id, HttpContext ctx, SharedService shared, CancellationToken ct) =>
             Respond(await shared.UnlinkAsync(ctx.User.HouseholdId(), id, ct), Conflict));
 
+        // Sharing with a linked person, per sub app (Smooth Life plan 4.4, DECISIONS.md 335). It works in a demo copy too:
+        // its people are made up, and linked only to it.
+        g.MapGet("/friends/{id:guid}/sharing", async (Guid id, HttpContext ctx, SharingService sharing, CancellationToken ct) =>
+            await sharing.GetAsync(ctx.User.HouseholdId(), id, ct) is { } dto ? Results.Ok(dto) : Results.NotFound());
+
+        g.MapPut("/friends/{id:guid}/sharing/{app}", async (Guid id, string app, ShareOnRequest req, HttpContext ctx, SharingService sharing, CancellationToken ct) =>
+            Respond(await sharing.SetMineAsync(ctx.User.HouseholdId(), id, app, req.On, ct), Conflict));
+
+        g.MapPost("/friends/{id:guid}/sharing/{app}/answer", async (Guid id, string app, ShareAnswerRequest req, HttpContext ctx, SharingService sharing, CancellationToken ct) =>
+            Respond(await sharing.AnswerAsync(ctx.User.HouseholdId(), id, app, req.Accept, ct), Conflict));
+
         // Signed in already (an account made before the invite): join with the link.
         g.MapPost("/join", async (JoinRequest req, HttpContext ctx, SharedService shared, CancellationToken ct) =>
             await shared.JoinAsync(ctx.User.HouseholdId(), req.Token ?? "", ct) is { } problem ? Conflict(problem) : Results.NoContent())

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SmoothBudget.Api.Budget;
 using SmoothBudget.Api.Data;
 using SmoothBudget.Api.Payday;
+using SmoothBudget.Api.Shared;
 using SmoothBudget.Api.Transactions;
 
 namespace SmoothBudget.Api.Life;
@@ -83,4 +84,17 @@ public sealed class PayTaskSource(PaydayService payday) : ITaskSource
                 u.Kind == "schedule" ? "Keeps the paycheck forecast right" : "So the forecast learns from what you were paid", u.Date, "todo", null, "#/income", false, 1));
         return items;
     }
+}
+
+/// <summary>
+/// Things a linked person has shared with you that wait for your yes or no (DECISIONS.md 335): nothing they share shows
+/// until you accept it.
+/// </summary>
+public sealed class ShareRequestTaskSource(AppDbContext db) : ITaskSource
+{
+    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct) =>
+        (await SharingService.RequestsForAsync(db, householdId, ct))
+        .Select(r => new TaskItem("people", $"share:{r.From.ShareId}", $"{r.From.Name} wants to share {SharingService.Find(r.App)?.Theirs ?? "something"}",
+            "Accept to see them on Today, or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1))
+        .ToList();
 }

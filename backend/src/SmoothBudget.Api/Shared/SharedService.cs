@@ -10,7 +10,8 @@ namespace SmoothBudget.Api.Shared;
 /// InviteExpiresUtc: an invite you sent them that hasn't been used yet (the link itself is only shown when it's made).
 /// TransferName: their name on their bank transfers, for the one friend whose transfers are tracked (DECISIONS.md 207).
 /// </summary>
-public record FriendDto(Guid Id, string Name, bool Linked, DateTime? LinkedSince, DateTime? InviteExpiresUtc, string? TransferName = null);
+/// <param name="Requests">Things they've shared with you that wait for your yes or no (DECISIONS.md 335).</param>
+public record FriendDto(Guid Id, string Name, bool Linked, DateTime? LinkedSince, DateTime? InviteExpiresUtc, string? TransferName = null, int Requests = 0);
 
 /// <summary>The Shared page's friends list, and your name as your friends see it.</summary>
 public record SharedOverviewDto(string? YourName, IReadOnlyList<FriendDto> Friends);
@@ -52,10 +53,12 @@ public class SharedService(AppDbContext db, TimeProvider clock, Transactions.Cat
         var invites = await db.FriendInvites.AsNoTracking()
             .Where(i => i.HouseholdId == householdId && i.UsedUtc == null && i.ExpiresUtc > now)
             .Select(i => new { i.FriendId, i.ExpiresUtc }).ToListAsync(ct);
+        var requests = (await SharingService.RequestsForAsync(db, householdId, ct)).GroupBy(r => r.From.FriendId).ToDictionary(g => g.Key, g => g.Count());
         var list = friends
             .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .Select(f => new FriendDto(f.Id, f.Name, f.LinkId is not null, f.LinkId is { } l ? since[l] : null,
-                f.LinkId is null ? invites.Where(i => i.FriendId == f.Id).Select(i => (DateTime?)i.ExpiresUtc).Max() : null, f.TransferName))
+                f.LinkId is null ? invites.Where(i => i.FriendId == f.Id).Select(i => (DateTime?)i.ExpiresUtc).Max() : null, f.TransferName,
+                requests.GetValueOrDefault(f.Id)))
             .ToList();
         return new SharedOverviewDto(me, list);
     }
@@ -265,6 +268,8 @@ public class SharedService(AppDbContext db, TimeProvider clock, Transactions.Cat
     {
         var now = clock.GetUtcNow().UtcDateTime;
         await db.HouseholdLinks.Where(l => l.Id == linkId && l.EndedUtc == null).ExecuteUpdateAsync(s => s.SetProperty(l => l.EndedUtc, now), ct);
+        // Unlinking stops all sharing, both ways (Smooth Life plan 4.4, DECISIONS.md 335). Linking again starts from nothing.
+        await SharingService.DeleteForLinkAsync(db, linkId, ct);
         await db.Friends.Where(f => f.LinkId == linkId).ExecuteUpdateAsync(s => s.SetProperty(f => f.LinkId, (Guid?)null), ct);
     }
 

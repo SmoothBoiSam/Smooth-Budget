@@ -24,7 +24,7 @@ function longDay(iso: string): string {
 }
 
 const kindIcon: Record<string, ReactNode> = { trip: icons.plane, payday: icons.payday, bill: icons.bills, card: icons.debt }
-const taskIcon = (t: LifeTask) => (t.key === 'review' ? icons.transactions : t.key.startsWith('paytasks') ? icons.payTasks : t.key.startsWith('upload') ? icons.upload : icons.tasks)
+const taskIcon = (t: LifeTask) => (t.source === 'people' ? icons.people : t.key === 'review' ? icons.transactions : t.key.startsWith('paytasks') ? icons.payTasks : t.key.startsWith('upload') ? icons.upload : icons.tasks)
 
 /**
  * When a timed item happens on a day: its start ("5:45 AM"), its end if it began on an earlier day ("Until 4:10 PM"), or
@@ -48,7 +48,7 @@ function DayCard({ title, day, items }: { title: string; day: string; items: Tim
           <Row label={<span className="text-ink-soft">Nothing planned</span>} />
         ) : (
           onDay.map((i) => (
-            <Row key={i.sourceId} icon={kindIcon[i.kind] ?? icons.tab} label={<span className="font-semibold">{i.title}</span>} hint={i.detail ?? undefined} value={when(i, day)} href={i.link} />
+            <Row key={i.sourceId} icon={i.sharedBy ? icons.people : (kindIcon[i.kind] ?? icons.tab)} label={<span className="font-semibold">{i.title}</span>} hint={i.detail ?? undefined} value={when(i, day)} href={i.link} />
           ))
         )}
       </Rows>

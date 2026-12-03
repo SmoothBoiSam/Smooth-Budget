@@ -108,10 +108,10 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
         </Rows>
       </Card>
 
-      {/* Friends are people, not accounts: their own section (DECISIONS.md 311). */}
+      {/* People are people, not accounts: their own section (DECISIONS.md 311, 335). */}
       <Card title="Sharing">
         <Rows>
-          <Row label="Friends" href="#/friends" />
+          <Row label="People" href="#/friends" />
         </Rows>
       </Card>
 

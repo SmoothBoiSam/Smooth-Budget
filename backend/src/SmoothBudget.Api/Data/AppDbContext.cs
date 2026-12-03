@@ -34,6 +34,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Friend> Friends => Set<Friend>();
     public DbSet<FriendInvite> FriendInvites => Set<FriendInvite>();
     public DbSet<HouseholdLink> HouseholdLinks => Set<HouseholdLink>();
+    public DbSet<ConnectionShare> ConnectionShares => Set<ConnectionShare>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -195,6 +196,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.HasIndex(x => x.HouseholdAId);
             e.HasIndex(x => x.HouseholdBId);
+        });
+
+        b.Entity<ConnectionShare>(e =>
+        {
+            e.Property(x => x.App).HasMaxLength(20);
+            e.Property(x => x.ItemId).HasMaxLength(64);
+            e.Property(x => x.Level).HasMaxLength(20);
+            e.HasOne<HouseholdLink>().WithMany().HasForeignKey(x => x.LinkId).OnDelete(DeleteBehavior.Cascade);
+            // One row per sharer, link, sub app and item: turning it on again reuses it.
+            e.HasIndex(x => new { x.LinkId, x.HouseholdId, x.App, x.ItemId }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(x => x.ToHouseholdId);
         });
 
         b.Entity<PartnerArrangement>(e =>

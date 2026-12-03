@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, inviteLink, sharedApi, type SharedOverview } from './api'
 import FriendMoney from './FriendMoney'
+import FriendSharing from './FriendSharing'
 import { friendField, friendSaveBtn, friendStatus } from './friends'
 import { formatDay } from './format'
 import PartnerSetting from './PartnerSetting'
@@ -9,8 +10,8 @@ import { ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './
 const day = (iso: string) => formatDay(iso.slice(0, 10))
 
 /**
- * One friend's page (#/friends/<id>; DECISIONS.md 205, 207, 211): their account (invite, link, unlink), the name on their
- * transfers with their fixed contributions and recent transfers (what the Partner screen was), and rename or remove.
+ * One person's page (#/friends/<id>; DECISIONS.md 205, 207, 211, 335): their account (invite, link, unlink), what you
+ * share with each other, the name on their transfers with their fixed contributions and recent transfers (what the Partner screen was), and rename or remove.
  */
 export default function FriendScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
   const [o, setO] = useState<SharedOverview | null>(null)
@@ -55,8 +56,8 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
   if (o && !f)
     return (
       <Page>
-        <PageHeader title="Friend" back={{ href: '#/friends', label: 'Friends' }} />
-        <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">{id === 'transfers' ? 'No friend’s transfers are tracked yet. Open a friend and add the name on their transfers.' : 'That friend isn’t on your list anymore.'}</p>
+        <PageHeader title="Person" back={{ href: '#/friends', label: 'People' }} />
+        <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">{id === 'transfers' ? 'No one’s transfers are tracked yet. Open a person and add the name on their transfers.' : 'That person isn’t on your list anymore.'}</p>
       </Page>
     )
 
@@ -93,7 +94,7 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
 
   return (
     <Page>
-      <PageHeader title={f?.name ?? 'Friend'} sub={f ? friendStatus(f) : undefined} back={{ href: '#/friends', label: 'Friends' }} />
+      <PageHeader title={f?.name ?? 'Person'} sub={f ? friendStatus(f) : undefined} back={{ href: '#/friends', label: 'People' }} />
       {error && <ErrorNotice message={error} />}
       {!o && !error && <Loading shape="list" />}
 
@@ -142,7 +143,7 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
                   <p className="mt-2 text-xs text-gold-ink">
                     Add your name on{' '}
                     <a href="#/friends" className="font-medium text-accent">
-                      Friends
+                      People
                     </a>{' '}
                     first, so they know who’s inviting them.
                   </p>
@@ -151,6 +152,8 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
               </>
             )}
           </section>
+
+          {f.linked && <FriendSharing key={f.id} friendId={f.id} name={f.name} onChanged={() => void sharedApi.overview().then(setO).catch(fail)} onSignedOut={onSignedOut} />}
 
           <section aria-label="Money" className="mt-6">
             {/* Every friend can have their own transfers and fixed contributions (DECISIONS.md 211). */}
@@ -178,8 +181,8 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
             <div className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm">
               <p>
                 {confirm === 'unlink'
-                  ? `Unlink from ${f.name}? You each keep the other as a friend without an account, and both budgets stay as they are.`
-                  : `Remove ${f.name} from your friends?${f.linked ? ' This unlinks your accounts too.' : ''}${f.transferName ? ' Their transfers count as your income again, and their fixed contributions are removed.' : ''}`}
+                  ? `Unlink from ${f.name}? You each keep the other on your People list without an account, both budgets stay as they are, and everything you share with each other stops.`
+                  : `Remove ${f.name} from your people?${f.linked ? ' This unlinks your accounts too.' : ''}${f.transferName ? ' Their transfers count as your income again, and their fixed contributions are removed.' : ''}`}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button

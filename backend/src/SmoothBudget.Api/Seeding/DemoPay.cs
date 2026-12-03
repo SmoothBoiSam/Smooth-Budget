@@ -17,11 +17,14 @@ public static class DemoPay
         new(2, new(7, 15), new(14, 6), 411, [("08", "COS", "DEN", "08:00", "08:50", 50, 50), ("09", "DEN", "ROW", "10:00", "11:30", 90, 95), ("10", "ROW", "DEN", "12:15", "13:51", 96, 100)]),
     ];
 
-    /// <summary>Four invented 3-day trips in the month, starting on the 3rd, 10th, 18th and 25th.</summary>
-    public static ParsedSchedule Schedule(int year, int month, PayRules rules)
+    /// <summary>
+    /// Four invented 3-day trips in the month, starting on the 3rd, 10th, 18th and 25th. A demo connection's trips start on
+    /// other days (<paramref name="startDays"/>, DECISIONS.md 336) and use another code letter.
+    /// </summary>
+    public static ParsedSchedule Schedule(int year, int month, PayRules rules, int[]? startDays = null, char codeLetter = 'D')
     {
         var pairings = new List<Pairing>();
-        foreach (var (startDay, n) in new[] { 3, 10, 18, 25 }.Select((d, i) => (d, i + 1)))
+        foreach (var (startDay, n) in (startDays ?? [3, 10, 18, 25]).Select((d, i) => (d, i + 1)))
         {
             var start = new DateOnly(year, month, startDay);
             var days = Trip.Select(d =>
@@ -32,7 +35,7 @@ public static class DemoPay
             }).ToList();
             var first = days[0].Date.ToDateTime(days[0].Report);
             var tafb = (int)(days[^1].Date.ToDateTime(days[^1].Release) - first).TotalMinutes;
-            var code = $"D{month:00}{n}";
+            var code = $"{codeLetter}{month:00}{n}";
             pairings.Add(new Pairing($"{code} {start:MM/dd}", code, first, days.Sum(d => d.BlockMinutes), CreditRules.PairingCredit(days.Sum(d => d.CreditMinutes), tafb, rules), tafb, days));
         }
         return new ParsedSchedule(year, month, "text", [], pairings, ["Demo schedule (invented)."], []);

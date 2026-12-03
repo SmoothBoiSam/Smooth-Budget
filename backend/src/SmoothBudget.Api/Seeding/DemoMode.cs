@@ -30,8 +30,9 @@ public static class DemoMode
             var now = clock.GetUtcNow().UtcDateTime;
             await DeleteExpiredAsync(db, now, ct);
 
-            var alive = await db.Households.CountAsync(h => h.DemoUntilUtc != null, ct);
-            var lastHour = await db.Households.CountAsync(h => h.DemoUntilUtc != null && h.CreatedUtc > now.AddHours(-1), ct);
+            // Copies people started: a copy's made-up connections (no login) don't count (DECISIONS.md 336).
+            var alive = await db.Households.CountAsync(h => h.DemoUntilUtc != null && h.Users.Any(), ct);
+            var lastHour = await db.Households.CountAsync(h => h.DemoUntilUtc != null && h.Users.Any() && h.CreatedUtc > now.AddHours(-1), ct);
             if (alive >= MaxAlive || lastHour >= MaxPerHour)
                 return Results.Problem("Lots of people are trying the demo right now. Try again in a little while.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
@@ -47,6 +48,7 @@ public static class DemoMode
                 return Results.Problem("Couldn't start the demo. Try again.", statusCode: StatusCodes.Status500InternalServerError);
             }
             await seeder.SeedHouseholdAsync(household.Id, ct);
+            await DemoPeople.SeedAsync(db, household, clock, ct);
             await signIn.SignInAsync(user, isPersistent: false); // gone when the browser closes, like the copy a day later
             logs.CreateLogger("Demo").LogInformation("Started a demo copy ({Alive} alive)", alive + 1);
             return Results.Ok(new MeResponse(email, household.Id, Demo: true));
@@ -82,10 +84,22 @@ public static class DemoMode
             await DeleteHouseholdAsync(db, id, ct);
     }
 
-    /// <summary>Everything a household has, then the household and its login. Only ever called for demo copies.</summary>
+    /// <summary>
+    /// Everything a household has, then the household and its login, and the same for its made-up connections
+    /// (DECISIONS.md 336). Only ever called for demo copies.
+    /// </summary>
     public static async Task DeleteHouseholdAsync(AppDbContext db, Guid id, CancellationToken ct)
     {
+        var people = await DemoPeople.OfAsync(db, id, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        foreach (var person in people) await DeleteOneAsync(db, person, ct);
+        await DeleteOneAsync(db, id, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static async Task DeleteOneAsync(AppDbContext db, Guid id, CancellationToken ct)
+    {
+        await db.ConnectionShares.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.Transactions.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.PartnerArrangements.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.FriendInvites.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
@@ -110,6 +124,5 @@ public static class DemoMode
         await db.NotificationLogs.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.Users.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.Households.Where(x => x.Id == id && x.DemoUntilUtc != null).ExecuteDeleteAsync(ct);
-        await tx.CommitAsync(ct);
     }
 }

@@ -106,6 +106,8 @@ builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.A
 builder.Services.AddScoped<SmoothBudget.Api.Life.TaskListService>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.ReviewTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.PayTaskSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Life.ShareRequestTaskSource>();
+builder.Services.AddScoped<SmoothBudget.Api.Shared.SharingService>();
 builder.Services.AddSingleton<BudgetRefreshTracker>();
 builder.Services.AddScoped<AutoBudgetService>();
 builder.Services.AddScoped<CategoryArchiveService>();

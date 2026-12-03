@@ -1027,6 +1027,26 @@ export interface Friend {
   inviteExpiresUtc: string | null
   /** Their name on their bank transfers, for the one friend whose transfers are tracked (DECISIONS.md 207). */
   transferName: string | null
+  /** Things they asked to share with you that wait for your yes or no (DECISIONS.md 335). */
+  requests: number
+}
+
+/** A share's state, from either side (DECISIONS.md 335). Null: off. */
+export type ShareState = 'requested' | 'accepted' | 'declined' | null
+
+/** One thing linked accounts can share: what you share with them, and what they share with you. */
+export interface SharingRow {
+  app: string
+  label: string
+  about: string
+  theirsLabel: string
+  mine: ShareState
+  theirs: ShareState
+}
+
+export interface PersonSharing {
+  linked: boolean
+  apps: SharingRow[]
 }
 
 /** Your friends, and your name as they see it. Each linked account keeps its own budget. */
@@ -1051,6 +1071,12 @@ export const sharedApi = {
   invite: (id: string) => request<{ token: string; expiresUtc: string }>('POST', `/shared/friends/${id}/invite`),
   cancelInvite: (id: string) => request<void>('DELETE', `/shared/friends/${id}/invite`),
   unlink: (id: string) => request<void>('DELETE', `/shared/friends/${id}/link`),
+  /** What you and a linked person share with each other, besides money (DECISIONS.md 335). */
+  sharing: (id: string) => request<PersonSharing>('GET', `/shared/friends/${id}/sharing`),
+  /** Turns your share on (a request they answer) or off. */
+  setSharing: (id: string, app: string, on: boolean) => request<void>('PUT', `/shared/friends/${id}/sharing/${app}`, { on }),
+  /** Accepts or declines what they share with you; declining something accepted hides it again. */
+  answerSharing: (id: string, app: string, accept: boolean) => request<void>('POST', `/shared/friends/${id}/sharing/${app}/answer`, { accept }),
   peek: (token: string) => request<InvitePeek>('GET', `/shared/invites/${encodeURIComponent(token)}`),
   join: (token: string) => request<void>('POST', '/shared/join', { token }),
 }
@@ -1640,6 +1666,8 @@ export interface TimelineItem {
   detail: string | null
   link: string
   color: string
+  /** Who shared it with you, as you know them (DECISIONS.md 335). Null: yours. */
+  sharedBy: string | null
 }
 export interface Timeline {
   from: string

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, joinToken, sharedApi, type InvitePeek, type SharedOverview } from './api'
 import { friendField, friendSaveBtn, friendStatus } from './friends'
+import { icons } from './icons'
 import { Card, ErrorNotice, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
 
 /**
- * Friends (More → Friends; DECISIONS.md 205, 207): the people you split costs with, as many as you like. Each opens its
+ * People (More → People; DECISIONS.md 205, 207, 335; the routes keep their old #/friends name): the people you split costs and share with, as many as you like. Each opens its
  * own page. A friend is just a name until they link their own account with an invite. Opened from an invite while
  * signed in (#/join/<token>), it asks to link first.
  */
@@ -80,7 +81,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
 
   return (
     <Page>
-      <PageHeader title="Friends" sub="The people you split costs with" back={{ href: '#/more', label: 'More' }} />
+      <PageHeader title="People" sub="Who you split costs and share with" back={{ href: '#/more', label: 'More' }} />
       {error && <ErrorNotice message={error} />}
       {!o && !error && <Loading shape="list" />}
 
@@ -124,7 +125,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
             <Card>
               <Rows>
                 {o.friends.map((f) => (
-                  <Row key={f.id} label={<span className="font-semibold">{f.name}</span>} hint={friendStatus(f)} href={`#/friends/${f.id}`} />
+                  <Row key={f.id} icon={icons.people} badge={f.requests} label={<span className="font-semibold">{f.name}</span>} hint={f.requests ? 'Wants to share with you' : friendStatus(f)} href={`#/friends/${f.id}`} />
                 ))}
               </Rows>
             </Card>
@@ -132,8 +133,8 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
 
           <form onSubmit={(e) => void addFriend(e)} className="mt-4 flex gap-3">
             <label className="min-w-0 flex-1">
-              <span className="sr-only">New friend’s name</span>
-              <input value={newFriend} maxLength={60} onChange={(e) => setNewFriend(e.target.value)} placeholder="Add a friend: name" className={friendField} />
+              <span className="sr-only">New person’s name</span>
+              <input value={newFriend} maxLength={60} onChange={(e) => setNewFriend(e.target.value)} placeholder="Add someone: name" className={friendField} />
             </label>
             <button type="submit" disabled={busy || !newFriend.trim()} className={friendSaveBtn}>
               Add
@@ -143,9 +144,9 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
           <form onSubmit={saveName} className="mt-6 rounded-3xl neu p-4">
             <label className="block">
               <span className="text-sm font-semibold">Your name</span>
-              <span className="block text-xs text-ink-soft">What linked friends see, like “Sam asks for $60”.</span>
+              <span className="block text-xs text-ink-soft">What linked people see, like “Alex asks for $60”.</span>
               <div className="mt-2 flex gap-3">
-                <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Sam" className={friendField} />
+                <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Alex" className={friendField} />
                 <button type="submit" disabled={busy || !name.trim() || name.trim() === (o.yourName ?? '')} className={friendSaveBtn}>
                   Save
                 </button>
@@ -154,7 +155,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
           </form>
 
           <p className="mt-4 px-1 text-xs text-ink-faint">
-            Only what you send each other is shared with a linked friend: a name, a date, an amount and a note. Never your balances, accounts or spending.
+            With a linked person, only what you send each other is shared (a name, a date, an amount and a note) and anything you turn on for them, like your trips. Never your balances, accounts or spending.
           </p>
         </>
       )}

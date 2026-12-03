@@ -122,9 +122,15 @@ public partial class LifeApiTests(TestApp app) : IClassFixture<TestApp>
             .Select(e => e.GetTableName()!).Distinct().Order().ToList();
         Assert.Contains("Transactions", tables); // the walk found the tables
 
+        // The copy's made-up connections (DECISIONS.md 336) go with it.
+        var people = await DemoPeople.OfAsync(db, me.HouseholdId, CancellationToken.None);
+        Assert.Equal(2, people.Count);
+
         await DemoMode.DeleteHouseholdAsync(db, me.HouseholdId, CancellationToken.None);
 
         Assert.Empty(tables.Except(recorder.Tables));
+        Assert.False(await db.Households.AnyAsync(h => people.Contains(h.Id) || h.Id == me.HouseholdId));
+        Assert.False(await db.ConnectionShares.AnyAsync(s => people.Contains(s.HouseholdId) || s.ToHouseholdId == me.HouseholdId));
         foreach (var table in tables)
         {
             var column = db.Model.GetEntityTypes().First(e => e.GetTableName() == table).FindProperty("HouseholdId") is not null ? "HouseholdId" : "HouseholdAId";

@@ -10,8 +10,8 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 ## What it does
 
 The app shows the name **Smooth Life** (the first step toward the sub apps in "What's next") and opens on **Today**:
-- **Today** and **Tomorrow:** trips from your schedule (report to release), paydays with what the check should bring, and bills and card payments due.
-- **To do:** everything waiting on you from every part of the app, with counts.
+- **Today** and **Tomorrow:** trips from your schedule (report to release), paydays with what the check should bring, bills and card payments due, and the trips of anyone who shares theirs with you.
+- **To do:** everything waiting on you from every part of the app, with counts, including someone asking to share with you.
 - **Apps:** a row per sub app with something live from it. Budget is the only one so far; its row shows Left to Spend.
 
 Budget has five tabs. Each has a red **Today** pill at the top to go back.
@@ -50,15 +50,16 @@ Budget has five tabs. Each has a red **Today** pill at the top to go back.
     - Each account has its own page: a **nickname** used everywhere in place of its bank name and last four digits, its kind (checking and savings can swap, and its transfers are filed again), the balance of one the bank doesn't sync, when it last synced, its uploads with undo, its transactions, its savings share and goals or a card's APR, minimum and due day, and **Count in budget**.
     - Disconnecting a bank asks whether to keep its accounts as closed history, keep tracking them, or delete them.
     - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Debt, Savings and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its savings share and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
-  - **Sharing:** **Friends**.
-    - Friends are people you share costs with. They can have their own linked account or none, and each friend has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
+  - **Sharing:** **People**.
+    - People are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
+    - With a linked person, a **Sharing** card turns on what you share (your trips, for now: days with report and release times, never pay, crew or notes). Nothing shows until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it.
   - Appearance (System, Light or Dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime).
 
 Also:
 - It installs to a phone's home screen.
 - When offline, Budget opens to the last known numbers, and Today says it will fill in once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
-- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off.
+- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to.
 
 ## What's next
 
@@ -70,7 +71,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first part is in: Today, the shared timeline and task list, and the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Today, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, and sharing between linked people.
 
 ## Stack
 
@@ -215,11 +216,11 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Debt | `Debt/DebtEndpoints.cs` | Cards and loans, the payoff plan, interest |
 | Savings | `Savings/` | Savings accounts, goals, the split between accounts |
 | Payday | `Payday/PaydayEndpoints.cs` | Schedules, pay stubs, the withholding model, pay rules, expected income, the next checks and their tasks |
-| Friends | `Shared/SharedEndpoints.cs` | Friends, invites, shared costs and settle-up |
+| People | `Shared/SharedEndpoints.cs`, `Shared/Sharing.cs` | People (the routes keep the name `friends`), invites, shared costs and settle-up; `GET /api/shared/friends/{id}/sharing`, `PUT …/sharing/{app}` (`{on}`) and `POST …/sharing/{app}/answer` (`{accept}`) for what linked people share |
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
-| Today | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, up to 93 days; two weeks by default) and `GET /api/tasks` (review, pay period tasks, uploads), each merged from every sub app's sources |
+| Today | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, up to 93 days; two weeks by default) and `GET /api/tasks` (review, pay period tasks, uploads, share requests), each merged from every sub app's sources; shared items carry `sharedBy` |
 
 ## Hosting
 

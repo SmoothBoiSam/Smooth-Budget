@@ -60,6 +60,21 @@ export const icons = {
       <rect x="15" y="6" width="2" height="3" rx="1" fill={C.ring} />
     </g>,
   ),
+  /** Two people, one behind the other: People, a share request, and what a linked person shares on Today (DECISIONS.md 335). */
+  people: art(
+    <>
+      {outlined(
+        <>
+          <circle cx="21.5" cy="9.5" r="4.2" fill={C.ring} />
+          <path d="M14.5 24a7 7 0 0 1 14 0v1.5h-14z" fill={C.ring} />
+          <circle cx="12" cy="12.5" r="5" fill={C.body} />
+          <path d="M3 28a9 9 0 0 1 18 0z" fill={C.body} />
+        </>,
+      )}
+      <circle cx="9.8" cy="14" r="0.9" fill={C.blush} />
+      <circle cx="14.2" cy="14" r="0.9" fill={C.blush} />
+    </>,
+  ),
   tasks: art(
     <>
       {outlined(

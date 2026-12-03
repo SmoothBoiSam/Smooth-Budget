@@ -660,3 +660,30 @@ public class HouseholdLink
     public DateTime CreatedUtc { get; set; }
     public DateTime? EndedUtc { get; set; }
 }
+
+/// <summary>Where a share stands with the person it's for (Smooth Life plan 4.4, DECISIONS.md 335).</summary>
+public enum ShareStatus { Requested, Accepted, Declined }
+
+/// <summary>
+/// One thing a linked account shares with the other (Smooth Life plan 4.4, DECISIONS.md 335): a whole sub app, or one
+/// item in it. Each side controls only what it shares, and nothing is shared until its owner turns it on and the other
+/// side accepts. Unlinking deletes every share between the two, both ways.
+/// </summary>
+public class ConnectionShare
+{
+    public Guid Id { get; set; }
+    public Guid LinkId { get; set; }
+    /// <summary>The sharing side: it's this household's data.</summary>
+    public Guid HouseholdId { get; set; }
+    /// <summary>The side it's shared with.</summary>
+    public Guid ToHouseholdId { get; set; }
+    /// <summary>The sub app ("flights": your trip schedule; later "days", "pets", "quests").</summary>
+    public required string App { get; set; }
+    /// <summary>One item in that sub app (a pet, a quest). Null: the whole sub app.</summary>
+    public string? ItemId { get; set; }
+    /// <summary>How much, where a sub app has levels ("busy" or "details" for Days, "see" or "care" for a pet). Null: on.</summary>
+    public string? Level { get; set; }
+    public ShareStatus Status { get; set; }
+    public DateTime CreatedUtc { get; set; }
+    public DateTime? AnsweredUtc { get; set; }
+}
