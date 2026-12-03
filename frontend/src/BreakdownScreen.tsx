@@ -20,8 +20,8 @@ import {
   listedType,
 } from './api'
 import { useRemembered, useResume } from './offline'
-import { Caret, DateField, ErrorNotice, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
-import { TODAY_BACK } from './today'
+import { Caret, DateField, ErrorNotice, GearLink, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { BUDGET_BACK } from './nav'
 import BudgetPlanner from './BudgetPlanner'
 import SweepSetting from './SweepSetting'
 import CategoryEditSheet from './CategoryEditSheet'
@@ -50,7 +50,7 @@ function viewFromHash(): View {
 }
 
 
-export default function BudgetScreen({ demo = false, onChanged, onSignedOut }: { demo?: boolean; onChanged: () => void; onSignedOut: () => void }) {
+export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }: { demo?: boolean; onChanged: () => void; onSignedOut: () => void }) {
   const [view, setView] = useState<View>(viewFromHash)
   const [summary, setSummary] = useState<BudgetSummary | null>(null)
   const [month, setMonth] = useState<Transaction[]>([])
@@ -145,7 +145,7 @@ export default function BudgetScreen({ demo = false, onChanged, onSignedOut }: {
       <PageHeader
         title={
           view.kind === 'overview'
-            ? 'Budget'
+            ? 'Breakdown'
             : view.kind === 'all'
               ? 'Transactions'
               : view.kind === 'plan'
@@ -155,10 +155,10 @@ export default function BudgetScreen({ demo = false, onChanged, onSignedOut }: {
         sub={view.kind === 'overview' && summary ? `${summary.budgetMonth.label} · ${formatDay(summary.budgetMonth.start)} – ${formatDay(summary.budgetMonth.end)}` : undefined}
         back={
           view.kind === 'overview'
-            ? TODAY_BACK
+            ? BUDGET_BACK
             : view.kind === 'all'
               ? backFromHash()
-              : { href: '#/budget', label: 'Budget' }
+              : { href: '#/budget', label: 'Breakdown' }
         }
         action={
           view.kind === 'category' && line ? (
@@ -167,12 +167,7 @@ export default function BudgetScreen({ demo = false, onChanged, onSignedOut }: {
             </button>
           ) : view.kind === 'overview' ? (
             // Budget settings is a gear at the top right (DECISIONS.md 299).
-            <a href="#/budget/plan" aria-label="Budget settings" title="Budget settings" className="neu-sm grid size-10 shrink-0 place-items-center rounded-full text-ink-soft">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-5">
-                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-            </a>
+            <GearLink href="#/budget/plan" label="Budget settings" />
           ) : undefined
         }
       />
@@ -577,7 +572,7 @@ function CategoryHeader({ line: c }: { line: BudgetCategoryLine }) {
 /** The page a filtered link came from (DECISIONS.md 259), for the back button; else Money, where Transactions lives (282). */
 function backFromHash(): { href: string; label: string } {
   const back = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('back')
-  const pages: Record<string, string> = { income: 'Income', debt: 'Debt', savings: 'Savings', debit: 'Debit', budget: 'Budget' }
+  const pages: Record<string, string> = { income: 'Income', debt: 'Debt', savings: 'Savings', debit: 'Debit', budget: 'Breakdown' }
   // From an account's page under More → Accounts (DECISIONS.md 319).
   if (back && /^more\/accounts\/[0-9a-f-]{36}$/.test(back)) return { href: `#/${back}`, label: 'Account' }
   return back && pages[back] ? { href: `#/${back}`, label: pages[back] } : { href: '#/payday', label: 'Money' }

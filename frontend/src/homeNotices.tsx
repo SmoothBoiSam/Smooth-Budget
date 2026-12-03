@@ -3,8 +3,8 @@ import type { HomeSummary } from './api'
 import { formatCents } from './format'
 
 /**
- * Everything on Home that wants a tap, most urgent first: problems, then things to do, then good news. The Home tab's
- * bubble counts only the ones you can do something about now (act; DECISIONS.md 283, 294).
+ * Everything on Budget's home page that wants a tap, most urgent first: problems, then things to do, then good news.
+ * The ones you can act on also show in Home's Tasks, from the server (DECISIONS.md 283, 294, 337).
  */
 export function homeNotices(s: HomeSummary, stale: boolean) {
   const notices: { key: string; tone: 'danger' | 'todo' | 'good'; href?: string; act: boolean; text: ReactNode }[] = []
@@ -44,5 +44,3 @@ export function homeNotices(s: HomeSummary, stale: boolean) {
   return notices
 }
 
-/** The Home tab's bubble (DECISIONS.md 283, 294): the notices you can act on now. */
-export const homeBadge = (s: HomeSummary, stale: boolean) => homeNotices(s, stale).filter((n) => n.act).length

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, payBadge, paydayApi, type PayCheck, type PaydaySummary, type PlanItem } from './api'
+import { ApiError, paydayApi, type PayCheck, type PaydaySummary, type PlanItem } from './api'
 import { Caret, ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
 import { formatCents, formatDay } from './format'
+import { HOME_BACK } from './nav'
 import { useResume } from './offline'
 import { finished, weekday } from './paycheck'
 
@@ -11,7 +12,7 @@ const hasPlan = (c: PayCheck) => !!c.plan && c.plan.items.length > 0
  * Pay period tasks, under Tasks (DECISIONS.md 206): the payday plan for each check as a checklist. The check you're on
  * is open; later ones start folded; a finished one is put away (DECISIONS.md 154). The forecast itself stays on Plan.
  */
-export default function PayTasksScreen({ onSignedOut, onOpenItems }: { onSignedOut: () => void; onOpenItems: (n: number) => void }) {
+export default function PayTasksScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [s, setS] = useState<PaydaySummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [doneOpen, setDoneOpen] = useState(false)
@@ -27,21 +28,17 @@ export default function PayTasksScreen({ onSignedOut, onOpenItems }: { onSignedO
     try {
       const p = await paydayApi.summary()
       setS(p)
-      onOpenItems(payBadge(p))
       setError(null)
     } catch (e) {
       fail(e)
     }
-  }, [fail, onOpenItems])
+  }, [fail])
   useEffect(() => {
     paydayApi
       .summary()
-      .then((p) => {
-        setS(p)
-        onOpenItems(payBadge(p))
-      })
+      .then(setS)
       .catch(fail)
-  }, [fail, onOpenItems])
+  }, [fail])
   useResume(load)
 
   // Tasks check themselves off from your accounts (DECISIONS.md 313); the one choice left is skipping paying off a card.
@@ -60,7 +57,7 @@ export default function PayTasksScreen({ onSignedOut, onOpenItems }: { onSignedO
 
   return (
     <Page>
-      <PageHeader title="Pay period tasks" back={{ href: '#/tasks', label: 'Tasks' }} />
+      <PageHeader title="Pay period tasks" back={HOME_BACK} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!s && !error && <Loading />}
 

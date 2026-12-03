@@ -8,10 +8,15 @@ import Mystery from './Mystery'
 import BankConnections from './BankConnections'
 import { formatCents, formatTime } from './format'
 import { Card, Chevron, ErrorNotice, headerActionCls, Page, PageHeader, Row, Rows, smallBtn } from './ui'
-import { TODAY_BACK } from './today'
+import { BUDGET_BACK, HOME_BACK, SETTINGS_BACK } from './nav'
 
 const accountTypeLabel: Record<Account['type'], string> = { Checking: 'Checking', Savings: 'Savings', CreditCard: 'Credit card' }
 
+/**
+ * Settings (#/more, from the gear on Home; DECISIONS.md 337): what's for the whole app (People, appearance, notifications,
+ * your account). Budget's Accounts, banks and uploads keep their #/more/... addresses but belong to Budget, so they go
+ * back there.
+ */
 export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onChanged: () => void; onSignedOut: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [batches, setBatches] = useState<ImportBatch[]>([])
@@ -59,12 +64,11 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  const back = { href: '#/more', label: 'More' }
   // Banks and uploads are part of More → Accounts (DECISIONS.md 318).
   const toAccounts = { href: '#/more/accounts', label: 'Accounts' }
   const errorBox = error && <ErrorNotice message={error} onRetry={() => void load()} />
 
-  if (sub === 'accounts') return <AccountsList back={back} />
+  if (sub === 'accounts') return <AccountsList back={BUDGET_BACK} />
   if (sub?.startsWith('account:')) return <AccountPage id={sub.slice('account:'.length)} onChanged={changed} />
   if (sub?.startsWith('loan:')) return <LoanPage id={sub.slice('loan:'.length)} onChanged={changed} />
 
@@ -79,7 +83,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
   if (sub === 'notifications')
     return (
       <Page>
-        <PageHeader title="Notifications" back={back} />
+        <PageHeader title="Notifications" back={SETTINGS_BACK} />
         <Card>
           <NotificationSetting />
         </Card>
@@ -99,28 +103,27 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
 
   return (
     <Page>
-      <PageHeader title="More" back={TODAY_BACK} />
+      <PageHeader title="Settings" back={HOME_BACK} />
       {errorBox}
 
-      <Card title="Accounts">
-        <Rows>
-          <Row label="Your accounts" hint="Banks, uploads, names, closing one" href="#/more/accounts" />
-        </Rows>
-      </Card>
-
-      {/* People are people, not accounts: their own section (DECISIONS.md 311, 335). */}
+      {/* People are for the whole app, not just Budget (DECISIONS.md 311, 335, 337). */}
       <Card title="Sharing">
         <Rows>
           <Row label="People" href="#/friends" />
         </Rows>
       </Card>
 
-      <Card title="Settings">
+      <Card title="App">
         <Rows>
           <li>
             <AppearanceSetting />
           </li>
           <Row label="Notifications" href="#/more/notifications" />
+        </Rows>
+      </Card>
+
+      <Card title="Account">
+        <Rows>
           <li className="flex items-center gap-3 px-5 py-3.5 text-sm">
             <span className="min-w-0 flex-1 truncate text-ink-soft">{me.email}</span>
             <button type="button" onClick={signOut} className={headerActionCls + ' text-danger!'}>

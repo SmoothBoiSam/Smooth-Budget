@@ -19,6 +19,7 @@ import {
 } from './api'
 import { BillOnCard } from './BillsSection'
 import { useBills } from './useBills'
+import { HOME_BACK } from './nav'
 import type { SheetPart } from './bills'
 import { ErrorNotice, Loading, Page, PageHeader, reviewCard, reviewPrimary, reviewSecondary, smallBtn, smallBtnOn } from './ui'
 import { formatCents, formatDay, formatSigned, ordinal, titleCase } from './format'
@@ -123,7 +124,7 @@ export default function ReviewScreen({ onChanged, onSignedOut }: { onChanged: (c
 
   return (
     <Page>
-      <PageHeader title="Review transactions" back={{ href: '#/tasks', label: 'Tasks' }} />
+      <PageHeader title="Review transactions" back={HOME_BACK} />
       {/* The view switch sits on a row of its own under the title (DECISIONS.md 201), on the left like the filters below it (212). */}
       <div className="mt-3 flex">
         <div role="tablist" aria-label="View" className="flex rounded-full neu-inset p-1 text-xs font-medium">

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, debtApi, payBadge, paydayApi, savingsApi, type DebtSummary, type PayCheck, type PaydaySummary, type SavingsSummary } from './api'
+import { ApiError, debtApi, paydayApi, savingsApi, type DebtSummary, type PayCheck, type PaydaySummary, type SavingsSummary } from './api'
 import { icons } from './icons'
 import { useRemembered, useResume } from './offline'
 import { Card, Caret, Chevron, ErrorNotice, Page, PageHeader, Row as MenuRow, Rows } from './ui'
-import { TODAY_BACK } from './today'
+import { BUDGET_BACK } from './nav'
 import { formatCents, formatDay } from './format'
 import { finished, weekday } from './paycheck'
 
@@ -14,9 +14,9 @@ const monthName = (iso: string) => {
 
 /**
  * The Money tab, once Plan (SPEC 4.6; DECISIONS.md 147, 249, 254, 256): one menu for Debit, Debt, Savings, and Income,
- * which holds your paychecks, schedule, pay stubs and expected bonuses. The payday plan for each check is checked off under Tasks (DECISIONS.md 206).
+ * which holds your paychecks, schedule, pay stubs and expected bonuses. The payday plan for each check is checked off in Pay period tasks, from Home’s Tasks (DECISIONS.md 206, 337).
  */
-export default function PaydayScreen({ onSignedOut, onOpenItems }: { onSignedOut: () => void; onOpenItems: (n: number) => void }) {
+export default function PaydayScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [s, setS] = useState<PaydaySummary | null>(null)
   const [debt, setDebt] = useState<DebtSummary | null>(null)
   const [savings, setSavings] = useState<SavingsSummary | null>(null)
@@ -34,14 +34,13 @@ export default function PaydayScreen({ onSignedOut, onOpenItems }: { onSignedOut
       // Debt and Savings are extras here: the plan still shows without them.
       const [p, d, sv] = await Promise.all([paydayApi.summary(), debtApi.summary().catch(() => null), savingsApi.summary().catch(() => null)])
       setS(p)
-      onOpenItems(payBadge(p))
       setDebt(d)
       setSavings(sv)
       setError(null)
     } catch (e) {
       fail(e)
     }
-  }, [fail, onOpenItems])
+  }, [fail])
   useEffect(() => {
     void load()
   }, [load])
@@ -49,7 +48,7 @@ export default function PaydayScreen({ onSignedOut, onOpenItems }: { onSignedOut
 
   return (
     <Page>
-      <PageHeader title="Money" back={TODAY_BACK} />
+      <PageHeader title="Money" back={BUDGET_BACK} />
       {/* The menu shows straight away; its lines fill in as they load. Money has no cards below it, so no placeholder
           cards either (DECISIONS.md 254). */}
       <DebtSavingsLinks debt={debt} savings={savings} payday={s} />
@@ -280,12 +279,12 @@ function CheckCard({ c }: { c: PayCheck }) {
             </dl>
           )}
 
-          {/* The steps for this check are checked off under Tasks (DECISIONS.md 206). */}
+          {/* The steps for this check are checked off in Pay period tasks (DECISIONS.md 206, 337). */}
           {c.plan && c.plan.items.length > 0 && (
             <a href="#/tasks/payday" className="mt-3 flex items-center justify-between gap-3 border-t border-ink/10 pt-3 text-sm">
               <span className="font-semibold">Payday plan</span>
               <span className="flex items-center gap-1 text-xs text-ink-soft">
-                {c.plan.items.filter((i) => i.done || i.skipped).length} of {c.plan.items.length} done in Tasks
+                {c.plan.items.filter((i) => i.done || i.skipped).length} of {c.plan.items.length} done in Pay period tasks
                 <Chevron />
               </span>
             </a>

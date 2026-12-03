@@ -30,7 +30,7 @@ export const icons = {
       <path d="M18 3.5a11 11 0 0 1 10.5 10.5" fill="none" stroke={C.coinRim} strokeWidth={1} />
     </>,
   ),
-  /** A gold coin: the Budget sub app in Today's Apps list (DECISIONS.md 334). Centered in the box like the other row icons. */
+  /** A gold coin: Budget's widget on Home (DECISIONS.md 334, 337). Centered in the box like the other row icons. */
   budgetApp: art(
     <>
       {outlined(<circle cx="16" cy="16" r="12.5" fill={C.coin} />)}
@@ -45,7 +45,7 @@ export const icons = {
       />
     </>,
   ),
-  /** A plane, tilted as if climbing: a trip on Today's timeline (DECISIONS.md 334), and later the Flights sub app. */
+  /** A plane, tilted as if climbing: a trip (DECISIONS.md 334), and later the Flights app. */
   plane: art(
     <g transform="rotate(45 16 16)">
       {outlined(
@@ -60,7 +60,7 @@ export const icons = {
       <rect x="15" y="6" width="2" height="3" rx="1" fill={C.ring} />
     </g>,
   ),
-  /** Two people, one behind the other: People, a share request, and what a linked person shares on Today (DECISIONS.md 335). */
+  /** Two people, one behind the other: People, a share request, and what a linked person shares (DECISIONS.md 335). */
   people: art(
     <>
       {outlined(

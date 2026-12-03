@@ -9,55 +9,55 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 
 ## What it does
 
-The app shows the name **Smooth Life** (the first step toward the sub apps in "What's next") and opens on **Today**:
-- **Today** and **Tomorrow:** trips from your schedule (report to release), paydays with what the check should bring, bills and card payments due, and the trips of anyone who shares theirs with you.
-- **To do:** everything waiting on you from every part of the app, with counts, including someone asking to share with you.
-- **Apps:** a row per sub app with something live from it. Budget is the only one so far; its row shows Left to Spend.
+The app shows the name **Smooth Life** (the first step toward the apps in "What's next") and opens on **Home**:
+- **Tasks:** everything that needs you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, and someone asking to share with you. Done things drop off.
+- **Apps:** a widget per app, two to a row, each showing the one thing that app is about; tap it to open the app. Budget is the only one so far: its widget shows Left to Spend in a small ring, with a count of Budget's tasks.
+- A gear at the top opens **Settings** for the whole app.
 
-Budget has five tabs. Each has a red **Today** pill at the top to go back.
+There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level.
 
-- **Home:**
-  - **Left to Spend** for the budget month, with a ring and a cat that shows at a glance how much is left.
-  - **Safe to Spend** when checking might not keep up before the next payday.
-  - The month overview, in numbers: income in vs expected, bills, spending, debt and savings.
-  - The next payday and the next bills.
-  - Notices for anything that needs you, like a bank to reconnect or a friend's late payment.
-  - Pull to refresh, and **Update bank data**, which asks Plaid to check every bank now, within monthly limits.
-- **Budget:**
-  - Spending categories, bills (one line each), debt payments and savings, each with spent vs limit and a "Maxed" state.
-  - The **automatic budget** proposes limits from your history and your expected pay. It squeezes the least important spending first when a month brings in less. Limits you set yourself stay.
-  - Budget settings: **Extra money**, one savings/debt split for what's left each month after bills, spending and card minimums (and for anything unspent when a month closes); income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
-- **Tasks:**
-  - **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
-  - **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings.
-    - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one.
-    - Each task shows how far along it is: how far over or short an account is for its bills, or how much of a move has been sent and how much is left, with a bar.
-    - A later check in the month sends what the earlier ones left of the month's card payment and savings, not just an even share.
-    - They never ask for more than checking can spare right now. The rest waits for a bonus still to come, or for room in checking, and the task says when.
-  - **Upload** a new schedule or pay stub.
-- **Money:**
-  - **Paychecks:** import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
-    - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
-    - A pay period starts when its paycheck actually lands.
-  - **Income:** past and expected income, including bonuses you expect.
-  - **Debit:** checking and cash.
-  - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in More → Accounts, where cards and loans are added and edited.
-    - The payoff engine uses Avalanche by default and compares Snowball. It shows a debt-free date and a payoff chart under a line at your cards' total credit limit. **Payment settings** picks Avalanche or Snowball and shows the extra each month, the debt side of the split.
-  - **Savings:** balances, counting transfers still on their way in. Goals with projected dates from their account's share of the month's savings, a rainy-day fund, and a 12-month chart. **Payment settings** shows the savings side of the split and divides it between your savings accounts by percent, and the pay period tasks send each its part.
-  - **Transactions:** every transaction, with search.
-- **More:**
+**Budget** (the Budget app's home page):
+- **Left to Spend** for the budget month, with a ring and a cat that shows at a glance how much is left. **Safe to Spend** when checking might not keep up before the next payday. At the bottom of its card: **Update bank data**, which asks Plaid to check every bank now within monthly limits, and when it last synced.
+- Notices for anything that needs you, like a bank to reconnect or someone's late payment.
+- The month overview, in numbers: income in vs expected, bills, spending, debt and savings, and the next payday.
+- Pull to refresh.
+- Rows for **Breakdown**, **Money** and **Accounts**:
+  - **Breakdown:**
+    - Spending categories, bills (one line each), debt payments and savings, each with spent vs limit and a "Maxed" state.
+    - The **automatic budget** proposes limits from your history and your expected pay. It squeezes the least important spending first when a month brings in less. Limits you set yourself stay.
+    - Budget settings (the gear): **Extra money**, one savings/debt split for what's left each month after bills, spending and card minimums (and for anything unspent when a month closes); income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
+  - **Money:**
+    - **Paychecks:** import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
+      - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
+      - A pay period starts when its paycheck actually lands.
+    - **Income:** past and expected income, including bonuses you expect.
+    - **Debit:** checking and cash.
+    - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in Accounts, where cards and loans are added and edited.
+      - The payoff engine uses Avalanche by default and compares Snowball. It shows a debt-free date and a payoff chart under a line at your cards' total credit limit. **Payment settings** picks Avalanche or Snowball and shows the extra each month, the debt side of the split.
+    - **Savings:** balances, counting transfers still on their way in. Goals with projected dates from their account's share of the month's savings, a rainy-day fund, and a 12-month chart. **Payment settings** shows the savings side of the split and divides it between your savings accounts by percent, and the pay period tasks send each its part.
+    - **Transactions:** every transaction, with search.
   - **Accounts:** every account by kind, with where its numbers come from (its bank, uploads, or you), its balance, and anything it needs from you. Add one: connect a bank through Plaid, add one you upload CSVs for (Chase checking, Chase credit, Apple Card), or track one yourself with a balance you update, or add a loan. A new card asks what it owes today; its later charges and payments count from there. A card's page and a loan's page hold its payoff details: what it owes, APR, minimum, due day, limit, and leaving it out of the plan. Bank connections and uploaded files are here too.
     - Each account has its own page: a **nickname** used everywhere in place of its bank name and last four digits, its kind (checking and savings can swap, and its transfers are filed again), the balance of one the bank doesn't sync, when it last synced, its uploads with undo, its transactions, its savings share and goals or a card's APR, minimum and due day, and **Count in budget**.
     - Disconnecting a bank asks whether to keep its accounts as closed history, keep tracking them, or delete them.
     - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Debt, Savings and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its savings share and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
-  - **Sharing:** **People**.
-    - People are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
-    - With a linked person, a **Sharing** card turns on what you share (your trips, for now: days with report and release times, never pay, crew or notes). Nothing shows until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it.
-  - Appearance (System, Light or Dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime).
+
+Opened from Home's Tasks:
+- **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
+- **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings.
+  - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one.
+  - Each task shows how far along it is: how far over or short an account is for its bills, or how much of a move has been sent and how much is left, with a bar.
+  - A later check in the month sends what the earlier ones left of the month's card payment and savings, not just an even share.
+  - They never ask for more than checking can spare right now. The rest waits for a bonus still to come, or for room in checking, and the task says when.
+
+**Settings** (the gear on Home), for the whole app:
+- **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
+  - With a linked person, a **Sharing** card turns on what you share (your trips, for now: days with report and release times, never pay, crew or notes). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share will show in the Days app's timeline once it's built.
+- Appearance (System, Light or Dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime).
+- Your account, and Sign out.
 
 Also:
 - It installs to a phone's home screen.
-- When offline, Budget opens to the last known numbers, and Today says it will fill in once you're back online.
+- When offline, Budget and Home's Budget widget show the last known numbers, and Home says its tasks will show once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
 - **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to.
 
@@ -71,7 +71,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Today, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, and sharing between linked people.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, and sharing between linked people.
 
 ## Stack
 
@@ -142,7 +142,7 @@ Open http://localhost:4173, sign in and load Home once. Stop both servers and re
 ### Importing your bank exports
 
 1. Download the CSV from Chase (checking or credit card) or Apple Card (Wallet → Card Balance → Statements → Export Transactions → CSV).
-2. In the app, open **More → Your accounts → Upload a CSV**, add the account once (name, type, optionally the last 4 digits, and for a card what it owes today), pick the file, and import.
+2. In the app, open **Budget → Accounts → Upload a CSV**, add the account once (name, type, optionally the last 4 digits, and for a card what it owes today), pick the file, and import.
 3. Card payments and transfers are detected automatically. Anything without a category shows up under **Budget → Needs a category**. Tap a transaction to set its category, and tick "Always use this category" to create a merchant rule.
 
 Re-importing an overlapping export is safe: rows already in the account are skipped, including ones your bank already synced through Plaid (in either order). Each import can be undone from **Recent imports**.
@@ -150,7 +150,7 @@ Re-importing an overlapping export is safe: rows already in the account are skip
 ### Connecting banks with Plaid
 
 1. Put your Plaid keys in `.env`: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV=sandbox`, and a `PLAID_TOKEN_KEY` (see `.env.example` for the one-line command that generates it).
-2. Open **More → Your accounts → Bank connections**:
+2. Open **Budget → Accounts → Bank connections**:
    - **Connect a bank** opens Plaid Link. In sandbox, sign in with Plaid's test login `user_good` / `pass_good`.
    - **Add Plaid's sandbox test bank (dev only)** links Plaid's test bank without the Link screen.
 3. Choose, for each account at the bank, **Import as a new account**, **Same as …** (pick the account you already imported CSVs into, so nothing is counted twice), or **Don't import**.
@@ -220,7 +220,7 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
-| Today | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, up to 93 days; two weeks by default) and `GET /api/tasks` (review, pay period tasks, uploads, share requests), each merged from every sub app's sources; shared items carry `sharedBy` |
+| Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests), each merged from every sub app's sources; shared items carry `sharedBy` |
 
 ## Hosting
 

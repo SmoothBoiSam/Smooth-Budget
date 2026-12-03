@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, joinToken, sharedApi, type InvitePeek, type SharedOverview } from './api'
 import { friendField, friendSaveBtn, friendStatus } from './friends'
 import { icons } from './icons'
+import { SETTINGS_BACK } from './nav'
 import { Card, ErrorNotice, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
 
 /**
@@ -81,7 +82,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
 
   return (
     <Page>
-      <PageHeader title="People" sub="Who you split costs and share with" back={{ href: '#/more', label: 'More' }} />
+      <PageHeader title="People" sub="Who you split costs and share with" back={SETTINGS_BACK} />
       {error && <ErrorNotice message={error} />}
       {!o && !error && <Loading shape="list" />}
 

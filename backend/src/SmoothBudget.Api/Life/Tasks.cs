@@ -87,6 +87,35 @@ public sealed class PayTaskSource(PaydayService payday) : ITaskSource
 }
 
 /// <summary>
+/// Budget's notices that want a look (DECISIONS.md 337), so Home's Tasks has everything: a bank to reconnect, a person's
+/// money that's late or short, and a month with no income figure. Leftover moves are already pay period tasks, and
+/// transactions to confirm are Review's.
+/// </summary>
+public sealed class BudgetNoticeTaskSource(Home.HomeSummaryService home) : ITaskSource
+{
+    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
+    {
+        var s = await home.GetAsync(householdId, ct);
+        var items = new List<TaskItem>();
+        if (s.Sync.State is "stale" or "error")
+            items.Add(new TaskItem("budget", "sync", s.Sync.State == "error" ? "Reconnect a bank" : "Bank data is out of date",
+                s.Sync.Message ?? "Bank sync needs a look", null, "todo", null, "#/more/banks", false, 1));
+        foreach (var c in (s.Contributions ?? []).Where(c => c.State == "late" || (c.State == "differentAmount" && c.ShortfallCents > 0)))
+        {
+            var what = $"{(c.FriendName is { } name ? $"{name}’s money" : "Money")} for {c.CategoryName}";
+            items.Add(new TaskItem("budget", $"money:{c.ArrangementId}", c.State == "late" ? $"{what} hasn’t come" : $"{what} came up short",
+                c.State == "late" ? $"{Money(c.ExpectedCents)} expected by {c.WindowEnd.ToString("MMM d", CultureInfo.InvariantCulture)}" : $"{Money(c.ReceivedCents)} of {Money(c.ExpectedCents)} came",
+                c.WindowEnd, "todo", null, c.FriendId is { } f ? $"#/friends/{f}" : "#/friends", false));
+        }
+        if (s.IncomeUnknown)
+            items.Add(new TaskItem("budget", "income", "Set this month’s income", "So Left to Spend can check the plan against your money", null, "todo", null, "#/budget/plan", false, 1));
+        return items;
+    }
+
+    private static string Money(long cents) => (cents / 100m).ToString("C", CultureInfo.GetCultureInfo("en-US"));
+}
+
+/// <summary>
 /// Things a linked person has shared with you that wait for your yes or no (DECISIONS.md 335): nothing they share shows
 /// until you accept it.
 /// </summary>
@@ -95,6 +124,6 @@ public sealed class ShareRequestTaskSource(AppDbContext db) : ITaskSource
     public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct) =>
         (await SharingService.RequestsForAsync(db, householdId, ct))
         .Select(r => new TaskItem("people", $"share:{r.From.ShareId}", $"{r.From.Name} wants to share {SharingService.Find(r.App)?.Theirs ?? "something"}",
-            "Accept to see them on Today, or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1))
+            "Accept to see them alongside yours, or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1))
         .ToList();
 }

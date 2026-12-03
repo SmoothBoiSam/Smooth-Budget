@@ -86,9 +86,9 @@ export default function FriendSharing({ friendId, name, onChanged, onSignedOut }
                 </p>
                 <p className="mt-0.5 text-xs text-ink-soft">
                   {a.theirs === 'requested'
-                    ? `Accept to see ${a.theirsLabel} on Today.`
+                    ? `Accept to see ${a.theirsLabel} alongside yours.`
                     : a.theirs === 'accepted'
-                      ? `On your Today. Hide them any time.`
+                      ? `You can see them. Hide them any time.`
                       : `You said no. ${name} can ask again.`}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">

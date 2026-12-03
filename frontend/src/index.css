@@ -308,7 +308,6 @@ p[role="status"],
 /* Changing tabs: the old screen fades out while the new one fades up over it, a soft cross-fade. The tab bar stays put. */
 ::view-transition-old(root) { animation: 240ms ease-out both view-out; }
 ::view-transition-new(root) { animation: 420ms cubic-bezier(0.22, 1, 0.36, 1) both view-in; }
-::view-transition-group(tabbar) { animation-duration: 300ms; }
 @keyframes view-out { to { opacity: 0; } }
 @keyframes view-in { from { opacity: 0; transform: translateY(6px); } }
 

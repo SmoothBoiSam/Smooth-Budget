@@ -93,6 +93,27 @@ public partial class LifeApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(tasks.OrderBy(t => t.Status == "todo" ? 0 : 1).Select(t => t.Key), tasks.Select(t => t.Key));
     }
 
+    /// <summary>
+    /// DECISIONS.md 337: Budget's notices you can act on are tasks too, so Home's Tasks has everything. Each matches what
+    /// Budget's home page would show from the same summary.
+    /// </summary>
+    [Fact]
+    public async Task Budgets_notices_show_as_tasks()
+    {
+        var (c, _) = await StartDemoAsync();
+        var home = (await c.GetFromJsonAsync<JsonElement>("/api/home/summary", Json))!;
+        var tasks = (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!;
+
+        var sync = home.GetProperty("sync").GetProperty("state").GetString();
+        Assert.Equal(sync is "stale" or "error", tasks.Any(t => t.Key == "sync"));
+        Assert.Equal(home.GetProperty("incomeUnknown").GetBoolean(), tasks.Any(t => t.Key == "income"));
+        var lateOrShort = home.TryGetProperty("contributions", out var cs) && cs.ValueKind == JsonValueKind.Array
+            ? cs.EnumerateArray().Count(x => x.GetProperty("state").GetString() == "late" || (x.GetProperty("state").GetString() == "differentAmount" && x.GetProperty("shortfallCents").GetInt64() > 0))
+            : 0;
+        Assert.Equal(lateOrShort, tasks.Count(t => t.Key.StartsWith("money:")));
+        Assert.All(tasks.Where(t => t.Key is "sync" or "income" || t.Key.StartsWith("money:")), t => Assert.Equal(("budget", "todo"), (t.Source, t.Status)));
+    }
+
     [Fact]
     public async Task A_new_account_with_nothing_set_up_has_no_paydays_or_trips()
     {
