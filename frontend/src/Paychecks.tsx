@@ -2,59 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, debtApi, paydayApi, savingsApi, type DebtSummary, type PayCheck, type PaydaySummary, type SavingsSummary } from './api'
 import { icons } from './icons'
 import { useRemembered, useResume } from './offline'
-import { Card, Caret, Chevron, ErrorNotice, Page, PageHeader, Row as MenuRow, Rows } from './ui'
-import { BUDGET_BACK } from './nav'
+import { Caret, Chevron, Row as MenuRow } from './ui'
 import { formatCents, formatDay } from './format'
 import { finished, weekday } from './paycheck'
 
 const monthName = (iso: string) => {
   const [y, m] = iso.split('-').map(Number)
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long' })
-}
-
-/**
- * The Money tab, once Plan (SPEC 4.6; DECISIONS.md 147, 249, 254, 256): one menu for Debit, Debt, Savings, and Income,
- * which holds your paychecks, schedule, pay stubs and expected bonuses. The payday plan for each check is checked off in Pay period tasks, from Home’s Tasks (DECISIONS.md 206, 337).
- */
-export default function PaydayScreen({ onSignedOut }: { onSignedOut: () => void }) {
-  const [s, setS] = useState<PaydaySummary | null>(null)
-  const [debt, setDebt] = useState<DebtSummary | null>(null)
-  const [savings, setSavings] = useState<SavingsSummary | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  const fail = useCallback(
-    (e: unknown) => {
-      if (e instanceof ApiError && e.status === 401) return onSignedOut()
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
-    },
-    [onSignedOut],
-  )
-  const load = useCallback(async () => {
-    try {
-      // Debt and Savings are extras here: the plan still shows without them.
-      const [p, d, sv] = await Promise.all([paydayApi.summary(), debtApi.summary().catch(() => null), savingsApi.summary().catch(() => null)])
-      setS(p)
-      setDebt(d)
-      setSavings(sv)
-      setError(null)
-    } catch (e) {
-      fail(e)
-    }
-  }, [fail])
-  useEffect(() => {
-    void load()
-  }, [load])
-  useResume(load)
-
-  return (
-    <Page>
-      <PageHeader title="Money" back={BUDGET_BACK} />
-      {/* The menu shows straight away; its lines fill in as they load. Money has no cards below it, so no placeholder
-          cards either (DECISIONS.md 254). */}
-      <DebtSavingsLinks debt={debt} savings={savings} payday={s} />
-      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
-    </Page>
-  )
 }
 
 /**
@@ -152,9 +106,31 @@ export function Paychecks({ s }: { s: PaydaySummary }) {
   )
 }
 
-/** Debt, Savings, and Income, one tap away under the plan (they used to be tabs of their own). */
-function DebtSavingsLinks({ debt, savings, payday }: { debt: DebtSummary | null; savings: SavingsSummary | null; payday: PaydaySummary | null }) {
-  // The check you're on, or the next one: what the paychecks row leads with (DECISIONS.md 249).
+/**
+ * What was the Money page, as rows on Budget's home page (DECISIONS.md 338): Debit, Debt, Savings, Income and
+ * Transactions, each with something live from it once it loads. Debit has the old Money icon; Accounts, right below,
+ * keeps the bank.
+ */
+export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
+  const [payday, setPayday] = useState<PaydaySummary | null>(null)
+  const [debt, setDebt] = useState<DebtSummary | null>(null)
+  const [savings, setSavings] = useState<SavingsSummary | null>(null)
+
+  // The rows show straight away; their lines fill in as each loads, and one that fails keeps its plain line.
+  const load = useCallback(() => {
+    paydayApi
+      .summary()
+      .then(setPayday)
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 401) onSignedOut()
+      })
+    debtApi.summary().then(setDebt).catch(() => undefined)
+    savingsApi.summary().then(setSavings).catch(() => undefined)
+  }, [onSignedOut])
+  useEffect(load, [load])
+  useResume(load)
+
+  // The check you're on, or the next one: what the Income row leads with (DECISIONS.md 249).
   const next = payday?.checks.find((c) => !finished(c) && (c.hasSchedule || c.landedNetCents !== null))
   const payLine = !payday
     ? 'Your pay, schedule and pay stubs'
@@ -171,17 +147,14 @@ function DebtSavingsLinks({ debt, savings, payday }: { debt: DebtSummary | null;
   const savingsLine = !savings
     ? 'Goals and what you’ve saved'
     : `${formatCents(savings.totalSavedCents)} saved${savings.thisMonthCents > 0 ? ` · ${formatCents(savings.thisMonthCents)} moved in this month` : ''}`
-  // Everything else on Plan, in one menu: debt, savings, and where the forecast comes from (DECISIONS.md 187).
   return (
-    <Card>
-      <Rows>
-        <MenuRow icon={icons.debit} label={<span className="font-semibold">Debit</span>} hint="Your checking accounts and their transactions" href="#/debit" />
-        <MenuRow icon={icons.debt} label={<span className="font-semibold">Debt</span>} hint={debtLine} href="#/debt" />
-        <MenuRow icon={icons.savings} label={<span className="font-semibold">Savings</span>} hint={savingsLine} href="#/savings" />
-        <MenuRow icon={icons.payday} label={<span className="font-semibold">Income</span>} hint={payLine} href="#/income" />
-        <MenuRow icon={icons.search} label={<span className="font-semibold">Transactions</span>} hint="Every transaction, with search" href="#/transactions" />
-      </Rows>
-    </Card>
+    <>
+      <MenuRow icon={icons.money} label={<span className="font-semibold">Debit</span>} hint="Your checking accounts and their transactions" href="#/debit" />
+      <MenuRow icon={icons.debt} label={<span className="font-semibold">Debt</span>} hint={debtLine} href="#/debt" />
+      <MenuRow icon={icons.savings} label={<span className="font-semibold">Savings</span>} hint={savingsLine} href="#/savings" />
+      <MenuRow icon={icons.payday} label={<span className="font-semibold">Income</span>} hint={payLine} href="#/income" />
+      <MenuRow icon={icons.search} label={<span className="font-semibold">Transactions</span>} hint="Every transaction, with search" href="#/transactions" />
+    </>
   )
 }
 

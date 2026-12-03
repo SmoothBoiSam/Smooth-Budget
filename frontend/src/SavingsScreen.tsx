@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, budgetEditApi, savingsApi, savingsShare, type GoalFields, type SavingsGoal, type SavingsSummary } from './api'
 import { useResume } from './offline'
 import { CardLink, ErrorNotice, Loading, Page, PageHeader } from './ui'
+import { BUDGET_BACK } from './nav'
 import { AccountsCard } from './Accounts'
 import { centsToInput, formatCents, parseDollars } from './format'
 
@@ -56,7 +57,7 @@ export default function SavingsScreen({ onSignedOut }: { onSignedOut: () => void
 
   return (
     <Page>
-      <PageHeader title="Savings" back={{ href: '#/payday', label: 'Money' }} />
+      <PageHeader title="Savings" back={BUDGET_BACK} />
       {notice && (
         <p role="status" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-good">
           {notice}

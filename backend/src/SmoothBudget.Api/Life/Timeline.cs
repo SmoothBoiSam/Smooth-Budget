@@ -21,7 +21,7 @@ namespace SmoothBudget.Api.Life;
 /// <param name="Kind">"trip", "payday", "bill" or "card" today.</param>
 /// <param name="End">When it ends, for things with a length (a trip). Null for a moment or a whole day.</param>
 /// <param name="AllDay">A day, not a time: <paramref name="Start"/> is that day's midnight.</param>
-/// <param name="Link">The app route that opens it ("#/payday").</param>
+/// <param name="Link">The app route that opens it ("#/income").</param>
 /// <param name="Color">The sub app's color name, not a hex value, so light and dark can each pick their own.</param>
 /// <param name="SharedBy">For something a linked person shares with you (DECISIONS.md 335): their name as you know them.
 /// Null: it's yours.</param>
@@ -122,7 +122,7 @@ public sealed class PaydayTimelineSource(AppDbContext db) : ITimelineSource
                 : f is not null && f.PredictedNetCents > 0 ? $"About {PayEngine.Dollars(f.PredictedNetCents)}"
                 : null;
             items.Add(new TimelineItem("budget", $"payday:{p.PayDate:yyyy-MM-dd}", "payday", "Payday", p.PayDate.ToDateTime(TimeOnly.MinValue), null, true,
-                detail, "#/payday", "budget"));
+                detail, "#/income", "budget"));
         }
         return items;
     }

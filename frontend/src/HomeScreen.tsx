@@ -18,7 +18,7 @@ const taskIcon = (t: LifeTask) =>
           : t.key === 'sync'
             ? icons.debit
             : t.key === 'income'
-              ? icons.money
+              ? icons.payday
               : icons.tasks
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */

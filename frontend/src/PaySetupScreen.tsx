@@ -10,9 +10,10 @@ import {
   type StubReview,
 } from './api'
 import { useRemembered } from './offline'
-import { Paychecks } from './PaydayScreen'
+import { Paychecks } from './Paychecks'
 import { BonusIncome, IncomeCard } from './Income'
 import { Caret, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows } from './ui'
+import { BUDGET_BACK } from './nav'
 import { formatCents, formatDay } from './format'
 
 const hm = (minutes: number) => `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
@@ -205,7 +206,7 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
 
   return (
     <Page>
-      {header('#/payday', 'Money', 'Income')}
+      {header(BUDGET_BACK.href, BUDGET_BACK.label, 'Income')}
       {!summary && !error && <Loading />}
       {income && <IncomeCard s={income} />}
 

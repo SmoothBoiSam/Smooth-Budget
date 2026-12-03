@@ -11,7 +11,6 @@ import FriendsScreen from './FriendsScreen'
 import FriendScreen from './FriendScreen'
 import ReviewScreen from './ReviewScreen'
 import PayTasksScreen from './PayTasksScreen'
-import PaydayScreen from './PaydayScreen'
 import PaySetupScreen from './PaySetupScreen'
 import DebitScreen from './Accounts'
 import SavingsScreen from './SavingsScreen'
@@ -20,10 +19,10 @@ import { saved, useOnline } from './offline'
 import { ConfirmHost, DemoBar, OfflineBar } from './ui'
 
 /**
- * Where you are (DECISIONS.md 337): Home at the bare address; Budget's home page at #/home; Breakdown at #/budget; Money
- * at #/payday; Settings at #/more. The addresses are older than the names, and are kept so links keep working.
+ * Where you are (DECISIONS.md 337): Home at the bare address; Budget's home page at #/home; Breakdown at #/budget;
+ * Settings at #/more. The addresses are older than the names, and are kept so links keep working.
  */
-type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'debt' | 'savings' | 'payday' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend'
+type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'debt' | 'savings' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend'
 
 const noop = () => undefined
 
@@ -68,6 +67,11 @@ function currentRoute(): Route {
     window.history.replaceState(null, '', '#/' + moved)
     hash = moved
   }
+  // The Money page is gone (DECISIONS.md 338): its rows are on Budget's home page.
+  if (hash === 'payday') {
+    window.history.replaceState(null, '', '#/home')
+    return 'budgethome'
+  }
   // The Tasks tab is gone (DECISIONS.md 337): Home's Tasks lists the same things.
   if (hash === 'tasks') {
     window.history.replaceState(null, '', '#/')
@@ -81,7 +85,7 @@ function currentRoute(): Route {
   if (hash === 'debit') return 'debit'
   // Budget's home page moved to #/home when Home became the front door at the bare address (DECISIONS.md 334, 337).
   if (hash === 'home') return 'budgethome'
-  return hash.startsWith('budget') ? 'breakdown' : hash === 'debt' ? 'debt' : hash === 'savings' ? 'savings' : hash === 'payday' ? 'payday' : hash === 'friends' || hash.startsWith('join/') ? 'friends' : hash.startsWith('friends/') ? 'friend' : hash === 'more' || hash.startsWith('more/') ? 'more' : 'home'
+  return hash.startsWith('budget') ? 'breakdown' : hash === 'debt' ? 'debt' : hash === 'savings' ? 'savings' : hash === 'friends' || hash.startsWith('join/') ? 'friends' : hash.startsWith('friends/') ? 'friend' : hash === 'more' || hash.startsWith('more/') ? 'more' : 'home'
 }
 
 export default function App() {
@@ -159,8 +163,7 @@ export default function App() {
       {route === 'debt' && <DebtScreen onSignedOut={signedOut} />}
       {route === 'savings' && <SavingsScreen onSignedOut={signedOut} />}
       {route === 'debit' && <DebitScreen />}
-      {route === 'payday' && <PaydayScreen onSignedOut={signedOut} />}
-      {route === 'paysetup' && <PaySetupScreen onSignedOut={signedOut} />}
+            {route === 'paysetup' && <PaySetupScreen onSignedOut={signedOut} />}
       {route === 'friends' && <FriendsScreen onSignedOut={signedOut} />}
       {route === 'friend' && <FriendScreen key={window.location.hash} id={window.location.hash.slice('#/friends/'.length)} onSignedOut={signedOut} />}
       {route === 'more' && <MoreScreen me={me} onChanged={noop} onSignedOut={signedOut} />}

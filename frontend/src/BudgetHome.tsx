@@ -7,6 +7,7 @@ import { useArrivals, useTween } from './motion'
 import { saved, useOnline, useResume } from './offline'
 import { BackPill, Card, Chevron, Loading, Notice, Pill, Row, Rows } from './ui'
 import { HOME_BACK } from './nav'
+import { MoneyRows } from './Paychecks'
 
 /**
  * How Left to Spend looks (DECISIONS.md 188): green with plenty left, yellow once it's getting low (under 40% of the
@@ -279,11 +280,11 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
           />
         )}
 
-        {/* Where the tabs were (DECISIONS.md 337): a row for each part of Budget. */}
+        {/* Where the tabs were (DECISIONS.md 337, 338): a row for each part of Budget, with what was the Money page in the middle. */}
         <Card>
           <Rows>
             <Row icon={icons.budget} label={<span className="font-semibold">Breakdown</span>} hint="Categories, bills, limits and budget settings" href="#/budget" />
-            <Row icon={icons.money} label={<span className="font-semibold">Money</span>} hint="Paychecks, income, debit, debt, savings and transactions" href="#/payday" />
+            <MoneyRows onSignedOut={onSignedOut} />
             <Row icon={icons.debit} label={<span className="font-semibold">Accounts</span>} hint="Banks, uploads, names, closing one" href="#/more/accounts" />
           </Rows>
         </Card>

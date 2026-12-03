@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { accountsApi, type AccountBalance, type AccountKind, type Cash } from './api'
 import { formatCents } from './format'
 import { CardLink, Page, PageHeader } from './ui'
+import { BUDGET_BACK } from './nav'
 
 /** Where each kind of account lives (DECISIONS.md 256): its page under Money, and what that page is called. */
 export type AccountSection = 'debit' | 'debt' | 'savings'
@@ -86,7 +87,7 @@ export function AccountsCard({ section }: { section: AccountSection }) {
 export default function DebitScreen() {
   return (
     <Page>
-      <PageHeader title="Debit" back={{ href: '#/payday', label: 'Money' }} />
+      <PageHeader title="Debit" back={BUDGET_BACK} />
       <CashCard />
       <AccountsCard section="debit" />
     </Page>

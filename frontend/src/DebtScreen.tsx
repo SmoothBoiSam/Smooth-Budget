@@ -3,6 +3,7 @@ import { ApiError, budgetEditApi, debtApi, savingsShare, type Debt, type DebtStr
 import { useResume } from './offline'
 import { InterestCard } from './DebtInterest'
 import { CardLink, ErrorNotice, Loading, Page, PageHeader, smallBtn } from './ui'
+import { BUDGET_BACK } from './nav'
 import { formatCents, formatDay } from './format'
 
 const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -50,7 +51,7 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
   if (!saved) {
     return (
       <Page>
-        <PageHeader title="Debt" back={{ href: '#/payday', label: 'Money' }} />
+        <PageHeader title="Debt" back={BUDGET_BACK} />
         {error ? <ErrorNotice message={error} onRetry={() => void load()} /> : <Loading />}
       </Page>
     )
@@ -103,7 +104,7 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
 
   return (
     <Page>
-      <PageHeader title="Debt" back={{ href: '#/payday', label: 'Money' }} />
+      <PageHeader title="Debt" back={BUDGET_BACK} />
 
       {notice && (
         <p role="status" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-good">
