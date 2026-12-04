@@ -17,7 +17,10 @@ public sealed class PetCareTaskSource(PetsService pets) : ITaskSource
             .ToList();
 }
 
-/// <summary>On the timeline (plan 4.2): when each routine is next planned, and the pets' birthdays.</summary>
+/// <summary>
+/// On the timeline (plan 4.2): when each routine is next planned, the pets' birthdays, and each day not to handle a pet
+/// after a feed (DECISIONS.md 364).
+/// </summary>
 public sealed class PetTimelineSource(PetsService pets) : ITimelineSource
 {
     public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
@@ -39,6 +42,14 @@ public sealed class PetTimelineSource(PetsService pets) : ITimelineSource
                 items.Add(new TimelineItem("pets", $"birthday:{pet.Id:N}:{d.Year}", "birthday", $"{pet.Name}’s birthday", d.ToDateTime(TimeOnly.MinValue), null, true,
                     age > 0 ? $"Turns {age}" : null, $"#/pets/pet/{pet.Id}", "pets"));
             }
+        }
+        foreach (var pet in await pets.PetFactsAsync(householdId, ct))
+        {
+            if (pet.NoHandleUntil is not { } until || pet.LastFed is not { } fed) continue;
+            var detail = $"Fed {fed:ddd MMM d}: fine to handle from {until:ddd MMM d}";
+            for (var d = fed < from ? from : fed; d < until && d <= to; d = d.AddDays(1))
+                items.Add(new TimelineItem("pets", $"nohandle:{pet.Id:N}:{d:yyyyMMdd}", "nohandle", $"Don’t handle {pet.Name}", d.ToDateTime(TimeOnly.MinValue), null, true,
+                    detail, $"#/pets/pet/{pet.Id}", "pets"));
         }
         return items;
     }

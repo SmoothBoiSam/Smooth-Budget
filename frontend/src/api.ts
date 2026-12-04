@@ -1765,6 +1765,66 @@ export type PetInfo = {
   weightGrams: number | null
   weighedOn: string | null
   lastShed: string | null
+  /** Days not to handle him after a feed, as you set it; null means noHandleDefault (DECISIONS.md 364). */
+  noHandleDays: number | null
+  noHandleDefault: number
+  /** The day he can be handled again after his last feed, while that's still to come. */
+  noHandleUntil: string | null
+  lastFed: string | null
+  lastPrey: string | null
+  /** Growth (DECISIONS.md 366): shed lengths in inches and weights in grams, oldest first, and every shed day. */
+  lengths: PetPoint[]
+  weights: PetPoint[]
+  sheds: string[]
+  /** His feeding guide, smallest first, and its row for him now (DECISIONS.md 365). */
+  guide: GuideRowInfo[]
+  feeding: FeedingNow | null
+}
+
+export type PetPoint = { on: string; value: number }
+
+/** One row of a feeding guide: ages in months, lengths in inches, weights in grams. Any range can be open. */
+export type GuideRowInfo = {
+  id: string
+  ageFrom: number | null
+  ageTo: number | null
+  lengthFrom: number | null
+  lengthTo: number | null
+  weightFrom: number | null
+  weightTo: number | null
+  prey: string
+  preyWeight: string | null
+  everyFrom: number
+  everyTo: number
+}
+export type GuideRowInput = Omit<GuideRowInfo, 'id'>
+
+/** The guide's row for a pet now. moveUp: "Time to move up to …?", when it's bigger than what he was last fed. */
+export type FeedingNow = { rowId: string; byHand: boolean; prey: string; preyWeight: string | null; everyFrom: number; everyTo: number; moveUp: string | null }
+
+/** A history import, before or after it's saved (DECISIONS.md 363). */
+export type ImportPreview = {
+  tables: { name: string; kind: string; prey: string | null; everyDays: number | null; rows: number }[]
+  rows: {
+    table: string
+    line: number
+    on: string | null
+    kind: 'feed' | 'shed' | 'weight'
+    outcome: 'done' | 'refused'
+    prey: string | null
+    lengthInches: number | null
+    weightGrams: number | null
+    notes: string | null
+    status: 'new' | 'duplicate' | 'problem'
+    note: string | null
+  }[]
+  new: number
+  duplicates: number
+  problems: number
+  birthday: string | null
+  newRoutine: string | null
+  saved: boolean
+  overview: PetsOverview | null
 }
 
 /** When a routine is next planned: on a home day near its ideal day (plan 4.1.1). */
@@ -1798,6 +1858,8 @@ export type CareRoutineInfo = {
   lastDone: string | null
   lastRefused: string | null
   next: CarePlan
+  /** A feed planned from the pet's feeding guide instead of its schedule: what the guide says. */
+  fromGuide: string | null
 }
 
 export type CareLogEntry = {
@@ -1823,7 +1885,7 @@ export type PetsOverview = {
   templates: CareTemplate[]
 }
 
-export type PetInput = { name: string; species: Species; birthday: string | null; notes: string | null }
+export type PetInput = { name: string; species: Species; birthday: string | null; notes: string | null; noHandleDays?: number | null }
 export type RoutineInput = {
   name: string
   template: string
@@ -1862,4 +1924,18 @@ export const petsApi = {
   log: (l: LogInput) => request<PetsOverview>('POST', '/pets/log', l),
   deleteLog: (id: string) => request<PetsOverview>('DELETE', `/pets/log/${id}`),
   settings: (reportAfter: string, releaseBefore: string) => request<PetsOverview>('PUT', '/pets/settings', { reportAfter, releaseBefore }),
+  /** CSV files, or a zip of them: a preview first, saved with confirm. */
+  importHistory: (petId: string, files: File[], confirm: boolean) => {
+    const form = new FormData()
+    for (const f of files) form.append('files', f)
+    form.append('confirm', String(confirm))
+    return upload<ImportPreview>(`/pets/pets/${petId}/import`, form)
+  },
+  addGuideRow: (petId: string, r: GuideRowInput) => request<PetsOverview>('POST', `/pets/pets/${petId}/guide`, r),
+  updateGuideRow: (id: string, r: GuideRowInput) => request<PetsOverview>('PUT', `/pets/guide/${id}`, r),
+  deleteGuideRow: (id: string) => request<PetsOverview>('DELETE', `/pets/guide/${id}`),
+  /** A row picked by hand wins over the one his age and size fit; null goes back to that. */
+  pickGuideRow: (petId: string, rowId: string | null) => request<PetsOverview>('PUT', `/pets/pets/${petId}/guide/pick`, { rowId }),
+  /** Replaces the whole guide. */
+  importGuide: (petId: string, file: File) => upload<PetsOverview>(`/pets/pets/${petId}/guide/import`, fileForm(file)),
 }

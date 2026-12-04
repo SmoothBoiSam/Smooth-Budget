@@ -42,6 +42,41 @@ public static class PetsEndpoints
 
         g.MapPut("/settings", async (SettingsRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
             await Answer(ctx, pets, await pets.SetSettingsAsync(ctx.User.HouseholdId(), req, ct), ct));
+
+        // A pet's history from CSV files or a zip of them (DECISIONS.md 363): a preview first, saved with confirm=true.
+        g.MapPost("/pets/{id:guid}/import", async (Guid id, IFormFileCollection files, [Microsoft.AspNetCore.Mvc.FromForm] bool? confirm, HttpContext ctx,
+            PetsService pets, CancellationToken ct) =>
+        {
+            var (read, problem) = await PetsService.ReadFilesAsync(files, ct);
+            if (problem is not null) return Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+            var (preview, wrong) = await pets.ImportAsync(ctx.User.HouseholdId(), ctx.User.UserId(), id, read, confirm == true, ct);
+            return wrong switch
+            {
+                null => Results.Ok(preview),
+                "" => Results.NotFound(),
+                _ => Results.Problem(wrong, statusCode: StatusCodes.Status400BadRequest),
+            };
+        }).DisableAntiforgery();
+
+        // The feeding guide (DECISIONS.md 365): rows typed one at a time, a CSV that replaces it, and a row picked by hand.
+        g.MapPost("/pets/{id:guid}/guide", async (Guid id, GuideRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.AddGuideRowAsync(ctx.User.HouseholdId(), id, req, ct), ct));
+
+        g.MapPut("/guide/{id:guid}", async (Guid id, GuideRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.UpdateGuideRowAsync(ctx.User.HouseholdId(), id, req, ct), ct));
+
+        g.MapDelete("/guide/{id:guid}", async (Guid id, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.DeleteGuideRowAsync(ctx.User.HouseholdId(), id, ct) ? null : "", ct));
+
+        g.MapPut("/pets/{id:guid}/guide/pick", async (Guid id, GuidePickRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.PickGuideRowAsync(ctx.User.HouseholdId(), id, req.RowId, ct), ct));
+
+        g.MapPost("/pets/{id:guid}/guide/import", async (Guid id, IFormFile file, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+        {
+            if (file.Length is 0 or > 256 * 1024) return Results.Problem("Choose a guide CSV up to 256 KB.", statusCode: StatusCodes.Status400BadRequest);
+            using var reader = new StreamReader(file.OpenReadStream(), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return await Answer(ctx, pets, await pets.ImportGuideAsync(ctx.User.HouseholdId(), id, await reader.ReadToEndAsync(ct), ct), ct);
+        }).DisableAntiforgery();
     }
 
     /// <summary>Null: done, here's the overview. "": not found. Anything else: what's wrong with the request.</summary>

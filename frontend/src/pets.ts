@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, petsApi, type CareLogEntry, type CarePlan, type PetsOverview, type Species } from './api'
+import { ApiError, petsApi, type CareLogEntry, type CarePlan, type PetInfo, type PetsOverview, type Species } from './api'
 import { icons } from './icons'
 import { useResume } from './offline'
 
@@ -109,6 +109,15 @@ export function entryText(e: CareLogEntry, o: PetsOverview) {
   if (e.kind === 'weight') return `Weight · ${e.weightGrams != null ? weightText(e.weightGrams, pet?.species) : ''}`
   const routine = o.routines.find((r) => r.id === e.routineId)
   return [routine?.name ?? 'Care', e.prey].filter(Boolean).join(' · ')
+}
+
+/** "Don't handle until Thu" (or "until Thu, Dec 11" when it's more than a few days off), while the window is open (DECISIONS.md 364). */
+export function handlingText(pet: PetInfo, today: string) {
+  if (!pet.noHandleUntil) return null
+  const days = (Date.parse(pet.noHandleUntil) - Date.parse(today)) / 86_400_000
+  const [y, m, d] = pet.noHandleUntil.split('-').map(Number)
+  const when = days <= 6 ? new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short' }) : day(pet.noHandleUntil)
+  return `Don’t handle until ${when}`
 }
 
 /** Opens another page of the app. */

@@ -226,6 +226,11 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
           />
         ) : (
           <div className="p-5 pt-3 text-sm">
+            {r.fromGuide && (
+              <p className="mb-3 rounded-xl bg-ink/[0.05] px-3 py-2 text-xs">
+                {r.fromGuide} This schedule is used when the guide has no row for {petNames(o, r.petIds)}.
+              </p>
+            )}
             <p>{scheduleText(r)}</p>
             <p className="mt-0.5 text-ink-soft">
               {flexText(r.flexEarly, r.flexLate)}

@@ -734,6 +734,41 @@ public class Pet
     public required string Species { get; set; }
     public DateOnly? Birthday { get; set; }
     public string? Notes { get; set; }
+    /// <summary>
+    /// How many days after a feed not to handle the pet (DECISIONS.md 364). Null: the default, 2 for a snake and none for
+    /// anything else; 0 turns it off.
+    /// </summary>
+    public int? NoHandleDays { get; set; }
+    /// <summary>The feeding guide row you picked by hand (DECISIONS.md 365); it wins until changed. Null: picked from his age and size.</summary>
+    public Guid? GuideRowId { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// One row of a pet's feeding guide (plan 5.1, DECISIONS.md 365), the owner's own chart typed in or read from a CSV: for
+/// this age, length or weight, this prey size, every so many days. Rows run smallest first, by <see cref="Sort"/>.
+/// </summary>
+public class FeedingGuideRow
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid PetId { get; set; }
+    public int Sort { get; set; }
+    /// <summary>Age in months.</summary>
+    public decimal? AgeFrom { get; set; }
+    public decimal? AgeTo { get; set; }
+    /// <summary>Length in inches.</summary>
+    public decimal? LengthFrom { get; set; }
+    public decimal? LengthTo { get; set; }
+    /// <summary>Weight in grams.</summary>
+    public decimal? WeightFrom { get; set; }
+    public decimal? WeightTo { get; set; }
+    public required string Prey { get; set; }
+    /// <summary>As written ("25-35 g").</summary>
+    public string? PreyWeight { get; set; }
+    /// <summary>How often, in days: the low end is the ideal day, the high end the latest.</summary>
+    public int EveryFrom { get; set; }
+    public int EveryTo { get; set; }
     public DateTime CreatedUtc { get; set; }
 }
 

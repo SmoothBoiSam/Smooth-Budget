@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SmoothBudget.Api.Data;
 using SmoothBudget.Api.Home;
 using SmoothBudget.Api.Payday;
+using SmoothBudget.Core.Pets;
 using SmoothBudget.Core.Recurrence;
 
 namespace SmoothBudget.Api.Pets;
@@ -11,7 +12,26 @@ namespace SmoothBudget.Api.Pets;
 public sealed record CareTemplate(string Key, string Name, string For, RepeatKind Repeat, int Every, int Day, int Month, int FlexEarly, int FlexLate);
 
 /// <param name="WeightGrams">The latest weight logged, and when.</param>
-public sealed record PetDto(Guid Id, string Name, string Species, DateOnly? Birthday, string? Notes, decimal? WeightGrams, DateOnly? WeighedOn, DateOnly? LastShed);
+/// <param name="NoHandleDays">Days not to handle him after a feed, as you set it (null: <paramref name="NoHandleDefault"/>).</param>
+/// <param name="NoHandleUntil">The day he can be handled again after his last feed, while that's still to come (DECISIONS.md 364).</param>
+/// <param name="LastPrey">What he was last fed.</param>
+/// <param name="Lengths">Each shed's length in inches, oldest first, for the growth charts (DECISIONS.md 366).</param>
+/// <param name="Sheds">Every shed day, oldest first.</param>
+/// <param name="Weights">Every weight in grams, oldest first.</param>
+/// <param name="Guide">His feeding guide, smallest first (DECISIONS.md 365).</param>
+/// <param name="Feeding">The guide's row for him now, when there is one.</param>
+public sealed record PetDto(
+    Guid Id, string Name, string Species, DateOnly? Birthday, string? Notes, decimal? WeightGrams, DateOnly? WeighedOn, DateOnly? LastShed,
+    int? NoHandleDays = null, int NoHandleDefault = 0, DateOnly? NoHandleUntil = null, DateOnly? LastFed = null, string? LastPrey = null,
+    IReadOnlyList<PointDto>? Lengths = null, IReadOnlyList<DateOnly>? Sheds = null, IReadOnlyList<PointDto>? Weights = null,
+    IReadOnlyList<GuideRow>? Guide = null, FeedingNowDto? Feeding = null);
+
+public sealed record PointDto(DateOnly On, decimal Value);
+
+/// <summary>The feeding guide's row for a pet now (DECISIONS.md 365).</summary>
+/// <param name="ByHand">You picked it; otherwise it's the one his age and size fit.</param>
+/// <param name="MoveUp">"Time to move up?": the row's prey, when it's bigger than what he was last fed.</param>
+public sealed record FeedingNowDto(Guid RowId, bool ByHand, string Prey, string? PreyWeight, int EveryFrom, int EveryTo, string? MoveUp);
 
 /// <summary>When a routine is next planned (plan 4.1.1).</summary>
 /// <param name="Ideal">The day it would be done with no trips in the way.</param>
@@ -22,9 +42,10 @@ public sealed record PetDto(Guid Id, string Name, string Species, DateOnly? Birt
 public sealed record CarePlan(
     DateOnly Ideal, DateOnly? Planned, DateOnly WindowStart, DateOnly WindowEnd, PlanFit Fit, int DaysOutside, int DaysUntil, string Label, bool Retry);
 
+/// <param name="FromGuide">For a feed: how often the pet's feeding guide says, which is used instead of the schedule (DECISIONS.md 365).</param>
 public sealed record RoutineDto(
     Guid Id, string Name, string Template, RepeatKind Repeat, int Every, DateOnly? Anchor, IReadOnlyList<int> Weekdays, int Day, int Month,
-    int FlexEarly, int FlexLate, IReadOnlyList<Guid> PetIds, DateOnly? LastDone, DateOnly? LastRefused, CarePlan Next);
+    int FlexEarly, int FlexLate, IReadOnlyList<Guid> PetIds, DateOnly? LastDone, DateOnly? LastRefused, CarePlan Next, string? FromGuide = null);
 
 public sealed record LogDto(
     Guid Id, Guid? RoutineId, Guid? PetId, string Kind, DateOnly On, string Outcome, bool ByYou, string? Prey, decimal? LengthInches, decimal? WeightGrams,
@@ -37,7 +58,8 @@ public sealed record PetSettings(string ReportAfter, string ReleaseBefore);
 public sealed record PetsOverview(
     DateOnly Today, List<PetDto> Pets, List<RoutineDto> Routines, List<LogDto> Log, PetSettings Settings, IReadOnlyList<CareTemplate> Templates);
 
-public sealed record PetRequest(string? Name, string? Species, DateOnly? Birthday, string? Notes);
+/// <param name="NoHandleDays">Days not to handle after a feed; null for the default (DECISIONS.md 364).</param>
+public sealed record PetRequest(string? Name, string? Species, DateOnly? Birthday, string? Notes, int? NoHandleDays = null);
 
 /// <param name="LastDone">For a new routine: when it was last done, logged as done so the next date counts from it.</param>
 public sealed record RoutineRequest(
@@ -57,7 +79,7 @@ public sealed record PlannedRoutine(CareRoutine Routine, CarePlan Next, IReadOnl
 /// routine's next date is worked out on every read from its rule and its log, and planned on a day you're home: your
 /// trips come from your imported schedules, so nothing needs entering.
 /// </summary>
-public sealed class PetsService(AppDbContext db, TimeProvider clock)
+public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
 {
     /// <summary>After a refusal (a snake that wouldn't eat), the next try is this many days on (plan 5.1).</summary>
     public const int RetryDays = 3;
@@ -89,20 +111,10 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
     {
         var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct);
         var today = HomeSummaryService.TodayIn(household.TimeZoneId, clock);
-        var pets = await db.Pets.AsNoTracking().Where(p => p.HouseholdId == householdId).OrderBy(p => p.CreatedUtc).ToListAsync(ct);
-        var notes = await db.CareLogs.AsNoTracking()
-            .Where(l => l.HouseholdId == householdId && l.PetId != null && (l.Kind == "weight" || l.Kind == "shed"))
-            .Select(l => new { l.PetId, l.Kind, l.On, l.WeightGrams, l.CreatedUtc })
-            .ToListAsync(ct);
-        var petDtos = pets.Select(p =>
-        {
-            var weight = notes.Where(n => n.PetId == p.Id && n.Kind == "weight" && n.WeightGrams != null)
-                .OrderByDescending(n => n.On).ThenByDescending(n => n.CreatedUtc).FirstOrDefault();
-            var shed = notes.Where(n => n.PetId == p.Id && n.Kind == "shed").Max(n => (DateOnly?)n.On);
-            return new PetDto(p.Id, p.Name, p.Species, p.Birthday, p.Notes, weight?.WeightGrams, weight?.On, shed);
-        }).ToList();
+        var routineRows = await RoutinesAsync(householdId, ct);
+        var petDtos = await PetDtosAsync(householdId, today, routineRows, ct);
 
-        var planned = await PlanAsync(household, today, ct);
+        var planned = await PlanAsync(household, today, routineRows, petDtos, ct);
         var routines = planned.Select(x => x.Dto).ToList();
 
         var log = await db.CareLogs.AsNoTracking().Where(l => l.HouseholdId == householdId)
@@ -119,7 +131,8 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
         var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct);
         var today = HomeSummaryService.TodayIn(household.TimeZoneId, clock);
         var names = await db.Pets.AsNoTracking().Where(p => p.HouseholdId == householdId).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
-        return (await PlanAsync(household, today, ct))
+        var routines = await RoutinesAsync(householdId, ct);
+        return (await PlanAsync(household, today, routines, await PetDtosAsync(householdId, today, routines, ct), ct))
             .Select(x => new PlannedRoutine(x.Routine, x.Dto.Next, x.Routine.PetIds.Where(names.ContainsKey).Select(id => names[id]).ToList()))
             .ToList();
     }
@@ -127,9 +140,84 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
     public async Task<List<Pet>> PetsAsync(Guid householdId, CancellationToken ct) =>
         await db.Pets.AsNoTracking().Where(p => p.HouseholdId == householdId).OrderBy(p => p.CreatedUtc).ToListAsync(ct);
 
-    private async Task<List<(CareRoutine Routine, RoutineDto Dto)>> PlanAsync(Household household, DateOnly today, CancellationToken ct)
+    /// <summary>Every pet as the app shows it: last feed, no-handling window, growth and feeding guide.</summary>
+    public async Task<List<PetDto>> PetFactsAsync(Guid householdId, CancellationToken ct)
     {
-        var routines = await db.CareRoutines.AsNoTracking().Where(r => r.HouseholdId == household.Id).OrderBy(r => r.CreatedUtc).ToListAsync(ct);
+        var today = await TodayAsync(householdId, ct);
+        return await PetDtosAsync(householdId, today, await RoutinesAsync(householdId, ct), ct);
+    }
+
+    private Task<List<CareRoutine>> RoutinesAsync(Guid householdId, CancellationToken ct) =>
+        db.CareRoutines.AsNoTracking().Where(r => r.HouseholdId == householdId).OrderBy(r => r.CreatedUtc).ToListAsync(ct);
+
+    /// <summary>A snake isn't handled for 2 days after a feed unless you say otherwise; other pets have no window (DECISIONS.md 364).</summary>
+    public static int DefaultNoHandleDays(string species) => species == "snake" ? 2 : 0;
+
+    /// <summary>Whole months old, for the feeding guide.</summary>
+    public static decimal? AgeMonths(DateOnly? birthday, DateOnly today) =>
+        birthday is { } b ? Math.Max(0, (today.Year - b.Year) * 12 + today.Month - b.Month - (today.Day < b.Day ? 1 : 0)) : null;
+
+    private async Task<List<PetDto>> PetDtosAsync(Guid householdId, DateOnly today, IReadOnlyList<CareRoutine> routines, CancellationToken ct)
+    {
+        var pets = await db.Pets.AsNoTracking().Where(p => p.HouseholdId == householdId).OrderBy(p => p.CreatedUtc).ToListAsync(ct);
+        if (pets.Count == 0) return [];
+        var notes = await db.CareLogs.AsNoTracking()
+            .Where(l => l.HouseholdId == householdId && l.PetId != null && (l.Kind == "weight" || l.Kind == "shed"))
+            .OrderBy(l => l.On).ThenBy(l => l.CreatedUtc)
+            .Select(l => new { PetId = l.PetId!.Value, l.Kind, l.On, l.WeightGrams, l.LengthInches })
+            .ToListAsync(ct);
+        // Feeds that went down (not refused or skipped), newest first: the last one starts the no-handling window.
+        var feedRoutines = routines.Where(r => r.Template == "feed").ToList();
+        var feedIds = feedRoutines.Select(r => r.Id).ToList();
+        var feeds = feedIds.Count == 0 ? []
+            : await db.CareLogs.AsNoTracking()
+                .Where(l => l.HouseholdId == householdId && l.RoutineId != null && feedIds.Contains(l.RoutineId.Value) && l.Outcome == "done")
+                .OrderByDescending(l => l.On).ThenByDescending(l => l.CreatedUtc)
+                .Select(l => new { RoutineId = l.RoutineId!.Value, l.PetId, l.On, l.Prey })
+                .ToListAsync(ct);
+        var guide = await db.FeedingGuideRows.AsNoTracking().Where(g => g.HouseholdId == householdId).OrderBy(g => g.Sort).ThenBy(g => g.CreatedUtc).ToListAsync(ct);
+        return pets.Select(p =>
+        {
+            var mine = notes.Where(n => n.PetId == p.Id).ToList();
+            var weights = mine.Where(n => n.Kind == "weight" && n.WeightGrams != null).Select(n => new PointDto(n.On, n.WeightGrams!.Value)).ToList();
+            var lengths = mine.Where(n => n.Kind == "shed" && n.LengthInches != null).Select(n => new PointDto(n.On, n.LengthInches!.Value)).ToList();
+            var sheds = mine.Where(n => n.Kind == "shed").Select(n => n.On).Distinct().ToList();
+            var fed = feeds.Where(f => f.PetId == p.Id || (f.PetId == null && feedRoutines.Any(r => r.Id == f.RoutineId && r.PetIds.Contains(p.Id)))).ToList();
+            var lastFed = fed.FirstOrDefault()?.On;
+            var lastPrey = fed.FirstOrDefault(f => f.Prey != null)?.Prey;
+            var days = p.NoHandleDays ?? DefaultNoHandleDays(p.Species);
+            DateOnly? until = days > 0 && lastFed is { } last && last.AddDays(days) > today ? last.AddDays(days) : null;
+            var rows = guide.Where(g => g.PetId == p.Id).Select(Guide).ToList();
+            var byHand = p.GuideRowId is { } picked ? rows.FirstOrDefault(r => r.Id == picked) : null;
+            var now = byHand ?? FeedingGuide.Pick(rows, AgeMonths(p.Birthday, today), lengths.LastOrDefault()?.Value, weights.LastOrDefault()?.Value);
+            var weight = weights.LastOrDefault();
+            return new PetDto(p.Id, p.Name, p.Species, p.Birthday, p.Notes, weight?.Value, weight?.On, sheds.Count > 0 ? sheds[^1] : null,
+                p.NoHandleDays, DefaultNoHandleDays(p.Species), until, lastFed, lastPrey, lengths, sheds, weights, rows,
+                now is null ? null : new FeedingNowDto(now.Id, byHand is not null, now.Prey, now.PreyWeight, now.EveryFrom, now.EveryTo, FeedingGuide.MoveUp(rows, now, lastPrey)));
+        }).ToList();
+    }
+
+    public static GuideRow Guide(FeedingGuideRow g) =>
+        new(g.Id, g.AgeFrom, g.AgeTo, g.LengthFrom, g.LengthTo, g.WeightFrom, g.WeightTo, g.Prey, g.PreyWeight, g.EveryFrom, g.EveryTo);
+
+    /// <summary>
+    /// A feed for one pet with a feeding guide follows the guide's row (DECISIONS.md 365): the low end of its range is the
+    /// ideal day and the high end the latest, so it's planned on a home day inside it.
+    /// </summary>
+    private static (CareRoutine Routine, string? FromGuide) WithGuide(CareRoutine r, IReadOnlyList<PetDto> pets)
+    {
+        if (r.Template != "feed" || r.PetIds.Count != 1 || pets.FirstOrDefault(p => p.Id == r.PetIds[0]) is not { Feeding: { } f } pet) return (r, null);
+        var every = f.EveryFrom == f.EveryTo ? $"Every {f.EveryFrom} days" : $"Every {f.EveryFrom}–{f.EveryTo} days";
+        return (new CareRoutine
+        {
+            Id = r.Id, HouseholdId = r.HouseholdId, Name = r.Name, Template = r.Template, Repeat = RepeatKind.AfterDone, Every = f.EveryFrom,
+            FlexEarly = 0, FlexLate = f.EveryTo - f.EveryFrom, PetIds = r.PetIds, CreatedUtc = r.CreatedUtc,
+        }, $"{every} after a feed, from {pet.Name}’s feeding guide ({f.Prey}).");
+    }
+
+    private async Task<List<(CareRoutine Routine, RoutineDto Dto)>> PlanAsync(
+        Household household, DateOnly today, IReadOnlyList<CareRoutine> routines, IReadOnlyList<PetDto> pets, CancellationToken ct)
+    {
         if (routines.Count == 0) return [];
         // The last time each was done (or skipped: either way that one's handled) and the last refusal.
         var marks = await db.CareLogs.AsNoTracking()
@@ -147,9 +235,10 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
         {
             var done = marks.TryGetValue(r.Id, out var m) ? m.Done : null;
             var refused = m?.Refused is { } x && (done is null || x > done) ? m.Refused : null;
-            var next = Plan(r, done, refused, today, home);
+            var (rule, fromGuide) = WithGuide(r, pets);
+            var next = Plan(rule, done, refused, today, home);
             return (r, new RoutineDto(r.Id, r.Name, r.Template, r.Repeat, r.Every, r.Anchor, r.Weekdays, r.Day, r.Month, r.FlexEarly, r.FlexLate,
-                r.PetIds, done, refused, next));
+                r.PetIds, done, refused, next, fromGuide));
         }).OrderBy(x => x.Item2.Next.Planned ?? x.Item2.Next.Ideal).ToList();
     }
 
@@ -217,7 +306,8 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
         var pet = new Pet
         {
             Id = Guid.NewGuid(), HouseholdId = householdId, Name = req.Name!.Trim(), Species = req.Species!, Birthday = req.Birthday,
-            Notes = Blank(req.Notes), CreatedUtc = clock.GetUtcNow().UtcDateTime,
+            Notes = Blank(req.Notes), NoHandleDays = req.NoHandleDays == DefaultNoHandleDays(req.Species!) ? null : req.NoHandleDays,
+            CreatedUtc = clock.GetUtcNow().UtcDateTime,
         };
         db.Pets.Add(pet);
         await db.SaveChangesAsync(ct);
@@ -234,6 +324,7 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
         pet.Species = req.Species!;
         pet.Birthday = req.Birthday;
         pet.Notes = Blank(req.Notes);
+        pet.NoHandleDays = req.NoHandleDays == DefaultNoHandleDays(pet.Species) ? null : req.NoHandleDays;
         await db.SaveChangesAsync(ct);
         return null;
     }
@@ -260,6 +351,7 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
         if (req.Species is null || !Species.Contains(req.Species)) return "Pick cat, dog, snake or other.";
         if (req.Birthday is { } b && b > HomeSummaryService.TodayIn("UTC", clock).AddDays(1)) return "The birthday can't be in the future.";
         if (req.Notes is { Length: > 500 }) return "Keep notes to 500 characters.";
+        if (req.NoHandleDays is < 0 or > 14) return "Not handling after a feed can be 0 to 14 days.";
         return null;
     }
 
@@ -407,5 +499,5 @@ public sealed class PetsService(AppDbContext db, TimeProvider clock)
         }
     }
 
-    private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    internal static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

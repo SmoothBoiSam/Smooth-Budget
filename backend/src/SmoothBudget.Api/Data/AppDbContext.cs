@@ -38,6 +38,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Pet> Pets => Set<Pet>();
     public DbSet<CareRoutine> CareRoutines => Set<CareRoutine>();
     public DbSet<CareLog> CareLogs => Set<CareLog>();
+    public DbSet<FeedingGuideRow> FeedingGuideRows => Set<FeedingGuideRow>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -242,6 +243,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<CareRoutine>().WithMany().HasForeignKey(x => x.RoutineId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.HouseholdId, x.On });
+        });
+
+        b.Entity<FeedingGuideRow>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Pet>().WithMany().HasForeignKey(x => x.PetId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Prey).HasMaxLength(60);
+            e.Property(x => x.PreyWeight).HasMaxLength(30);
+            foreach (var p in new[] { nameof(FeedingGuideRow.AgeFrom), nameof(FeedingGuideRow.AgeTo), nameof(FeedingGuideRow.LengthFrom),
+                         nameof(FeedingGuideRow.LengthTo), nameof(FeedingGuideRow.WeightFrom), nameof(FeedingGuideRow.WeightTo) })
+                e.Property(p).HasPrecision(9, 1);
+            e.HasIndex(x => new { x.HouseholdId, x.PetId });
         });
 
         b.Entity<PartnerArrangement>(e =>

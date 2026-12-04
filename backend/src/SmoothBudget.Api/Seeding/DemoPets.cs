@@ -9,8 +9,9 @@ namespace SmoothBudget.Api.Seeding;
 /// <summary>
 /// The demo's made-up pets (Smooth Life plan 5.1, DECISIONS.md 340): two cats and a snake, with their routines and half a
 /// year of care log, so Pets has something to show. One task is due today and one is overdue, and when a trip is coming up
-/// in the next week, changing the litter falls in the middle of it, so its plan shows moving around the trip. Nothing here
-/// is real.
+/// in the next week, changing the litter falls in the middle of it, so its plan shows moving around the trip. The snake
+/// was fed yesterday, so he's not to be handled until tomorrow, and his feeding guide says it's time to move up a prey
+/// size (DECISIONS.md 364, 365). Nothing here is real.
 /// </summary>
 public static class DemoPets
 {
@@ -69,9 +70,9 @@ public static class DemoPets
             L(vet.Id, null, "care", today.AddMonths(2).AddYears(-1), notes: "All three healthy."),
         };
 
-        // Noodle: fed every week or so for half a year, one refusal (tried again three days later), sheds every six weeks
-        // or so with a growing length, and a weight each month.
-        var fed = today.AddDays(-5);
+        // Noodle: fed every week or so for half a year (most recently yesterday), one refusal (tried again three days later),
+        // sheds every six weeks or so with a growing length, and a weight each month.
+        var fed = today.AddDays(-1);
         for (var k = 0; k < 26; k++)
         {
             var prey = k < 10 ? "medium rat" : "small rat";
@@ -85,8 +86,9 @@ public static class DemoPets
             logs.Add(L(feed.Id, noodle.Id, "care", fed, prey: prey));
             fed = fed.AddDays(-7);
         }
-        for (var k = 0; k < 4; k++)
-            logs.Add(L(null, noodle.Id, "shed", today.AddDays(-66 - 44 * k), length: 41.5m - 1.5m * k, notes: k == 0 ? "One piece." : null));
+        int[] shedDaysAgo = [62, 104, 150, 189, 236];
+        for (var k = 0; k < shedDaysAgo.Length; k++)
+            logs.Add(L(null, noodle.Id, "shed", today.AddDays(-shedDaysAgo[k]), length: 41.5m - 1.5m * k, notes: k == 0 ? "One piece." : null));
         for (var k = 0; k < 6; k++)
         {
             var on = today.AddMonths(-k).AddDays(-3);
@@ -95,5 +97,18 @@ public static class DemoPets
             logs.Add(L(null, pepper.Id, "weight", on, grams: 3720m + 30m * (5 - k) / 5));
         }
         db.CareLogs.AddRange(logs);
+
+        // His feeding guide: at three and a bit, and past 1,100 g, he fits the large rat row, a size up from his last feed.
+        FeedingGuideRow G(int sort, decimal? ageFrom, decimal? ageTo, decimal? weightFrom, decimal? weightTo, string prey, string preyWeight, int from, int to) =>
+            new()
+            {
+                Id = Guid.NewGuid(), HouseholdId = id, PetId = noodle.Id, Sort = sort, AgeFrom = ageFrom, AgeTo = ageTo, WeightFrom = weightFrom, WeightTo = weightTo,
+                Prey = prey, PreyWeight = preyWeight, EveryFrom = from, EveryTo = to, CreatedUtc = now,
+            };
+        db.FeedingGuideRows.AddRange(
+            G(0, 0, 3, null, 100, "Rat pup", "10–20 g", 5, 7),
+            G(1, 3, 12, 100, 500, "Small rat", "25–45 g", 7, 10),
+            G(2, 12, 30, 500, 1100, "Medium rat", "70–110 g", 10, 14),
+            G(3, 30, null, 1100, null, "Large rat", "120–200 g", 14, 21));
     }
 }

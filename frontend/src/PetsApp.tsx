@@ -3,11 +3,12 @@ import { petsApi, type PetInfo, type PetsOverview, type Species } from './api'
 import { ask } from './confirm'
 import { icons } from './icons'
 import { HOME_BACK } from './nav'
-import { age, day, entryText, fieldCls, go, labelCls, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
+import { age, day, entryText, fieldCls, go, handlingText, labelCls, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
 import { CareItem, Chips, Field, LogRow } from './PetsParts'
 import { RoutineScreen } from './PetsRoutine'
 import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
 import { AppTasks } from './AppTasks'
+import { GrowthCard, GuideCard, HandlingNote, ImportScreen } from './PetsGrowth'
 
 function Status({ error, data, onRetry }: { error: string | null; data: PetsOverview | null; onRetry: () => void }) {
   if (error) return <div className="mt-6">{<ErrorNotice message={error} onRetry={data ? undefined : onRetry} />}</div>
@@ -35,6 +36,7 @@ export default function PetsApp({ onSignedOut }: { onSignedOut: () => void }) {
   if (page === 'care') return <CareList {...pets} />
   if (page === 'routine' && id) return <RoutineScreen key={id} id={id} {...pets} />
   if (page === 'log') return <LogScreen {...pets} />
+  if (page === 'import' && id) return <ImportScreen key={id} id={id} {...pets} />
   if (page === 'settings') return <PetsSettings {...pets} />
   return <PetsHome {...pets} />
 }
@@ -116,7 +118,12 @@ function PetList({ data, error, load }: PetsProps) {
                     key={p.id}
                     icon={speciesIcon(p.species)}
                     label={<span className="font-semibold">{p.name}</span>}
-                    hint={[speciesName[p.species], p.birthday ? age(p.birthday, data.today) : null, p.weightGrams != null ? weightText(p.weightGrams, p.species) : null]
+                    hint={[
+                      speciesName[p.species],
+                      p.birthday ? age(p.birthday, data.today) : null,
+                      p.weightGrams != null ? weightText(p.weightGrams, p.species) : null,
+                      handlingText(p, data.today),
+                    ]
                       .filter(Boolean)
                       .join(' · ')}
                     href={`#/pets/pet/${p.id}`}
@@ -141,6 +148,7 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
   const [species, setSpecies] = useState<Species>(pet?.species ?? 'cat')
   const [birthday, setBirthday] = useState(pet?.birthday ?? '')
   const [notes, setNotes] = useState(pet?.notes ?? '')
+  const [noHandle, setNoHandle] = useState(pet?.noHandleDays != null ? String(pet.noHandleDays) : '')
   const [loaded, setLoaded] = useState(isNew || !!pet)
   // Arriving straight at a pet's address, the form fills in once the overview loads.
   if (!loaded && pet) {
@@ -149,6 +157,7 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
     setSpecies(pet.species)
     setBirthday(pet.birthday ?? '')
     setNotes(pet.notes ?? '')
+    setNoHandle(pet.noHandleDays != null ? String(pet.noHandleDays) : '')
   }
 
   if (data && !isNew && !pet)
@@ -161,7 +170,9 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
 
   async function save(e: FormEvent) {
     e.preventDefault()
-    const input = { name, species, birthday: birthday || null, notes: notes.trim() || null }
+    // Blank: the usual for the kind of pet (DECISIONS.md 364).
+    const days = species === 'snake' && noHandle.trim() !== '' ? Number(noHandle) : null
+    const input = { name, species, birthday: birthday || null, notes: notes.trim() || null, noHandleDays: days }
     if (isNew) {
       if (await run(() => petsApi.addPet(input))) go('#/pets/list')
     } else await run(() => petsApi.updatePet(id, input))
@@ -181,6 +192,7 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
       <Status error={error} data={data} onRetry={load} />
       {data && pet && (
         <>
+          <HandlingNote pet={pet} today={data.today} />
           {routines.length > 0 && (
             <Card title="Care">
               <ul className="divide-y divide-ink/[0.07]">
@@ -190,7 +202,9 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
               </ul>
             </Card>
           )}
+          <GuideCard pet={pet} run={run} busy={busy} />
           <QuickLog pet={pet} today={data.today} run={run} busy={busy} />
+          <GrowthCard pet={pet} />
           {entries.length > 0 && (
             <Card title="Recent">
               <Rows>
@@ -223,6 +237,17 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
                 <DateField label="Birthday" placeholder="Not set" value={birthday} max={data?.today} onChange={setBirthday} />
               </div>
             </div>
+            {species === 'snake' && (
+              <Field label="Don’t handle for this many days after a feed">
+                <input
+                  value={noHandle}
+                  onChange={(e) => setNoHandle(e.target.value.replace(/D/g, '').slice(0, 2))}
+                  inputMode="numeric"
+                  placeholder={`${pet?.noHandleDefault ?? 2} (the usual)`}
+                  className={fieldCls}
+                />
+              </Field>
+            )}
             <Field label="Notes">
               <textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} rows={2} className={fieldCls} />
             </Field>
@@ -282,6 +307,9 @@ function QuickLog({ pet, today, run, busy }: { pet: PetInfo; today: string; run:
               Shed
             </button>
           )}
+          <a href={`#/pets/import/${pet.id}`} className={smallBtn}>
+            Import history
+          </a>
         </div>
         {kind && (
           <form onSubmit={(e) => void save(e)} className="mt-3">
