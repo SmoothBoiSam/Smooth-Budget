@@ -96,8 +96,8 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
 {
     /// <summary>A checklist row with this before a plan item's key means you skipped that item for that check.</summary>
     public const string SkipPrefix = "skip:";
-    /// <summary>A row with this before a move's key holds the amount (and why) that move had when its paid check's tasks first
-    /// showed: it keeps them for the whole pay period (DECISIONS.md 357).</summary>
+    /// <summary>A row with this before a move's key holds the amount (and why) that move had when money first went toward it:
+    /// it keeps them for the rest of the pay period (DECISIONS.md 357, 361).</summary>
     public const string LockPrefix = "lock:";
     /// <summary>A row with this before a move's key means it was seen done for that check, and stays done (DECISIONS.md 357).</summary>
     public const string DonePrefix = "done:";
@@ -574,6 +574,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         var seenDone = done.Where(x => x.Key.StartsWith(DonePrefix, StringComparison.Ordinal))
             .ToDictionary(x => (x.PayDate, Key: x.Key[DonePrefix.Length..]), x => x.Note);
         var newRows = new List<PaydayChecklistItem>();
+        var unlocked = new List<(DateOnly PayDate, string Key)>(); // locks on moves not started (from before DECISIONS.md 361)
         var nowUtc = clock.GetUtcNow().UtcDateTime;
         PaydayChecklistItem Row(DateOnly pay, string key, long? cents, string? note) =>
             new() { Id = Guid.NewGuid(), HouseholdId = householdId, PayDate = pay, Key = key, Cents = cents, Note = note, CreatedUtc = nowUtc };
@@ -833,23 +834,6 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 plan = plan with { Items = withHold };
             }
 
-            // A paid check's moves keep the amount and why they had when its tasks first showed (DECISIONS.md 357). A budget
-            // line changed mid-period, a minimum that moved or a bigger share of the money left over waits for the next
-            // payday, so a task you're working on doesn't change under you and one you finished doesn't reopen.
-            if (current)
-                plan = plan with
-                {
-                    Items = plan.Items.Select(x =>
-                    {
-                        if (!IsMove(x.Kind) || LockPrefix.Length + x.Key.Length > 200) return x;
-                        if (locked.TryGetValue((pay, x.Key), out var was))
-                            return x with { Cents = was.Cents, Why = was.Why ?? x.Why, FromOthersCents = Math.Min(x.FromOthersCents, was.Cents) };
-                        locked[(pay, x.Key)] = (x.Cents, x.Why);
-                        newRows.Add(Row(pay, LockPrefix + x.Key, x.Cents, x.Why));
-                        return x;
-                    }).ToList(),
-                };
-
             // What happened since payday, for the check you're on now.
             var paidOn = Since(pay);
             var moves = current ? await MovesAsync(paidOn, next) : [];
@@ -866,8 +850,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             // What has gone toward each move to savings: the savings first, then last month's leftover sent to savings. With
             // it all going to one account, money into any savings account counts. Split between accounts (DECISIONS.md 314),
             // each takes what reached its own account, then money filed as savings without saying which account.
-            var savingsGot = new Dictionary<string, long>();
+            Dictionary<string, long> SavingsGot()
             {
+                var savingsGot = new Dictionary<string, long>();
                 var split = plan.Items.Count(x => x.Kind == "savings") > 1;
                 var pots = split ? new Dictionary<Guid, long>(intoBy) : [];
                 var loose = Math.Max(0, intoSavings - pots.Values.Sum());
@@ -884,7 +869,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                     savingsGot[x.Key] = Take(AccountFor(x), x.Cents);
                 foreach (var x in plan.Items.Where(x => x.Kind == "sweep" && sweeps.FirstOrDefault(s => x.Key == $"sweep:{s.Id}")?.Kind == SweepKind.Savings))
                     savingsGot[x.Key] = Take(AccountFor(x), x.Cents);
+                return savingsGot;
             }
+            var savingsGot = SavingsGot();
             // How far the account's balance from the bank falls short of a "keep" line, for the check you're on now. A friend's
             // part of a bill that hasn't arrived yet will be there when it's charged (DECISIONS.md 275), so it isn't counted.
             long ShortBy(PlanItem x) =>
@@ -904,6 +891,40 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 _ => null,
             };
             var sentToward = SentToward();
+
+            // A move you've started paying keeps the amount and why it had then for the rest of the pay period (DECISIONS.md
+            // 357, 361): a budget line changed after that, a minimum that moved or a bigger share of the money left over waits
+            // for the next check, so a task you're partway through doesn't change under you and one you finished doesn't
+            // reopen. One with nothing sent toward it yet follows your changes.
+            if (current)
+            {
+                var changed = false;
+                var keptItems = plan.Items.Select(x =>
+                {
+                    if (!IsMove(x.Kind) || LockPrefix.Length + x.Key.Length > 200) return x;
+                    if (sentToward.GetValueOrDefault(x.Key) <= 0 && !seenDone.ContainsKey((pay, x.Key)))
+                    {
+                        if (locked.Remove((pay, x.Key))) unlocked.Add((pay, LockPrefix + x.Key));
+                        return x;
+                    }
+                    if (!locked.TryGetValue((pay, x.Key), out var was))
+                    {
+                        locked[(pay, x.Key)] = (x.Cents, x.Why);
+                        newRows.Add(Row(pay, LockPrefix + x.Key, x.Cents, x.Why));
+                        return x;
+                    }
+                    if (was.Cents == x.Cents && (was.Why ?? x.Why) == x.Why) return x;
+                    changed = true;
+                    return x with { Cents = was.Cents, Why = was.Why ?? x.Why, FromOthersCents = Math.Min(x.FromOthersCents, was.Cents) };
+                }).ToList();
+                if (changed)
+                {
+                    plan = plan with { Items = keptItems };
+                    allDebtLines = plan.Items.Where(x => x.Kind == "debt").Sum(x => x.Cents);
+                    savingsGot = SavingsGot();
+                    sentToward = SentToward();
+                }
+            }
 
             // How much has gone toward each move since payday (DECISIONS.md 313), for its progress bar: a card's payments go to
             // its minimum, then paying off what you charged, then last month's leftover; savings transfers to the savings line,
@@ -1186,6 +1207,8 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 return landing.Select(x => Before(x.Date)).Append(atPayday).Min();
             }
         }
+        foreach (var (unlockPay, unlockKey) in unlocked)
+            await db.PaydayChecklistItems.Where(x => x.HouseholdId == householdId && x.PayDate == unlockPay && x.Key == unlockKey).ExecuteDeleteAsync(ct);
         // Saved once: a row another look at the plan saved first stays as it was.
         foreach (var r in newRows)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
