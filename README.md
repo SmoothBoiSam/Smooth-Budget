@@ -12,6 +12,7 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 The app shows the name **Smooth Life** (the first step toward the apps in "What's next") and opens on **Home**:
 - **Tasks:** everything that needs you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, someone asking to share with you, and pet care that's due or overdue. Done things drop off.
 - **Apps:** a widget per app, two to a row, each showing the one thing that app is about; tap it to open the app. Budget's shows Left to Spend in a small ring, and Pets' shows the care that's next. Each has a count of its tasks.
+- Inside an app, a round tasks button at the top right of its home page shows how many of that app's tasks are waiting; it opens them in a sheet, each a tap from where it's done.
 - A gear at the top opens **Settings** for the whole app.
 
 There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level.
@@ -25,8 +26,8 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
   - **Breakdown:**
     - Spending categories, bills (one bill per line, always: bills never share a category), debt payments and savings, each with spent vs limit and a "Maxed" state.
     - The **automatic budget** proposes limits from your history and your expected pay. It squeezes the least important spending first when a month brings in less. Limits you set yourself stay.
-    - Every card, loan and savings account has a **monthly amount**: one you type, which is always planned, or **Auto**. Auto plans a card's minimum, or enough to pay it off by a date you pick (counting its APR); a loan's payment; and, once no card carries a balance, savings for the rainy-day fund (over 6 months) and goals with a date. When Auto doesn't fit it says so ("Goal moves to Aug"). A plan beyond the month's money shows on Home and is never cut on its own.
-    - Budget settings (the gear): **Extra money**, how the money your budget doesn't plan is shared: Auto (the highest-APR card first, then savings goals by how far behind each is) or your own percent for each card, loan and savings account, saved only when they add up to 100%. Each paycheck sends its share, and anything unspent when a month closes is shared the same way. It says when your percentages cost more interest than paying the highest rate first. Also income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
+    - Every card, loan and savings account has a **monthly amount**: one you type, which is always planned, or **Auto**. Auto works from your expected pay and your budget, with no dates to pick: a card gets its minimum and a loan its payment, plus its share of the money left over; a savings account gets its share. Each says why ("The $115 minimum, plus $152 of the money left over"). A plan beyond the month's money shows on Home and is never cut on its own. When the month brings in less, extra card payments give way before any spending is squeezed.
+    - Budget settings (the gear): **Extra money**, how the money your pay leaves over after bills, spending and minimums is shared: Auto (the highest-APR card first, then savings goals by how much each still needs) or your own percent for each card, loan and savings account, saved only when they add up to 100%. Each paycheck sends its share, and anything unspent when a month closes is shared the same way. It says when your percentages cost more interest than paying the highest rate first. Also income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
   - **Income:** your paychecks. Import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
     - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
     - A pay period starts when its paycheck actually lands.
@@ -53,7 +54,7 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 Opened from Home's Tasks:
 - **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
 - **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings.
-  - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one.
+  - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one. A card whose minimum is paid but whose payment includes extra money says so, and what the rest is for.
   - Each task shows how far along it is: how far over or short an account is for its bills, or how much of a move has been sent and how much is left, with a bar.
   - A later check in the month sends what the earlier ones left of the month's card payment and savings, not just an even share.
   - They never ask for more than checking can spare right now. The rest waits for a bonus still to come, or for room in checking, and the task says when.
@@ -61,14 +62,14 @@ Opened from Home's Tasks:
 **Settings** (the gear on Home), for the whole app:
 - **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
   - With a linked person, a **Sharing** card turns on what you share (your trips, for now: days with report and release times, never pay, crew or notes). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share will show in the Days app's timeline once it's built.
-- Appearance (System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime).
+- Appearance (System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime, and a weekly nudge to add a newer file for an account you upload CSVs for once its last one is two weeks old).
 - Your account, and Sign out.
 
 Also:
 - It installs to a phone's home screen.
 - When offline, Budget and Home's Budget widget show the last known numbers, and Home says its tasks will show once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
-- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue.
+- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue. Its pay got a raise this month and it's spending at a lighter pace, so Left to Spend has room and the money left over goes to the highest-APR card.
 
 ## What's next
 

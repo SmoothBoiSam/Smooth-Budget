@@ -16,7 +16,7 @@ public static class MoneyPlans
     /// after cards, then every open savings account in the budget, oldest first. Card balances are as last synced; a card
     /// not yet seen on the Debt page counts at its account's balance, with no APR or minimum yet.
     /// </summary>
-    /// <param name="month">The budget month's label (its calendar month), for months left until a goal's or payoff's date.</param>
+    /// <param name="month">The budget month's label (its calendar month).</param>
     public static async Task<MoneyPlan> LoadAsync(AppDbContext db, Guid householdId, DateOnly month, CancellationToken ct)
     {
         var auto = await db.Households.AsNoTracking().Where(h => h.Id == householdId).Select(h => h.ExtraAuto).SingleAsync(ct);
@@ -25,7 +25,7 @@ public static class MoneyPlans
             .ToListAsync(ct);
         var list = debts.OrderBy(d => d.AccountId is null ? 1 : 0).ThenByDescending(d => d.AprBps ?? -1).ThenByDescending(d => d.BalanceCents).ThenBy(d => d.Name)
             .Select(d => new MoneyAccount(d.Id, Debt.DebtService.Label(d), d.AccountId is null ? MoneyKind.Loan : MoneyKind.Card, Math.Max(0, d.BalanceCents),
-                d.AprBps ?? 0, d.MinimumPaymentCents ?? 0, d.MonthlyCents, d.AccountId is null ? null : d.PayoffBy, null, d.ExtraPercent))
+                d.AprBps ?? 0, d.MinimumPaymentCents ?? 0, d.MonthlyCents, null, d.ExtraPercent))
             .ToList();
         var unseen = await db.Accounts.AsNoTracking()
             .Where(a => a.HouseholdId == householdId && a.Type == AccountType.CreditCard && a.IncludedInBudget && a.ClosedOn == null
@@ -39,8 +39,9 @@ public static class MoneyPlans
 
     /// <summary>
     /// What each account gets of the month's lines as the budget has them (the pay period tasks send this): the plan for
-    /// that much money, then each side matched to its own line, in proportion, if you changed a line by hand. A side
-    /// with nothing planned shares its line by minimums, or else sends it to its first account.
+    /// that much money, then each side matched to its own line if they differ (you changed a line by hand, or the
+    /// automatic budget fit it to the month): each account's minimum, payment or typed amount first, then the rest by its
+    /// share of the extra. A side with nothing planned shares its line by minimums, or else sends it to its first account.
     /// </summary>
     /// <param name="debtCents">The card line plus Card interest: the interest is paid on the cards (DECISIONS.md 172).</param>
     /// <returns>By account id: its part of its line this month.</returns>
@@ -54,22 +55,45 @@ public static class MoneyPlans
     public static MonthlyAmountsResult Fitted(MoneyPlan plan, long debtCents, long savingsCents)
     {
         var (r, parts) = Split(plan, debtCents, savingsCents);
+        var cardsOwe = plan.Accounts.Any(a => a.Kind == MoneyKind.Card && a.BalanceCents > 0);
         return r with
         {
-            Accounts = r.Accounts.Select(a => parts.TryGetValue(a.Id, out var part) ? a with { ExtraCents = Math.Max(0, part - a.PlannedCents) } : a).ToList(),
+            Accounts = r.Accounts.Select(a =>
+            {
+                if (!parts.TryGetValue(a.Id, out var part)) return a;
+                var extra = Math.Max(0, part - a.PlannedCents);
+                // Savings the plan gave nothing that its line still holds (raised to what's already been sent, or set by
+                // hand): that's the line, not money left over (DECISIONS.md 354).
+                if (a.Kind == MoneyKind.Savings && a.PlannedCents == 0 && a.ExtraCents == 0 && extra > 0)
+                    return a with { ExtraCents = extra, Why = $"{Core.Pay.PayEngine.Dollars(extra)}: what your budget's savings line holds this month.", Note = null };
+                var (why, note) = MonthlyAmounts.Explain(plan.Accounts.First(x => x.Id == a.Id), a.PlannedCents, extra, r.SetAsideCents, cardsOwe);
+                return a with { ExtraCents = extra, Why = why, Note = note };
+            }).ToList(),
         };
     }
 
     private static (MonthlyAmountsResult Plan, Dictionary<Guid, long> Parts) Split(MoneyPlan plan, long debtCents, long savingsCents)
     {
-        var r = MonthlyAmounts.Plan(debtCents + savingsCents, plan.Accounts, plan.Month, plan.AutoPercents);
+        var r = MonthlyAmounts.Plan(debtCents + savingsCents, plan.Accounts, plan.AutoPercents);
         var result = new Dictionary<Guid, long>();
         MoneyAccount Of(AccountAmount a) => plan.Accounts.First(x => x.Id == a.Id);
         void Side(Func<AccountAmount, bool> pick, long line)
         {
             var side = r.Accounts.Where(pick).ToList();
             if (side.Count == 0) return;
-            var weights = side.Select(a => a.TotalCents).ToList();
+            line = Math.Max(0, line);
+            // What's planned (minimums, payments, typed amounts) comes first, so a line that holds less than the plan never
+            // shaves one account's minimum to pay another's extra (DECISIONS.md 354); only a line short of even those shares
+            // them in proportion.
+            var planned = side.Select(a => a.PlannedCents).ToList();
+            if (planned.Sum() > 0 && line <= planned.Sum())
+            {
+                var short_ = MoneySplit.Divide(line, planned);
+                for (var i = 0; i < side.Count; i++) result[side[i].Id] = short_[i];
+                return;
+            }
+            var weights = side.Select(a => a.ExtraCents).ToList();
+            if (weights.Sum() <= 0) weights = planned;
             if (weights.Sum() <= 0)
                 weights = side.Select(a => Of(a) is { IsDebt: true } x ? Math.Max(0, Math.Min(x.MinimumCents, x.BalanceCents)) : 0).ToList();
             if (weights.Sum() <= 0)
@@ -77,8 +101,8 @@ public static class MoneyPlans
                 var first = side.FindIndex(a => Of(a) is var x && (!x.IsDebt || x.BalanceCents > 0));
                 weights = side.Select((_, i) => i == first ? 1L : 0L).ToList();
             }
-            var parts = MoneySplit.Divide(Math.Max(0, line), weights);
-            for (var i = 0; i < side.Count; i++) result[side[i].Id] = parts[i];
+            var extra = MoneySplit.Divide(line - planned.Sum(), weights);
+            for (var i = 0; i < side.Count; i++) result[side[i].Id] = planned[i] + extra[i];
         }
         Side(a => a.Kind != MoneyKind.Savings, debtCents);
         Side(a => a.Kind == MoneyKind.Savings, savingsCents);

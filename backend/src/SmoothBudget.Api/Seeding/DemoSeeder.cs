@@ -29,6 +29,12 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
     /// </summary>
     public const long DemoOpeningCheckingCents = 1_200_00;
 
+    /// <summary>
+    /// This month's raise on each paycheck (DECISIONS.md 352): the pay scale's twenty-year step, so the plan fits with money
+    /// left over. Past months keep the old pay, so last month still ends over and carries it.
+    /// </summary>
+    public const long DemoRaiseCents = 450_00;
+
     /// <summary>Creates (or resets) the demo login and its household, then seeds it.</summary>
     public async Task<Guid> SeedDemoUserAsync(string password, CancellationToken ct = default)
     {
@@ -97,10 +103,8 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
             AprBps = aprBps, MinimumPaymentCents = minimum, DueDay = dueDay, CreditLimitCents = limit, StartingBalanceCents = starting,
             StartedOn = today.AddMonths(-3), CreatedUtc = now,
         };
-        // The Visa's Auto amount pays it off by a date a year out, and a car loan shows the Loans card (DECISIONS.md 344).
-        var visaDebt = Debt(visa, 2499, 115_00, 3, 7_500_00, 4_600_00);
-        visaDebt.PayoffBy = new DateOnly(today.Year, today.Month, 1).AddMonths(12);
-        db.DebtAccounts.AddRange(visaDebt, Debt(mastercard, 1999, 45_00, 18, 3_000_00, 1_900_00), new DebtAccount
+        // A car loan shows the Loans card (DECISIONS.md 344).
+        db.DebtAccounts.AddRange(Debt(visa, 2499, 115_00, 3, 7_500_00, 4_600_00), Debt(mastercard, 1999, 45_00, 18, 3_000_00, 1_900_00), new DebtAccount
         {
             Id = Guid.NewGuid(), HouseholdId = householdId, Name = "Demo Car Loan", BalanceCents = 8_400_00, AprBps = 649, MinimumPaymentCents = 285_00,
             DueDay = 12, CreditLimitCents = 14_000_00, StartingBalanceCents = 9_200_00, StartedOn = today.AddMonths(-3), CreatedUtc = now,
@@ -181,7 +185,8 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
         //             (the older sweep already marked as sent).
         //  -1:        the plan plus a one-off splurge, so it ends exactly DemoCarriedInDeficitCents over: that
         //             deficit shows as "Carried over" this month. Left open; it closes after its grace period.
-        //   0:        the plan up to today; today's and yesterday's purchases are pending.
+        //   0:        the plan up to today, variable spending at 75% so Left to Spend has room to show (DECISIONS.md 352);
+        //             today's and yesterday's purchases are pending.
         var calendar = new BudgetMonthCalendar(household.BudgetMonthStartDay);
         var rows = new List<BudgetMonth>();
         long checkingFlow = 0; // money out of checking (positive) less money in, over every seeded row
@@ -189,7 +194,7 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
         {
             var label = month.Label.AddMonths(-back);
             var m = calendar.MonthOf(label.Year, label.Month);
-            var scale = back switch { 3 => 92, 2 => 104, _ => 100 };
+            var scale = back switch { 3 => 92, 2 => 104, 0 => 75, _ => 100 };
             var monthPlan = back == 1
                 ? plan.Append((Day: 6, Account: mastercard, Category: (Category?)entertainment, Merchant: "Concert Tickets", Cents: 1_010_00 - 890_97 + DemoCarriedInDeficitCents - 15_00, Transfer: false)) // 146.53: variable limits minus the plan's spending, plus the deficit, less the $15 left unfiled (it counts too, DECISIONS.md 177)
                 : plan.AsEnumerable();
@@ -200,7 +205,9 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
                 if (date > today || date > m.End)
                     continue;
                 var scalable = !p.Transfer && p.Category?.Type == CategoryType.Variable && p.Cents > 0;
-                var cents = scalable ? (long)Math.Round(p.Cents * scale / 100m, MidpointRounding.AwayFromZero) : p.Cents;
+                var cents = scalable ? (long)Math.Round(p.Cents * scale / 100m, MidpointRounding.AwayFromZero)
+                    : back == 0 && p.Merchant == "Payroll deposit" ? p.Cents - DemoRaiseCents
+                    : p.Cents;
                 if (p.Account == checking) checkingFlow += cents;
                 db.Transactions.Add(new Transaction
                 {
@@ -229,7 +236,7 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
             rows.Add(db.BudgetMonths.Add(new BudgetMonth
             {
                 Id = Guid.NewGuid(), HouseholdId = householdId, StartDate = m.Start, EndDate = m.End,
-                IncomeExpectedCents = 1_700_86 + 760_00, PartnerExpectedCents = 800_00,
+                IncomeExpectedCents = 1_700_86 + 760_00 + (back == 0 ? 2 * DemoRaiseCents : 0), PartnerExpectedCents = 800_00,
             }).Entity);
         }
         checking.CurrentBalanceCents = DemoOpeningCheckingCents - checkingFlow;
@@ -246,7 +253,8 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
         await db.PayPeriodForecasts.Where(x => x.HouseholdId == householdId).ExecuteDeleteAsync(ct);
         await db.PaydayChecklistItems.Where(x => x.HouseholdId == householdId).ExecuteDeleteAsync(ct);
         var rules = PayRules.Default;
-        db.PayProfiles.Add(new PayProfile { Id = Guid.NewGuid(), HouseholdId = householdId, UpdatedUtc = now });
+        // Twenty years in, at that step of the pay scale, so the demo's pay covers its plan with money left over (DECISIONS.md 352).
+        db.PayProfiles.Add(new PayProfile { Id = Guid.NewGuid(), HouseholdId = householdId, YearsOfService = 20, UpdatedUtc = now });
         var paid = PayCalendar.From(today.AddMonths(-3), rules).TakeWhile(p => p.PayDate < today).TakeLast(4).ToList();
         foreach (var (p, i) in paid.Select((p, i) => (p, i)))
         {

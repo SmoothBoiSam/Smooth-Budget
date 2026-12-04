@@ -4,30 +4,27 @@ namespace SmoothBudget.Core.Budgeting;
 
 public enum MoneyKind { Card, Loan, Savings }
 
-/// <summary>A savings goal on an account, for its Auto amount.</summary>
-/// <param name="By">The date you want it reached by, or null.</param>
-/// <param name="RainyDay">The rainy-day fund: it builds to its target even without a date.</param>
-public sealed record GoalNeed(string Name, long RemainingCents, DateOnly? By, bool RainyDay);
+/// <summary>A savings goal on an account: what it still needs decides the account's Auto share of the money left over.</summary>
+public sealed record GoalNeed(string Name, long RemainingCents);
 
-/// <summary>A card, loan or savings account that gets money each month (DECISIONS.md 344).</summary>
+/// <summary>A card, loan or savings account that gets money each month (DECISIONS.md 344, 349).</summary>
 /// <param name="BalanceCents">Owed, for a card or loan (positive); saved, for a savings account.</param>
 /// <param name="MinimumCents">A card's minimum payment, or a loan's scheduled payment. Zero for savings.</param>
 /// <param name="TypedCents">The monthly amount you typed, or null for Auto.</param>
-/// <param name="PayoffBy">A card's payoff date: Auto pays it off by then, counting its APR.</param>
-/// <param name="Percent">Its percent of the extra money, as you set it (used when the percentages aren't on Auto).</param>
+/// <param name="Percent">Its percent of the money left over, as you set it (used when the percentages aren't on Auto).</param>
 public sealed record MoneyAccount(
     Guid Id, string Name, MoneyKind Kind, long BalanceCents, int AprBps = 0, long MinimumCents = 0,
-    long? TypedCents = null, DateOnly? PayoffBy = null, IReadOnlyList<GoalNeed>? Goals = null, int? Percent = null)
+    long? TypedCents = null, IReadOnlyList<GoalNeed>? Goals = null, int? Percent = null)
 {
     public bool IsDebt => Kind != MoneyKind.Savings;
 }
 
-/// <param name="PlannedCents">This month's amount: what you typed, or Auto as far as the month's money goes.</param>
-/// <param name="WantedCents">What Auto would plan with enough money (what you typed, when you typed it).</param>
-/// <param name="ExtraCents">Its share of the set-aside money, by the percentages.</param>
-/// <param name="Note">Short: "Payoff moves to Aug 2027", "Waits for your cards". Null when there's nothing to say.</param>
+/// <param name="PlannedCents">What you typed, or a card's minimum or a loan's payment (nothing, for savings on Auto).</param>
+/// <param name="ExtraCents">Its share of the money left over, by the percentages.</param>
+/// <param name="Why">This month's amount in words: "The $115 minimum, plus $152 of the money left over."</param>
+/// <param name="Note">Short: "Waits for your cards". Null when there's nothing to say.</param>
 public sealed record AccountAmount(
-    Guid Id, string Name, MoneyKind Kind, bool Auto, long PlannedCents, long WantedCents, long ExtraCents, string Why, string? Note)
+    Guid Id, string Name, MoneyKind Kind, bool Auto, long PlannedCents, long ExtraCents, string Why, string? Note)
 {
     public long TotalCents => PlannedCents + ExtraCents;
 }
@@ -47,113 +44,70 @@ public sealed record MonthlyAmountsResult(
 public sealed record AccountPercent(Guid Id, int Percent);
 
 /// <summary>
-/// Each month's money for your cards, loans and savings (DECISIONS.md 344). What's left after bills and spending is
-/// planned in this order:
-/// <list type="number">
-/// <item>Amounts you typed, always (even beyond the month's money: that's shown, never cut), and every card's minimum and
-/// every loan's payment.</item>
-/// <item>Auto cards, highest APR first: enough beyond the minimum to pay the card off by its payoff date, counting its APR.
-/// No date: just the minimum.</item>
-/// <item>Auto savings, only once no card carries a balance (paying cards first saves their interest, and a card can still
-/// be spent from in a pinch): the rainy-day fund first, then goals, each by its date. A rainy-day fund with no date builds
-/// over <see cref="RainyDayMonths"/> months; savings with no goal get nothing.</item>
-/// </list>
-/// What doesn't fit says so ("Goal moves to Aug 2027"). The rest is set aside and shared by the percentages: yours, or
-/// Auto's (the highest-APR card while any card carries a balance, then savings goals by how much each still needs). A
-/// paid-off card's percent goes to the others in proportion, and no card gets more than it owes.
+/// Each month's money for your cards, loans and savings (DECISIONS.md 344, 349), from your predicted income and budget:
+/// what's left after bills and spending pays, first, the amounts you typed (always, even beyond the month's money: that's
+/// shown, never cut), every card's minimum and every loan's payment. The rest is the money left over, shared by the
+/// percentages: yours, or Auto's (the highest-APR card while any card carries a balance, then savings goals by how much
+/// each still needs). So an Auto card gets its minimum plus its share, and Auto savings gets its share. There are no
+/// target dates: the amounts follow from the money, not the other way round. A paid-off card's percent goes to the others
+/// in proportion, and no card gets more than it owes.
 /// </summary>
 public static class MonthlyAmounts
 {
-    public const int RainyDayMonths = 6;
     private static readonly CultureInfo Us = CultureInfo.GetCultureInfo("en-US");
 
-    public static MonthlyAmountsResult Plan(long availableCents, IReadOnlyList<MoneyAccount> accounts, DateOnly month, bool autoPercents)
+    public static MonthlyAmountsResult Plan(long availableCents, IReadOnlyList<MoneyAccount> accounts, bool autoPercents)
     {
         var available = Math.Max(0, availableCents);
-        var cardsOwe = accounts.Any(a => a.Kind == MoneyKind.Card && a.BalanceCents > 0);
         var planned = new Dictionary<Guid, long>();
-        var wanted = new Dictionary<Guid, long>();
-        var why = new Dictionary<Guid, string>();
-        var notes = new Dictionary<Guid, string?>();
 
-        // 1. Typed amounts, minimums and loan payments.
+        // Typed amounts, minimums and loan payments.
         foreach (var a in accounts)
         {
             var minimum = a.IsDebt ? Math.Min(Math.Max(0, a.MinimumCents), Math.Max(0, a.BalanceCents)) : 0;
-            if (a.TypedCents is { } typed)
-            {
-                var cents = a.IsDebt ? Math.Min(Math.Max(typed, minimum), Math.Max(0, a.BalanceCents)) : Math.Max(0, typed);
-                planned[a.Id] = wanted[a.Id] = cents;
-                why[a.Id] = a.IsDebt && typed < minimum ? $"You typed {Money(typed)}; the minimum is {Money(minimum)}, so that's planned." : "The amount you typed.";
-            }
-            else
-            {
-                planned[a.Id] = wanted[a.Id] = minimum;
-                why[a.Id] = a.Kind switch
-                {
-                    MoneyKind.Loan => minimum > 0 ? "Its monthly payment." : a.BalanceCents > 0 ? "Add its monthly payment." : "Paid off.",
-                    MoneyKind.Card => a.BalanceCents <= 0 ? "Paid off." : "The minimum payment.",
-                    _ => "Nothing planned.",
-                };
-            }
-            notes[a.Id] = null;
+            planned[a.Id] = a.TypedCents is { } typed
+                ? a.IsDebt ? Math.Min(Math.Max(typed, minimum), Math.Max(0, a.BalanceCents)) : Math.Max(0, typed)
+                : minimum;
         }
         var mandatory = planned.Values.Sum();
         var over = Math.Max(0, mandatory - available);
         var left = Math.Max(0, available - mandatory);
 
-        // 2. Auto cards with a payoff date, highest APR first.
-        foreach (var a in accounts.Where(a => a.Kind == MoneyKind.Card && a.TypedCents is null && a.PayoffBy is not null && a.BalanceCents > 0)
-                     .OrderByDescending(a => a.AprBps).ThenBy(a => a.BalanceCents).ThenBy(a => a.Name, StringComparer.Ordinal))
-        {
-            var months = PayoffMonths(month, a.PayoffBy!.Value);
-            var need = Math.Min(PayoffPayment(a.BalanceCents, a.AprBps, months), Interest(a.BalanceCents, a.AprBps) + a.BalanceCents);
-            var extraWanted = Math.Max(0, need - planned[a.Id]);
-            var give = Math.Min(extraWanted, left);
-            left -= give;
-            planned[a.Id] += give;
-            wanted[a.Id] += extraWanted;
-            why[a.Id] = $"Pays it off by {Month(a.PayoffBy.Value)} at {a.AprBps / 100m:0.##}% APR.";
-            if (give < extraWanted)
-                notes[a.Id] = PaidOffIn(a.BalanceCents, a.AprBps, planned[a.Id]) is { } m ? $"Payoff moves to {Month(month.AddMonths(m))}" : "Payoff doesn't fit this month";
-        }
-
-        // 3. Auto savings: the rainy-day fund, then goals, once no card carries a balance.
-        foreach (var a in accounts.Where(a => a.Kind == MoneyKind.Savings && a.TypedCents is null)
-                     .OrderByDescending(a => a.Goals?.Any(g => g.RainyDay && g.RemainingCents > 0) == true))
-        {
-            var goals = (a.Goals ?? []).Where(g => g.RemainingCents > 0).ToList();
-            var need = goals.Sum(g => GoalMonthly(g, month));
-            if (need <= 0)
-            {
-                why[a.Id] = goals.Count == 0 ? "No goal here, so nothing is planned." : "Its goals have no date, so nothing is planned.";
-                continue;
-            }
-            wanted[a.Id] = need;
-            if (cardsOwe)
-            {
-                why[a.Id] = "Your cards come first: savings starts once they're paid off.";
-                notes[a.Id] = "Waits for your cards";
-                continue;
-            }
-            var give = Math.Min(need, left);
-            left -= give;
-            planned[a.Id] = give;
-            why[a.Id] = string.Join(" ", goals.Where(g => GoalMonthly(g, month) > 0)
-                .Select(g => $"{g.Name}: {Money(GoalMonthly(g, month))} a month{(g.By is { } by ? $" to reach it by {Month(by)}" : $" to build it over {RainyDayMonths} months")}."));
-            if (give < need)
-            {
-                var remaining = goals.Sum(g => g.RemainingCents);
-                notes[a.Id] = give > 0 ? $"Goal moves to {Month(month.AddMonths((int)Math.Ceiling(remaining / (double)give) - 1))}" : "Goal doesn't fit this month";
-            }
-        }
-
-        // 4. The rest is set aside, shared by the percentages.
+        // The rest is the money left over, shared by the percentages.
         var percents = Percents(accounts, autoPercents);
         var (extra, unplaced) = ShareOut(left, accounts, percents, planned);
 
-        var result = accounts.Select(a => new AccountAmount(a.Id, a.Name, a.Kind, a.TypedCents is null, planned[a.Id], wanted[a.Id], extra[a.Id], why[a.Id], notes[a.Id])).ToList();
+        var cardsOwe = accounts.Any(a => a.Kind == MoneyKind.Card && a.BalanceCents > 0);
+        var result = accounts.Select(a =>
+        {
+            var (why, note) = Explain(a, planned[a.Id], extra[a.Id], left, cardsOwe);
+            return new AccountAmount(a.Id, a.Name, a.Kind, a.TypedCents is null, planned[a.Id], extra[a.Id], why, note);
+        }).ToList();
         return new MonthlyAmountsResult(result, available, left, over, unplaced, percents);
+    }
+
+    /// <summary>This month's amount in words, and a short note when savings waits for the cards.</summary>
+    /// <param name="planned">What's planned for it before the money left over: typed, or its minimum or payment.</param>
+    /// <param name="extra">Its share of the money left over.</param>
+    /// <param name="left">The money left over, all of it.</param>
+    public static (string Why, string? Note) Explain(MoneyAccount a, long planned, long extra, long left, bool cardsOwe)
+    {
+        long? typedBelow = a.IsDebt && a.TypedCents is { } t && t < planned ? t : null;
+        var plus = extra > 0 ? $", plus {Money(extra)} of the money left over" : "";
+        if (a.TypedCents is not null)
+            return (typedBelow is { } typed
+                ? $"You typed {Money(typed)}; the minimum is {Money(planned)}, so that's planned{plus}."
+                : extra > 0 ? $"The {Money(planned)} you typed{plus}." : "The amount you typed.", null);
+        if (a.IsDebt && a.BalanceCents <= 0) return ("Paid off.", null);
+        return a.Kind switch
+        {
+            MoneyKind.Card => (planned > 0 ? $"The {Money(planned)} minimum{plus}." : extra > 0 ? $"{Money(extra)} of the money left over." : "Add its minimum payment.", null),
+            MoneyKind.Loan => (planned > 0 ? $"Its {Money(planned)} payment{plus}." : extra > 0 ? $"{Money(extra)} of the money left over." : "Add its monthly payment.", null),
+            _ when extra > 0 => ($"Its share of the money left over: {Money(extra)}.", null),
+            _ when left == 0 => ("Nothing is left over this month after bills, spending and payments.", null),
+            _ when cardsOwe => ("Your cards come first: savings starts once they're paid off.", "Waits for your cards"),
+            _ => ("Nothing this month: the money left over goes to the others by your percentages.", null),
+        };
     }
 
     /// <summary>
@@ -232,51 +186,8 @@ public static class MonthlyAmounts
         return loan is null ? [] : [new AccountPercent(loan.Id, 100)];
     }
 
-    /// <summary>What a goal needs each month: what's left over the months to its date, or a rainy-day fund over six months.</summary>
-    public static long GoalMonthly(GoalNeed g, DateOnly month) =>
-        g.RemainingCents <= 0 ? 0
-        : g.By is { } by ? CeilDiv(g.RemainingCents, MonthsUntil(month, by))
-        : g.RainyDay ? CeilDiv(g.RemainingCents, RainyDayMonths)
-        : 0;
-
-    /// <summary>
-    /// Payments to make a card's balance $0 by the start of the payoff month, at least one: this month's payment and each
-    /// one up to the month before it. The Debt chart counts the same way (a month's point is what's owed as it starts).
-    /// </summary>
-    public static int PayoffMonths(DateOnly month, DateOnly by) => Math.Max(1, (by.Year - month.Year) * 12 + by.Month - month.Month);
-
-    /// <summary>Months from this month through the target's month, at least one: this month to this month is one.</summary>
-    public static int MonthsUntil(DateOnly month, DateOnly by) => Math.Max(1, (by.Year - month.Year) * 12 + by.Month - month.Month + 1);
-
-    /// <summary>The level monthly payment that pays a balance off in so many months at this APR (to the cent, rounded up).</summary>
-    public static long PayoffPayment(long balanceCents, int aprBps, int months)
-    {
-        if (balanceCents <= 0) return 0;
-        months = Math.Max(1, months);
-        if (aprBps <= 0) return CeilDiv(balanceCents, months);
-        var r = aprBps / 120_000.0;
-        var payment = balanceCents * r / (1 - Math.Pow(1 + r, -months));
-        return (long)Math.Ceiling(payment - 1e-9);
-    }
-
-    /// <summary>The month (1 = this one) a balance reaches $0 paying this much a month, or null when it never does.</summary>
-    public static int? PaidOffIn(long balanceCents, int aprBps, long monthlyCents)
-    {
-        var b = balanceCents;
-        for (var m = 1; m <= Debt.DebtPayoff.HorizonMonths && b > 0; m++)
-        {
-            var next = b + Debt.DebtPayoff.MonthlyInterest(b, aprBps) - monthlyCents;
-            if (next >= b) return null;
-            b = next;
-            if (b <= 0) return m;
-        }
-        return b <= 0 ? 1 : null;
-    }
-
     private static long Interest(long balanceCents, int aprBps) => balanceCents <= 0 ? 0 : Debt.DebtPayoff.MonthlyInterest(balanceCents, aprBps);
-    private static long CeilDiv(long a, long b) => (a + b - 1) / b;
     private static string Money(long cents) => (cents / 100m).ToString("C", Us);
-    private static string Month(DateOnly d) => d.ToString("MMM yyyy", Us);
 }
 
 /// <summary>Dividing cents by weights in whole cents.</summary>

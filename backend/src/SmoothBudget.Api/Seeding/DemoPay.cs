@@ -44,7 +44,7 @@ public static class DemoPay
     /// <summary>An invented stub: per diem, the $5 uniform allowance and a $50 monthly commuter subsidy are untaxed; taxes follow a made-up scheme.</summary>
     public static PayStubData Stub(PayPeriod p, int i)
     {
-        const long rate = 30_32;
+        const long rate = 48_09; // the demo profile's step of the pay scale (twenty years)
         var hours = 26.5m + i % 3 * 4.25m;
         var legs = 10 + i % 3 * 2;
         var perDiem = 98m + i % 3 * 22.5m;

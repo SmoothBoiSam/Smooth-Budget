@@ -178,7 +178,7 @@ public class AutoBudgetService(AppDbContext db, BudgetMonthService months, Budge
             parts.AddRange(worth.Take(5).Select(x => $"{x.Name} {(x.To > x.From ? "+" : "−")}{Money(Math.Abs(x.To - x.From))}"));
             if (worth.Count > 5) parts.Add($"{worth.Count - 5} more");
             current.AutoNote = string.Join(" · ", parts) + (fitted.SqueezedCents > 0
-                ? $". {Money(fitted.SqueezedCents)} was squeezed out of spending to fit this month's money{(holdBack > 0 ? " and what your accounts can cover" : "")}."
+                ? $". {Money(fitted.SqueezedCents)} came off the plan (extra card payments first, then spending) to fit this month's money{(holdBack > 0 ? " and what your accounts can cover" : "")}."
                 : ".");
             current.AutoNoteUtc = clock.GetUtcNow().UtcDateTime;
         }

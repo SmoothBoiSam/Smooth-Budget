@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { centsToInput, formatCents, parseDollars } from './format'
 
 /**
- * A card's, loan's or savings account's monthly amount (DECISIONS.md 344): Auto (the default) or an amount you type, which
- * the budget always plans. Under it, this month's amount, its share of the money set aside, and why. A card on Auto can have
- * a payoff date: Auto then plans enough to pay it off by then, counting its APR.
+ * A card's, loan's or savings account's monthly amount (DECISIONS.md 344, 349): Auto (the default: a card's minimum or a
+ * loan's payment, plus its share of the money left over) or an amount you type, which the budget always plans. Under it,
+ * this month's amount and why.
  */
 export function MonthlyAmount({
   name,
@@ -13,33 +13,29 @@ export function MonthlyAmount({
   extraCents,
   why,
   note,
-  payoffBy,
   onSave,
 }: {
   name: string
   typedCents: number | null
-  /** This month's amount, its share of the money set aside included. */
+  /** This month's amount, its share of the money left over included. */
   plannedCents: number
-  /** Its share of the money set aside. */
+  /** Its share of the money left over. */
   extraCents: number
   why: string | null
   note: string | null
-  /** A card's payoff date ("2027-08-01"), or null; undefined for a loan or savings account, which have none. */
-  payoffBy?: string | null
-  onSave: (typedCents: number | null, payoffBy: string | null) => Promise<void>
+  onSave: (typedCents: number | null) => Promise<void>
 }) {
   const [mode, setMode] = useState<'auto' | 'set'>(typedCents === null ? 'auto' : 'set')
   const [dollars, setDollars] = useState(typedCents !== null ? centsToInput(typedCents) : '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const card = payoffBy !== undefined
   const own = plannedCents - extraCents
 
-  async function save(typed: number | null, by: string | null) {
+  async function save(typed: number | null) {
     setBusy(true)
     setErr(null)
     try {
-      await onSave(typed, by)
+      await onSave(typed)
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Couldn’t save that.')
     } finally {
@@ -50,7 +46,7 @@ export function MonthlyAmount({
   function pick(next: 'auto' | 'set') {
     if (next === mode) return
     setMode(next)
-    if (next === 'auto') void save(null, payoffBy ?? null)
+    if (next === 'auto') void save(null)
     else if (!dollars) setDollars(centsToInput(own))
   }
 
@@ -58,7 +54,7 @@ export function MonthlyAmount({
     e.preventDefault()
     const c = parseDollars(dollars)
     if (c === null || c < 0) return setErr('Enter an amount in dollars, like 150.')
-    void save(c, null)
+    void save(c)
   }
 
   const seg = (on: boolean) => `rounded-full px-3 py-1 text-xs font-semibold ${on ? 'bg-accent text-accent-ink shadow-neu-sm' : 'text-ink-soft'}`
@@ -94,32 +90,9 @@ export function MonthlyAmount({
         </form>
       )}
 
-      {mode === 'auto' && card && (
-        <label className="mt-2 flex items-center justify-between gap-3 text-xs">
-          <span className="text-ink-soft">Pay off by</span>
-          <span className="flex items-center gap-2">
-            <input
-              type="month"
-              aria-label={`Pay ${name} off by`}
-              value={payoffBy ? payoffBy.slice(0, 7) : ''}
-              disabled={busy}
-              onChange={(e) => void save(null, e.target.value ? `${e.target.value}-01` : null)}
-              className="rounded-xl neu px-2 py-1 text-sm tabular-nums"
-            />
-          </span>
-        </label>
-      )}
-
       <p className="mt-2 text-xs text-ink-soft">
         This month <span className="font-semibold text-ink tabular-nums">{formatCents(plannedCents)}</span>
-        {extraCents > 0 && (
-          <span className="tabular-nums">
-            {' '}
-            ({formatCents(own)} planned + {formatCents(extraCents)} set aside)
-          </span>
-        )}
         {why && <span className="block">{why}</span>}
-        {mode === 'auto' && card && !payoffBy && <span className="block">Pick a date and Auto plans enough to pay it off by then.</span>}
       </p>
       {note && <p className="mt-1 text-xs font-medium text-gold-ink">{note}</p>}
       {err && (

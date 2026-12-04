@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { LifeTask } from './api'
 
 // Icons drawn in the style of your cat logo (DECISIONS.md 140): flat shapes, gold coins, pink blush and an outline.
 // The shapes, their grey details and the outline follow the theme (DECISIONS.md 339): charcoal shapes with a white
@@ -359,3 +360,21 @@ export const icons = {
     </>,
   ),
 }
+
+/** A task's icon, by the app it's from and what it is (Home's Tasks, and each app's tasks button). */
+export const taskIcon = (t: LifeTask) =>
+  t.source === 'pets'
+    ? icons.pets
+    : t.source === 'people' || t.key.startsWith('money:')
+    ? icons.people
+    : t.key === 'review'
+      ? icons.transactions
+      : t.key.startsWith('paytasks')
+        ? icons.payTasks
+        : t.key.startsWith('upload')
+          ? icons.upload
+          : t.key === 'sync'
+            ? icons.debit
+            : t.key === 'income'
+              ? icons.payday
+              : icons.tasks

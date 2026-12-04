@@ -99,7 +99,7 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(2_300_00, Limit(s, rent)); // bills aren't squeezed
         Assert.True(Limit(s, eating) < 300_00); // discretionary first
         Assert.Contains("Squeezed", plan.Categories.Single(x => x.CategoryId == eating).Explanation);
-        Assert.Contains("squeezed out of spending", s.Auto!.Note);
+        Assert.Contains("came off the plan", s.Auto!.Note);
         var before = s.IncomeExpectedCents;
 
         // DECISIONS.md 223: a squeezed category's history says where it would be without the squeeze; rent wasn't squeezed.

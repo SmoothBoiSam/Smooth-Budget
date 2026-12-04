@@ -22,9 +22,9 @@ public record DebtDto(
     long? TypedBalanceCents = null, DateOnly? TypedOn = null,
     // The card's account, whose page in More → Accounts is where it's edited (DECISIONS.md 326). Null for a loan.
     Guid? AccountId = null,
-    // Its monthly amount (DECISIONS.md 344): the one you typed (null: Auto), a card's payoff date, and this month's amount
-    // with its share of the money set aside, why, and a short note when Auto's amount doesn't fit.
-    long? MonthlyCents = null, DateOnly? PayoffBy = null, long PlannedCents = 0, long ExtraCents = 0, string? AmountWhy = null, string? AmountNote = null);
+    // Its monthly amount (DECISIONS.md 344, 349): the one you typed (null: Auto), and this month's amount with its share of
+    // the money left over, and why.
+    long? MonthlyCents = null, long PlannedCents = 0, long ExtraCents = 0, string? AmountWhy = null, string? AmountNote = null);
 
 public record DebtSeriesDto(Guid Id, string Name);
 
@@ -44,7 +44,7 @@ public record DebtGroupDto(long OwedCents, long? LimitCents, IReadOnlyList<DebtS
 public record DebtSummaryDto(long OwedCents, int NeedsDetailsCount, IReadOnlyList<DebtDto> Debts, DebtGroupDto? Credit, DebtGroupDto? Loans);
 
 public record DebtRequest(string Name, long? BalanceCents, int? AprBps, long? MinimumCents, int? DueDay, long? CreditLimitCents, long? StartingBalanceCents, bool IsHidden = false);
-public record DebtAmountRequest(long? MonthlyCents, DateOnly? PayoffBy);
+public record DebtAmountRequest(long? MonthlyCents);
 public record FromBankResult(int Updated, string? Message);
 
 /// <summary>
@@ -176,7 +176,7 @@ public class DebtService(AppDbContext db, PlaidClient plaid, SecretBox secrets, 
                     d.IsHidden ? null : PaidOffBy(d), 0, d.Account?.PlaidAccountId is not null,
                     interestByDebt.TryGetValue(d.Id, out var i) ? Math.Max(0, i.Year) : 0, i.Last?.AmountCents, i.Last?.Date,
                     d.Account is { PlaidAccountId: null } ? d.TypedBalanceCents : null, d.Account is { PlaidAccountId: null } ? d.TypedOn : null,
-                    d.AccountId, d.MonthlyCents, d.AccountId is null ? null : d.PayoffBy, amount?.TotalCents ?? 0, amount?.ExtraCents ?? 0, amount?.Why, amount?.Note);
+                    d.AccountId, d.MonthlyCents, amount?.TotalCents ?? 0, amount?.ExtraCents ?? 0, amount?.Why, amount?.Note);
             }).ToList();
 
         // The last 12 months (DECISIONS.md 141): each card's balance worked back from its transactions (a purchase after a

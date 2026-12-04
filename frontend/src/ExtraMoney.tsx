@@ -5,9 +5,10 @@ import { formatCents } from './format'
 const formatApr = (bps: number) => `${(bps / 100).toFixed(2).replace(/\.?0+$/, '')}%`
 
 /**
- * Budget settings → Extra money (DECISIONS.md 344): the money your budget doesn't plan is set aside, each paycheck sends
- * its share, and what's unspent when a month ends is shared the same way. Shared by Auto (your highest-APR card first,
- * then savings goals by how far behind each is) or by your percentages, which save only when they add up to 100%.
+ * Budget settings → Extra money (DECISIONS.md 344, 349): the money your predicted pay leaves over after bills, spending
+ * and minimums. Each paycheck sends its share, and what's unspent when a month ends is shared the same way. Shared by Auto
+ * (your highest-APR card first, then savings goals by how much each still needs) or by your percentages, which save only
+ * when they add up to 100%.
  */
 export default function ExtraMoney() {
   const [s, setS] = useState<ExtraSettings | null>(null)
@@ -77,8 +78,8 @@ export default function ExtraMoney() {
         )}
       </div>
       <p className="text-xs text-ink-soft">
-        Money your budget doesn’t plan is set aside{s.setAsideCents > 0 && <> ({formatCents(s.setAsideCents)} this month)</>}. Each paycheck sends its share, and
-        whatever’s unspent when a month ends is shared the same way.
+        The money your pay leaves over after bills, spending and minimums{s.setAsideCents > 0 && <> ({formatCents(s.setAsideCents)} this month)</>}. Each paycheck
+        sends its share, and whatever’s unspent when a month ends is shared the same way.
       </p>
 
       <div role="radiogroup" aria-label="How extra money is shared" className="mt-3 flex gap-2">
@@ -89,7 +90,7 @@ export default function ExtraMoney() {
           My percentages
         </button>
       </div>
-      {!mine && <p className="mt-2 text-xs text-ink-soft">Your highest-APR card first. Once your cards are paid off, savings goals, the furthest behind getting the most.</p>}
+      {!mine && <p className="mt-2 text-xs text-ink-soft">Your highest-APR card first. Once your cards are paid off, savings goals, the ones needing the most getting the most.</p>}
 
       <ul className="mt-2 divide-y divide-ink/[0.07]">
         {s.accounts.map((a) => (

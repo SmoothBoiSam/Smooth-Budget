@@ -66,9 +66,9 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
   const cards = visible.filter((d) => d.isCard)
   const loans = visible.filter((d) => !d.isCard)
 
-  async function saveAmount(d: Debt, typed: number | null, payoffBy: string | null) {
-    await debtApi.setAmount(d.id, typed, payoffBy)
-    setNotice(typed !== null ? `${d.name}: ${formatCents(typed)} each month.` : payoffBy ? `${d.name}: paid off by ${formatMonth(payoffBy)}.` : `${d.name} is on Auto.`)
+  async function saveAmount(d: Debt, typed: number | null) {
+    await debtApi.setAmount(d.id, typed)
+    setNotice(typed !== null ? `${d.name}: ${formatCents(typed)} each month.` : `${d.name} is on Auto.`)
     await load()
   }
 
@@ -79,15 +79,14 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
           <DebtRow d={d} />
           {!d.needsDetails && (d.balanceCents > 0 || d.monthlyCents !== null) && (
             <MonthlyAmount
-              key={`${d.monthlyCents}:${d.payoffBy}`}
+              key={String(d.monthlyCents)}
               name={d.name}
               typedCents={d.monthlyCents}
               plannedCents={d.plannedCents}
               extraCents={d.extraCents}
               why={d.amountWhy}
               note={d.amountNote}
-              payoffBy={d.isCard ? d.payoffBy : undefined}
-              onSave={(typed, by) => saveAmount(d, typed, by)}
+              onSave={(typed) => saveAmount(d, typed)}
             />
           )}
         </li>

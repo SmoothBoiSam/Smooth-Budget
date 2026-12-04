@@ -35,17 +35,14 @@ public static class DebtEndpoints
             return Results.Ok(await debts.SummaryAsync(ctx.User.HouseholdId(), await money.ThisMonthAsync(ctx.User.HouseholdId(), ct), ct));
         });
 
-        // Its monthly amount (DECISIONS.md 344): one you type, never below the minimum, or Auto (null); and a card's payoff
-        // date for Auto.
+        // Its monthly amount (DECISIONS.md 344): one you type, never below the minimum, or Auto (null).
         g.MapPut("/{id:guid}/amount", async (Guid id, DebtAmountRequest req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
         {
             var d = await db.DebtAccounts.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == ctx.User.HouseholdId(), ct);
             if (d is null) return Results.NotFound();
             if (req.MonthlyCents is < 0 or > MaxCents)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["monthlyCents"] = ["Enter an amount in dollars, or pick Auto."] });
-            if (req.PayoffBy is not null && d.AccountId is null)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["payoffBy"] = ["A loan pays off on its own schedule."] });
-            (d.MonthlyCents, d.PayoffBy) = (req.MonthlyCents, req.PayoffBy);
+            d.MonthlyCents = req.MonthlyCents;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });

@@ -798,10 +798,9 @@ export interface Debt {
   lastInterestDate: string | null
   /** The card's account, whose page in More → Accounts is where it's edited (DECISIONS.md 326). Null for a loan. */
   accountId: string | null
-  /** Its monthly amount (DECISIONS.md 344): the one you typed, or null for Auto; a card's payoff date for Auto. */
+  /** Its monthly amount (DECISIONS.md 344): the one you typed, or null for Auto. */
   monthlyCents: number | null
-  payoffBy: string | null
-  /** This month's amount, its share of the money set aside (extraCents) included. */
+  /** This month's amount, its share of the money left over (extraCents) included. */
   plannedCents: number
   extraCents: number
   amountWhy: string | null
@@ -875,8 +874,7 @@ export const debtApi = {
   payments: () => request<DebtPayment[]>('GET', '/debt/payments'),
   summary: () => request<DebtSummary>('GET', '/debt'),
   /** Its monthly amount: dollars you type, or null for Auto; a card's payoff date for Auto (DECISIONS.md 344). */
-  setAmount: (id: string, monthlyCents: number | null, payoffBy: string | null) =>
-    request<void>('PUT', `/debt/${id}/amount`, { monthlyCents, payoffBy }),
+  setAmount: (id: string, monthlyCents: number | null) => request<void>('PUT', `/debt/${id}/amount`, { monthlyCents }),
   add: (d: DebtFields) => request<{ id: string }>('POST', '/debt', d),
   update: (id: string, d: DebtFields) => request<void>('PUT', `/debt/${id}`, d),
   remove: (id: string) => request<void>('DELETE', `/debt/${id}`),
@@ -1141,8 +1139,6 @@ export interface SavingsGoal {
   monthlySource: 'plan' | 'pace' | 'none'
   monthsToGo: number | null
   projectedDate: string | null
-  /** The date you want it reached by: Auto saves toward it. */
-  targetDate: string | null
 }
 
 export interface SavingsSummary {
@@ -1178,7 +1174,6 @@ export interface GoalFields {
   targetCents: number
   accountId: string | null
   manualSavedCents: number | null
-  targetDate?: string | null
 }
 
 export const savingsApi = {

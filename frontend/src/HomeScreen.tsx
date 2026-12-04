@@ -2,26 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api, lifeApi, petsApi, type HomeSummary, type LifeTask, type Me, type PetsOverview } from './api'
 import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
-import { icons } from './icons'
+import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
 import { Card, CountBubble, ErrorNotice, GearLink, Loading, Notice, Page, PageHeader, Row, Rows } from './ui'
-
-const taskIcon = (t: LifeTask) =>
-  t.source === 'pets'
-    ? icons.pets
-    : t.source === 'people' || t.key.startsWith('money:')
-    ? icons.people
-    : t.key === 'review'
-      ? icons.transactions
-      : t.key.startsWith('paytasks')
-        ? icons.payTasks
-        : t.key.startsWith('upload')
-          ? icons.upload
-          : t.key === 'sync'
-            ? icons.debit
-            : t.key === 'income'
-              ? icons.payday
-              : icons.tasks
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */
 function widgetLine(h: HomeSummary) {

@@ -343,6 +343,41 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task An_account_kept_up_from_files_asks_for_a_newer_one_after_two_weeks()
+    {
+        // DECISIONS.md 350.
+        var c = await NewUserAsync();
+        var household = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.HouseholdId;
+        var card = await AccountAsync(c, "CreditCard", "4321");
+        await ImportAsync(c, card, ChaseCard, ["11/05/2026,11/05/2026,CORNER TREATS,Food & Drink,Sale,-6.00,"]);
+        var endpoint = $"https://fcm.googleapis.com/fcm/send/test-{Guid.NewGuid():N}";
+        await c.PostAsJsonAsync("/api/push/subscribe", new { endpoint, keys = new { p256dh = "k", auth = "a" } }, Json);
+        async Task<List<SmoothBudget.Api.Notifications.PushMessage>> CheckAt(DateTimeOffset utc)
+        {
+            app.Clock.SetUtcNow(utc);
+            var before = app.Push.Sent.Count(s => s.Endpoint == endpoint);
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Notifications.NotificationService>().CheckAsync(household);
+            return app.Push.Sent.Where(s => s.Endpoint == endpoint).Skip(before).Select(s => s.Message).ToList();
+        }
+        async Task<string?> Attention() =>
+            (await c.GetFromJsonAsync<List<SmoothBudget.Api.Accounts.ManagedAccountDto>>("/api/accounts/manage", Json))!.Single(a => a.Id == card).Attention;
+
+        // Twelve days on (the file came in on the 6th), nothing yet.
+        Assert.DoesNotContain(await CheckAt(new DateTimeOffset(2026, 11, 18, 17, 0, 0, TimeSpan.Zero)), m => m.Tag == "csv");
+        Assert.DoesNotContain("last file", await Attention() ?? ""); // (a card with no balance yet says that instead)
+        // Two weeks on: once that week, opening the account, which says it too.
+        var ask = Assert.Single(await CheckAt(new DateTimeOffset(2026, 11, 25, 17, 0, 0, TimeSpan.Zero)), m => m.Tag == "csv");
+        Assert.Equal(($"#/more/accounts/{card}", "Its last file was added Nov 6. Add a newer one so its balance and purchases stay current."), (ask.Url, ask.Body));
+        Assert.Equal("Its last file was added Nov 6: add a newer one to keep it current.", await Attention());
+        Assert.DoesNotContain(await CheckAt(new DateTimeOffset(2026, 11, 26, 17, 0, 0, TimeSpan.Zero)), m => m.Tag == "csv");
+        // A newer file and it stops.
+        await ImportAsync(c, card, ChaseCard, ["11/25/2026,11/25/2026,CORNER TREATS,Food & Drink,Sale,-7.00,"]);
+        Assert.DoesNotContain(await CheckAt(new DateTimeOffset(2026, 12, 3, 17, 0, 0, TimeSpan.Zero)), m => m.Tag == "csv");
+        Assert.DoesNotContain("last file", await Attention() ?? ""); // (a card with no balance yet says that instead)
+    }
+
+    [Fact]
     public async Task Each_kind_of_notification_has_its_own_switch_and_a_bank_that_needs_you_says_so()
     {
         var c = await HistoryAsync();
@@ -370,7 +405,7 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Every kind starts on.
         var types = (await c.GetFromJsonAsync<List<SmoothBudget.Api.Notifications.NotificationTypeDto>>("/api/push/types", Json))!;
-        Assert.Equal(["payday", "bills", "over", "low", "cash", "price", "partner", "bank", "review"], types.Select(t => t.Id));
+        Assert.Equal(["payday", "bills", "over", "low", "cash", "price", "partner", "bank", "csv", "review"], types.Select(t => t.Id));
         Assert.All(types, t => Assert.True(t.On));
 
         // Bills turned off: the morning before City Electric is due says nothing about it, but the bank still gets through.

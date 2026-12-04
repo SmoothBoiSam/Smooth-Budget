@@ -9,6 +9,7 @@ using SmoothBudget.Api.Budget;
 using SmoothBudget.Api.Debt;
 using SmoothBudget.Api.Import;
 using SmoothBudget.Api.Plaid;
+using SmoothBudget.Core.Budgeting;
 using SmoothBudget.Core.Debt;
 
 namespace SmoothBudget.Api.Tests;
@@ -61,18 +62,17 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(new DateOnly(2030, 10, 1), card.PaidOffBy);
 
         // A monthly amount you type: $250 pays it off sooner.
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(250_00, null), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(250_00), Json)).StatusCode);
         s = await Summary(c);
         Assert.Equal((250_00L, 250_00L), (s.Debts.Single().PlannedCents, s.Debts.Single().MonthlyCents!.Value));
         Assert.True(s.Credit!.Projection.Count < 48);
 
-        // Below the minimum, the minimum is planned; and Auto with a payoff date says when it really gets there when this
-        // month's money doesn't cover it (no budget here: nothing beyond the minimum fits).
-        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(20_00, null), Json);
+        // Below the minimum, the minimum is planned; back on Auto, the minimum (no budget here: nothing is left over).
+        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(20_00), Json);
         Assert.Equal(150_00, (await Summary(c)).Debts.Single().PlannedCents);
-        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(null, new DateOnly(2027, 11, 1)), Json);
+        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(null), Json);
         card = (await Summary(c)).Debts.Single();
-        Assert.Equal((150_00L, new DateOnly(2027, 11, 1), "Payoff moves to Oct 2030"), (card.PlannedCents, card.PayoffBy!.Value, card.AmountNote));
+        Assert.Equal((150_00L, (long?)null, "The $150.00 minimum."), (card.PlannedCents, card.MonthlyCents, card.AmountWhy));
     }
 
     [Fact]
@@ -94,9 +94,7 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Empty(s.Loans.Past); // no transactions to work back from
         Assert.Equal(0, s.Loans.Projection[^1].TotalCents);
         var loan = s.Debts.Single(d => !d.IsCard);
-        // A loan has no payoff date to pick: it pays off on its schedule.
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/debt/{loan.Id}/amount", new DebtAmountRequest(null, new DateOnly(2027, 6, 1)), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/debt/{loan.Id}/amount", new DebtAmountRequest(-1, null), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/debt/{loan.Id}/amount", new DebtAmountRequest(-1), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/debt/{loan.Id}")).StatusCode);
         Assert.Null((await Summary(c)).Loans);
     }
@@ -269,5 +267,26 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(1_280_00, (await Summary(c)).Debts.Single().BalanceCents);
         var listed = (await c.GetFromJsonAsync<List<Accounts.ManagedAccountDto>>("/api/accounts/manage", Json))!.Single(a => a.Id == account.Id);
         Assert.Equal(-1_280_00, listed.BalanceCents);
+    }
+
+    [Fact]
+    public void A_card_line_short_of_the_plan_keeps_every_minimum_and_trims_the_extra()
+    {
+        // Auto gives the $575 left over to the highest-APR card, but the month's card line (cards and loan) holds $900, not
+        // $1,000 (the savings line was raised to what's already been sent): the Visa's extra gives way, never a minimum.
+        var visa = new MoneyAccount(Guid.NewGuid(), "Visa", MoneyKind.Card, 3_000_00, AprBps: 2499, MinimumCents: 100_00);
+        var master = new MoneyAccount(Guid.NewGuid(), "Mastercard", MoneyKind.Card, 1_000_00, AprBps: 1999, MinimumCents: 40_00);
+        var loan = new MoneyAccount(Guid.NewGuid(), "Car loan", MoneyKind.Loan, 8_000_00, AprBps: 649, MinimumCents: 285_00);
+        var rainy = new MoneyAccount(Guid.NewGuid(), "Rainy day", MoneyKind.Savings, 0);
+        var parts = MoneyPlans.ForLines(new MoneyPlan(new DateOnly(2026, 11, 1), [visa, master, loan, rainy], true), 900_00, 100_00);
+
+        Assert.Equal((575_00L, 40_00L, 285_00L, 100_00L), (parts[visa.Id], parts[master.Id], parts[loan.Id], parts[rainy.Id]));
+        // The plan gave savings nothing (the cards come first), so its $100 is the line's, not money left over.
+        var fitted = MoneyPlans.Fitted(new MoneyPlan(new DateOnly(2026, 11, 1), [visa, master, loan, rainy], true), 900_00, 100_00);
+        Assert.Equal("$100.00: what your budget's savings line holds this month.", fitted.Accounts.Single(x => x.Id == rainy.Id).Why);
+
+        // A line short of even the minimums shares them in proportion.
+        var tight = MoneyPlans.ForLines(new MoneyPlan(new DateOnly(2026, 11, 1), [visa, master, loan, rainy], true), 212_50, 0);
+        Assert.Equal((50_00L, 20_00L, 142_50L), (tight[visa.Id], tight[master.Id], tight[loan.Id]));
     }
 }

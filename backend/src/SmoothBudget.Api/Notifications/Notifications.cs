@@ -97,7 +97,7 @@ public class NotificationService(
     /// something that just happened come any time (DECISIONS.md 291).
     /// </summary>
     public const int FirstHour = 8, LastHour = 21;
-    public static readonly string[] Scheduled = ["payday", "bills", "review"];
+    public static readonly string[] Scheduled = ["payday", "bills", "review", "csv"];
     /// <summary>The weekly review reminder: Sunday, from this hour.</summary>
     public const int ReviewHour = 17;
 
@@ -111,6 +111,7 @@ public class NotificationService(
         ("price", "Bill price went up", "When a bill or subscription charges more than it used to."),
         ("partner", "Friend contribution late", "When a fixed contribution from a friend hasn't arrived by the end of its usual days."),
         ("bank", "Bank needs you", "When a bank connection stops syncing and needs you to sign in again. Weekly until it's fixed."),
+        ("csv", "Add a newer file", "When an account you add files to hasn't had a new one in two weeks. Weekly until you add one."),
         ("review", "Weekly review reminder", "Sunday evening, when purchases are waiting for you to confirm."),
     ];
 
@@ -231,6 +232,11 @@ public class NotificationService(
                 item.Status == PlaidItemStatus.LoginRequired
                     ? $"{item.InstitutionName ?? "Your bank"} wants you to sign in again before it can keep syncing. Tap Reconnect in More."
                     : $"Syncing {item.InstitutionName ?? "your bank"} stopped working. Open More to reconnect it.", "#/more", "bank")));
+
+        // An account kept up to date from files (DECISIONS.md 350): weekly once its newest file is two weeks old.
+        foreach (var (account, last) in await Accounts.AccountManagement.StaleFilesAsync(db, householdId, clock.GetUtcNow().UtcDateTime, ct))
+            list.Add(("csv", $"csv:{account.Id}:{week}", new PushMessage($"Update {Accounts.AccountNames.Label(account)}",
+                $"Its last file was added {last:MMM d}. Add a newer one so its balance and purchases stay current.", $"#/more/accounts/{account.Id}", "csv")));
 
         var waiting = h.ReviewCount + h.UncategorizedCount;
         if (local.DayOfWeek == DayOfWeek.Sunday && local.Hour >= ReviewHour && waiting > 0)

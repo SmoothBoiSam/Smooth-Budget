@@ -62,10 +62,10 @@ public class BudgetFitterTests
     }
 
     [Fact]
-    public void In_a_tight_month_the_cards_get_their_minimums_after_savings_and_before_everyday_spending()
+    public void In_a_tight_month_the_cards_get_their_minimums_before_any_spending_is_squeezed()
     {
-        // DECISIONS.md 226: the card line holds the $160 minimums and Card interest ($40) sits on top. The minimums include
-        // the interest, so in a pinch the $40 goes: after nice-to-have spending and savings, before groceries and gas.
+        // DECISIONS.md 226, 352: the card line holds the $160 minimums and Card interest ($40) sits on top. The minimums
+        // include the interest, so in a pinch the $40 goes first: it's money left over, before any spending gives.
         var interest = Guid.NewGuid();
         var plan = Plan(2_350_00);
         plan = plan with
@@ -73,7 +73,7 @@ public class BudgetFitterTests
             CardMinimumsCents = 160_00, AllocatedCents = 2_800_00,
             Categories = [.. plan.Categories, L(interest, "Card interest", CategoryType.FixedBill, 40_00)],
         };
-        // $450 short: 300 + 100 + 40 interest, then 10 off everyday spending (8 from groceries, 2 from gas).
+        // $450 short: 40 interest, then 300 nice to have + 100 savings, then 10 off everyday spending (8 from groceries, 2 from gas).
         var f = BudgetFitter.Fit(plan, NothingSpent, new HashSet<Guid>(), savingsFromGoals: false);
         Assert.Equal((0L, 160_00L, 392_00L, 148_00L), (Limit(f, interest), Limit(f, Card), Limit(f, Groceries), Limit(f, Gas)));
         Assert.Contains("this month the cards get their minimums, $160.00", f.Proposal.Categories.Single(c => c.CategoryId == interest).Explanation);
@@ -84,6 +84,10 @@ public class BudgetFitterTests
         Assert.Equal((25_00L, 135_00L), (Limit(charged, interest), Limit(charged, Card)));
         var unknown = BudgetFitter.Fit(plan with { CardMinimumsCents = null }, NothingSpent, new HashSet<Guid>(), savingsFromGoals: false);
         Assert.Equal(40_00, Limit(unknown, interest));
+
+        // Only $30 short: it all comes off what the cards get beyond their minimums, and spending keeps its limits.
+        var little = BudgetFitter.Fit(plan with { IncomeCents = 2_770_00 }, NothingSpent, new HashSet<Guid>(), savingsFromGoals: false);
+        Assert.Equal((10_00L, 200_00L, 100_00L, 100_00L), (Limit(little, interest), Limit(little, EatingOut), Limit(little, Shopping), Limit(little, Save)));
     }
 
     [Fact]

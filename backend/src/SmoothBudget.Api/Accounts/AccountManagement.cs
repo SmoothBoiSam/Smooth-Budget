@@ -45,14 +45,33 @@ public record CountInBudgetRequest(bool Included);
 public static class AccountManagement
 {
     public const long MaxCents = 100_000_000_00;
+    /// <summary>An account kept up to date from files asks for a newer one once its newest is this old (DECISIONS.md 350).</summary>
+    public const int FileStaleDays = 14;
+
+    /// <summary>
+    /// Open accounts in the budget that aren't bank-linked and get their purchases from files you add, whose newest file
+    /// is <see cref="FileStaleDays"/> days old or more, with when it was added.
+    /// </summary>
+    public static async Task<List<(Account Account, DateTime LastUtc)>> StaleFilesAsync(AppDbContext db, Guid householdId, DateTime nowUtc, CancellationToken ct)
+    {
+        var cutoff = nowUtc.AddDays(-FileStaleDays);
+        var last = await db.ImportBatches.AsNoTracking().Where(b => b.HouseholdId == householdId).GroupBy(b => b.AccountId)
+            .Select(x => new { x.Key, Last = x.Max(b => b.ImportedUtc) }).Where(x => x.Last <= cutoff).ToListAsync(ct);
+        if (last.Count == 0) return [];
+        var ids = last.Select(x => x.Key).ToList();
+        var accounts = await db.Accounts.AsNoTracking()
+            .Where(a => ids.Contains(a.Id) && a.PlaidAccountId == null && a.ClosedOn == null && a.IncludedInBudget).ToListAsync(ct);
+        return accounts.OrderBy(a => a.CreatedUtc).Select(a => (a, last.Single(x => x.Key == a.Id).Last)).ToList();
+    }
 
     public static void MapAccountManagementEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/accounts").RequireAuthorization();
 
-        g.MapGet("/manage", async (HttpContext ctx, AppDbContext db, CancellationToken ct) =>
+        g.MapGet("/manage", async (HttpContext ctx, AppDbContext db, TimeProvider clock, CancellationToken ct) =>
         {
             var householdId = ctx.User.HouseholdId();
+            var stale = (await StaleFilesAsync(db, householdId, clock.GetUtcNow().UtcDateTime, ct)).ToDictionary(x => x.Account.Id, x => x.LastUtc);
             var accounts = await db.Accounts.AsNoTracking().Include(a => a.PlaidItem).Where(a => a.HouseholdId == householdId).ToListAsync(ct);
             var balances = await AccountBalances.BalancesAsync(db, accounts, ct);
             var ids = accounts.Select(a => a.Id).ToList();
@@ -70,6 +89,7 @@ public static class AccountManagement
                     return $"{item.InstitutionName ?? "The bank"} needs you to sign in again.";
                 if (a.PlaidAccountId is not null) return null;
                 // Known from a file (its newest line), from you, or (a card) from what you entered on Debt.
+                if (stale.TryGetValue(a.Id, out var last)) return $"Its last file was added {last:MMM d}: add a newer one to keep it current.";
                 if (a.BalanceAsOf is not null || a.CurrentBalanceCents != 0) return null;
                 return a.Type == AccountType.CreditCard
                     ? debts.Any(d => d.AccountId == a.Id && d.Known) ? null : "No balance yet: enter what it owes on Debt."

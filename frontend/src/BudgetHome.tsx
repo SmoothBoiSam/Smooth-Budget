@@ -8,6 +8,7 @@ import { saved, useOnline, useResume } from './offline'
 import { BackPill, Card, Chevron, Loading, Notice, Pill, Row, Rows } from './ui'
 import { HOME_BACK } from './nav'
 import { MoneyRows } from './Paychecks'
+import { AppTasks } from './AppTasks'
 
 /**
  * How Left to Spend looks (DECISIONS.md 188): green with plenty left, yellow once it's getting low (under 40% of the
@@ -187,7 +188,10 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
       )}
       <header className="px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <BackPill {...HOME_BACK} />
-        <h1 className="text-2xl font-bold">Budget</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold">Budget</h1>
+          <AppTasks source="budget" name="Budget" />
+        </div>
         {summary && (
           <p className="text-xs text-ink-faint">
             {summary.budgetMonth.label} · {formatDay(summary.budgetMonth.start)} – {formatDay(summary.budgetMonth.end)}

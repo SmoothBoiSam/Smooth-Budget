@@ -930,8 +930,13 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                         if (cardSideSeen && card?.AccountId is { } cardAccount)
                         {
                             var paid = PaidTo(cardAccount);
-                            return paid >= x.Cents ? (true, $"Paid {PayEngine.Dollars(paid)} since payday.")
-                                : (false, paid > 0 ? $"Paid {PayEngine.Dollars(paid)} of {PayEngine.Dollars(x.Cents)} so far." : "No payment to this card seen since payday yet.");
+                            if (paid >= x.Cents) return (true, $"Paid {PayEngine.Dollars(paid)} since payday.");
+                            // The minimum is in but the plan asks more: say what the rest is (DECISIONS.md 349), so a
+                            // payment that grew after you paid doesn't look like the minimum went missing.
+                            var minimum = Math.Min(x.Cents, Minimum(x.Key));
+                            if (paid > 0 && minimum > 0 && paid >= minimum)
+                                return (false, $"Minimum paid ({PayEngine.Dollars(paid)}). The other {PayEngine.Dollars(x.Cents - paid)} is this card's share of the money your budget doesn't plan (Extra money).");
+                            return (false, paid > 0 ? $"Paid {PayEngine.Dollars(paid)} of {PayEngine.Dollars(x.Cents)} so far." : "No payment to this card seen since payday yet.");
                         }
                         return cardPaid >= allDebtLines ? (true, $"Sent {PayEngine.Dollars(cardPaid)} to your cards since payday.")
                             : (false, cardPaid > 0 ? $"Sent {PayEngine.Dollars(cardPaid)} to your cards so far, of {PayEngine.Dollars(allDebtLines)} in all." : "No card payment seen since payday yet.");

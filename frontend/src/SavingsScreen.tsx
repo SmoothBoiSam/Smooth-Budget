@@ -163,11 +163,10 @@ function GoalCard({ g, onOpen }: { g: SavingsGoal; onOpen: () => void }) {
           <>
             On track for <span className="font-medium text-ink-soft">{formatMonth(g.projectedDate)}</span> at {formatCents(g.monthlyCents)} a month
             {g.monthlySource === 'pace' ? ' (your pace lately)' : ''}
-            {g.targetDate && g.projectedDate > g.targetDate && <span className="font-medium text-gold-ink"> · wanted by {formatMonth(g.targetDate)}</span>}
           </>
         ) : (
           <span className="text-gold-ink">
-            No savings planned for it this month, so no date yet{g.targetDate ? ` · wanted by ${formatMonth(g.targetDate)}` : ''}
+            No savings planned for it this month, so no date yet
           </span>
         )}
         {g.accountName ? ` · in ${g.accountName}` : ' · tracked by hand'}
@@ -291,7 +290,6 @@ function GoalSheet({
   const [target, setTarget] = useState(goal ? centsToInput(goal.targetCents) : '')
   const [accountId, setAccountId] = useState<string>(goal ? (goal.accountId ?? '') : (accounts[0]?.id ?? ''))
   const [saved, setSaved] = useState(goal?.manualSavedCents != null ? centsToInput(goal.manualSavedCents) : '')
-  const [by, setBy] = useState(goal?.targetDate ? goal.targetDate.slice(0, 7) : '')
   const [err, setErr] = useState<string | null>(null)
 
   function submit(e: FormEvent) {
@@ -301,7 +299,7 @@ function GoalSheet({
     if (!name.trim()) return setErr('Give it a name.')
     if (t === null || t <= 0) return setErr('Enter the target, like 1000.')
     if (!accountId && sv === null) return setErr('Enter what you’ve saved so far in dollars.')
-    onSave({ name: name.trim(), targetCents: t, accountId: accountId || null, manualSavedCents: sv, targetDate: by ? `${by}-01` : null })
+    onSave({ name: name.trim(), targetCents: t, accountId: accountId || null, manualSavedCents: sv })
   }
 
   return (
@@ -343,14 +341,9 @@ function GoalSheet({
             <Money value={saved} onChange={setSaved} label="Saved so far" />
           </label>
         )}
-        <label className="mt-4 block">
-          <span className="text-sm font-medium text-ink-soft">Reach it by (optional)</span>
-          <input type="month" value={by} onChange={(e) => setBy(e.target.value)} className={inputCls} />
-        </label>
         <p className="mt-4 text-xs text-ink-soft">
-          {goal?.isStarter
-            ? 'On Auto, its account builds this over 6 months, or by the date you pick, once your cards are paid off.'
-            : 'On Auto, its account saves what’s left over the months to this date, once your cards are paid off. No date: Auto plans nothing for it, but money left over can still go there.'}
+          On Auto, its account gets a share of the money your budget leaves over once your cards are paid off: the more a goal still
+          needs, the bigger its share.
         </p>
         {err && (
           <p role="alert" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">

@@ -75,7 +75,7 @@ public class SavingsService(AppDbContext db, BudgetMonthService months, TimeProv
         var goals = await db.SavingsGoals.AsNoTracking().Where(g => g.HouseholdId == householdId).OrderBy(g => g.SortOrder).ThenBy(g => g.CreatedUtc).ToListAsync(ct);
         var statuses = SavingsGoals.Status(goals.Select(Input).ToList(), balances, new Dictionary<Guid, long>(), DateOnly.MinValue);
         return everyAccount.Where(a => a.ClosedOn == null).Select(a => (a, balances[a.Id], goals.Where(g => g.AccountId == a.Id)
-            .Select(g => new GoalNeed(g.Name, statuses.Single(s => s.Id == g.Id).RemainingCents, g.TargetDate, g.IsStarter)).ToList())).ToList();
+            .Select(g => new GoalNeed(g.Name, statuses.Single(s => s.Id == g.Id).RemainingCents)).ToList())).ToList();
     }
 
     /// <param name="amounts">This month's amount for each savings account (DECISIONS.md 344), by account.</param>

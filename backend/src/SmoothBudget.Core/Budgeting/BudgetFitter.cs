@@ -13,10 +13,12 @@ public sealed record FittedBudget(BudgetProposal Proposal, long ShortCents, long
 /// priorities only when there is some, so extra debt payments and savings goals are the first to drop. If the plan
 /// still costs more than the month brings in, it squeezes, in this order:
 /// <list type="number">
+/// <item>card payments beyond the minimums and amounts you typed, Card interest first (DECISIONS.md 226): the minimums
+/// already include the interest, so in a pinch they're all the cards need. What's beyond them is the money left over
+/// (DECISIONS.md 349), so it gives way before any spending does (352): a line raised to what's already been paid this
+/// month comes out of it;</item>
 /// <item>nice-to-have spending (DECISIONS.md 182), as far as what's already spent;</item>
 /// <item>savings transfers that aren't part of your goals plan (a habit, not a bill);</item>
-/// <item>card payments beyond the minimums, Card interest first (DECISIONS.md 226): the minimums already include the
-/// interest, so in a pinch they're all the cards need;</item>
 /// <item>important spending, then must-have spending, each down to <see cref="EssentialFloorPercent"/>% of its usual amount;</item>
 /// <item>then, only if the month's money still doesn't cover the plan, important and then must-have spending below that,
 /// as far as what's already spent (DECISIONS.md 226), so the limits never add up to more than there is to spend.</item>
@@ -69,9 +71,9 @@ public static class BudgetFitter
         static bool Card(ProposedLimit l) => l.Type == CategoryType.DebtPayment || CardInterest.IsInterestCategory(l.Name, l.Type);
 
         long squeezed = 0;
+        CardsToMinimums();
         Squeeze(l => Spending(l, CategoryPriority.Low), SpentOnly);
         Squeeze(l => l.Type == CategoryType.SavingsTransfer && !savingsFromGoals, SpentOnly);
-        CardsToMinimums();
         Squeeze(l => Spending(l, CategoryPriority.Medium), Floor80);
         Squeeze(l => Spending(l, CategoryPriority.High), Floor80);
         Squeeze(l => Spending(l, CategoryPriority.Medium), SpentOnly);

@@ -195,7 +195,7 @@ public static class BudgetGenerator
                 : 0;
             // With no card owed, the card line keeps what it had (its usual amount) and counts like any other line.
             var others = proposals.Where(p => p != savingsCategory && (p != cardCategory || !debtStep)).Sum(p => p.ProposedCents);
-            amounts = MonthlyAmounts.Plan(income + partner - others + interestInMinimums, accounts, plan.Month, plan.AutoPercents);
+            amounts = MonthlyAmounts.Plan(income + partner - others + interestInMinimums, accounts, plan.AutoPercents);
             var byId = accounts.ToDictionary(a => a.Id);
             // In a tight month the card lines come down to this and no lower: minimums, loan payments and amounts you typed.
             if (debtStep)

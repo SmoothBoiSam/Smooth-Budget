@@ -83,19 +83,20 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
         var s = await SummaryAsync(client);
 
         // Variable limits: 450 + 150 + 160 + 100 + 60 + 50 + 40 = 1,010.00
-        // Spent through 11-20 (offset 14): groceries 237.92, eating out 104.50 (incl. a pending 41.20),
-        // gas 83.95, shopping 24.99 (after a 12.00 refund), entertainment 14.00, household 23.47 = 488.83
-        // Left to Spend = 1,010.00 - 488.83 - 42.50 carried = 478.67
+        // Spent through 11-20 (offset 14), this month at 75% of the usual pace (DECISIONS.md 352), each purchase rounded:
+        // groceries 178.45, eating out 78.38 (incl. a pending 30.90), gas 62.97, shopping 15.74 (after a 12.00 refund),
+        // entertainment 10.50, household 17.60 = 363.64
+        // Left to Spend = 1,010.00 - 363.64 - 42.50 carried = 603.86
         Assert.Equal(new DateOnly(2026, 11, 6), s.BudgetMonth.Start);
         Assert.Equal(new DateOnly(2026, 12, 6), s.BudgetMonth.End);
         Assert.Equal("November 2026", s.BudgetMonth.Label);
         Assert.Equal(new DateOnly(2026, 11, 20), s.Today);
         Assert.Equal(1_010_00, s.TotalVariableLimitCents);
-        Assert.Equal(488_83, s.TotalVariableSpentCents);
+        Assert.Equal(363_64, s.TotalVariableSpentCents);
         Assert.Equal(42_50, s.CarriedInDeficitCents);
-        Assert.Equal(478_67, s.LeftToSpendCents);
+        Assert.Equal(603_86, s.LeftToSpendCents);
         Assert.Equal(17, s.DaysRemaining);
-        Assert.Equal(28_15, s.SafeToSpendPerDayCents); // 478.67 / 17, rounded down
+        Assert.Equal(35_52, s.SafeToSpendPerDayCents); // 603.86 / 17, rounded down
         Assert.Equal(0, s.OverBudgetCategoryCount);
         Assert.Equal(0, s.UncategorizedCount);
         Assert.Equal("healthy", s.Status);
@@ -105,7 +106,7 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
         // Month overview (DECISIONS.md 286): the Budget tab's groups, and money in minus all of it equals what's not planned.
         var o = s.Overview!;
         Assert.Equal(["bills", "spending", "debt", "savings"], o.Lines.Select(l => l.Key));
-        Assert.Equal((1_010_00L, 488_83L), (o.Lines[1].LimitCents, o.Lines[1].SpentCents));
+        Assert.Equal((1_010_00L, 363_64L), (o.Lines[1].LimitCents, o.Lines[1].SpentCents));
         Assert.Equal(42_50, o.CarriedOverCents);
         Assert.Equal(o.IncomeExpectedCents - o.Lines.Sum(l => l.LimitCents) - o.CarriedOverCents - o.NotInCategoryCents, o.NotPlannedCents);
         var budget = (await client.GetFromJsonAsync<SmoothBudget.Api.Budget.BudgetSummaryDto>("/api/budget/summary", Json))!;
@@ -134,15 +135,15 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
         await SetChecking(100_000_00);
         var rich = await SummaryAsync(client);
         Assert.NotNull(rich.Cash);
-        Assert.Equal((0L, 478_67L), (rich.CashShortCents, rich.LeftToSpendCents));
+        Assert.Equal((0L, 603_86L), (rich.CashShortCents, rich.LeftToSpendCents));
 
-        // Checking $300 overdrawn: Left to Spend is only what the accounts cover, and every part adds up to it. (The demo
-        // pays its cards from checking, DECISIONS.md 307, so it takes that little to come up short.)
-        await SetChecking(-300_00);
+        // Checking $800 overdrawn: Left to Spend is only what the accounts cover, and every part adds up to it. (The demo
+        // pays its cards from checking, DECISIONS.md 307, so even with this month's raise still to come it takes that little to come up short.)
+        await SetChecking(-800_00);
         var poor = await SummaryAsync(client);
         var c = poor.Cash!;
         Assert.Equal(c.AvailableCents, poor.LeftToSpendCents);
-        Assert.Equal(478_67 - c.AvailableCents, poor.CashShortCents);
+        Assert.Equal(603_86 - c.AvailableCents, poor.CashShortCents);
         Assert.Equal(c.CheckingCents + c.IncomeStillComingCents + c.PartnerStillComingCents
                      - c.BillsStillDueCents - c.CardsToPayCents - c.SavingsStillToMoveCents - c.LeftoverToMoveCents, c.AvailableCents);
         // The seed's pending charges aren't in the bank's balance yet: they come off it (DECISIONS.md 255).
@@ -153,7 +154,7 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
             seedPending = await db.Transactions.Where(t => t.HouseholdId == household && t.Pending && t.Account.Type == SmoothBudget.Api.Data.AccountType.Checking).SumAsync(t => t.AmountCents);
         }
         Assert.True(seedPending > 0);
-        Assert.Equal(-300_00 - seedPending, c.CheckingCents);
+        Assert.Equal(-800_00 - seedPending, c.CheckingCents);
 
         // DECISIONS.md 255: a pending charge isn't in the bank's balance yet, but the money's spent: it comes off now.
         var pendingId = Guid.NewGuid();
@@ -240,7 +241,7 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task End_of_month_summary_shows_overspending_and_turns_yellow()
+    public async Task End_of_month_summary_counts_whats_carried_over_and_not_filed()
     {
         SetDenverNoon(2026, 12, 5);
         var (client, household) = await RegisterAsync();
@@ -248,19 +249,19 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
 
         var s = await SummaryAsync(client);
 
-        // All variable spending: 890.97. Eating out spent 172.35 of 150.00, so its limit is raised to 172.35 (DECISIONS.md
-        // 268) and nothing shows as over. The plan used exactly the month's 3,260.86, so the 22.35 is now planned beyond it.
-        // Left to Spend = 1,032.35 - 890.97 - 42.50 carried - 15.00 not filed yet (DECISIONS.md 177) - 22.35 = 61.53, low.
-        Assert.Equal(890_97, s.TotalVariableSpentCents);
-        Assert.Equal(1_032_35, s.TotalVariableLimitCents);
-        Assert.Equal((15_00L, 22_35L), (s.UnfiledSpendingCents, s.OverplannedCents));
-        Assert.Equal(61_53, s.LeftToSpendCents);
+        // All variable spending, at this month's 75% pace (DECISIONS.md 352): 665.26, nothing over. This month's raise
+        // (two checks, 450.00 each) leaves the plan inside the month's money, so nothing is planned beyond it.
+        // Left to Spend = 1,010.00 - 665.26 - 42.50 carried - 15.00 not filed yet (DECISIONS.md 177) = 287.24.
+        Assert.Equal(665_26, s.TotalVariableSpentCents);
+        Assert.Equal(1_010_00, s.TotalVariableLimitCents);
+        Assert.Equal((15_00L, 0L), (s.UnfiledSpendingCents, s.OverplannedCents));
+        Assert.Equal(287_24, s.LeftToSpendCents);
         Assert.Equal(0, s.OverBudgetCategoryCount);
         Assert.Equal(0, s.OverBudgetCents);
         Assert.Equal(2, s.DaysRemaining);
-        Assert.Equal(30_76, s.SafeToSpendPerDayCents);
+        Assert.Equal(143_62, s.SafeToSpendPerDayCents);
         Assert.Equal(1, s.UncategorizedCount); // the farmers market purchase
-        Assert.Equal("low", s.Status);
+        Assert.Equal("healthy", s.Status);
     }
 
     private static async Task<BudgetSummaryDto> BudgetAsync(HttpClient client)
@@ -287,12 +288,12 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Spending: the same numbers Home uses.
         var spending = b.Groups[0];
-        Assert.Equal((1_010_00L, 488_83L), (spending.LimitCents, spending.SpentCents));
-        Assert.Equal((237_92L, 212_08L, "onTrack"), (Cat(b, "Groceries").SpentCents, Cat(b, "Groceries").RemainingCents, Cat(b, "Groceries").Health));
-        Assert.Equal((104_50L, 45_50L, 4), (Cat(b, "Eating out").SpentCents, Cat(b, "Eating out").RemainingCents, Cat(b, "Eating out").TransactionCount));
-        Assert.Equal(24_99, Cat(b, "Shopping").SpentCents); // 36.99 purchase - 12.00 return
+        Assert.Equal((1_010_00L, 363_64L), (spending.LimitCents, spending.SpentCents));
+        Assert.Equal((178_45L, 271_55L, "onTrack"), (Cat(b, "Groceries").SpentCents, Cat(b, "Groceries").RemainingCents, Cat(b, "Groceries").Health));
+        Assert.Equal((78_38L, 71_62L, 4), (Cat(b, "Eating out").SpentCents, Cat(b, "Eating out").RemainingCents, Cat(b, "Eating out").TransactionCount));
+        Assert.Equal(15_74, Cat(b, "Shopping").SpentCents); // a 27.74 purchase (36.99 at 75%) - 12.00 return
         Assert.Equal(0, Cat(b, "Personal care").SpentCents);
-        Assert.Equal(478_67, b.LeftToSpendCents);
+        Assert.Equal(603_86, b.LeftToSpendCents);
         Assert.Equal(b.LeftToSpendCents, spending.Categories.Sum(c => c.RemainingCents) - b.CarriedInDeficitCents);
 
         // Bills, debt and savings show what has been paid, and never touch Left to Spend.
@@ -313,13 +314,12 @@ public class HomeSummaryApiTests(TestApp app) : IClassFixture<TestApp>
 
         var b = await BudgetAsync(client);
 
-        // Eating out spent 172.35 of 150.00: its limit is raised to what's spent (DECISIONS.md 268), so it's used up, not over.
-        Assert.Equal((172_35L, 0L), (Cat(b, "Eating out").LimitCents, Cat(b, "Eating out").RemainingCents));
-        Assert.NotEqual("over", Cat(b, "Eating out").Health);
-        Assert.Equal((30_48L, "low"), (Cat(b, "Groceries").RemainingCents, Cat(b, "Groceries").Health)); // 6.8% left
+        // Eating out spent 129.27 of 150.00: 20.73 (13.8%) left is low.
+        Assert.Equal((150_00L, 20_73L, "low"), (Cat(b, "Eating out").LimitCents, Cat(b, "Eating out").RemainingCents, Cat(b, "Eating out").Health));
+        Assert.Equal("onTrack", Cat(b, "Groceries").Health); // 135.35 (30.1%) left
         // The $300 card payment only covered this month's card purchases, which already count in their categories.
         Assert.Equal(0, Cat(b, "Credit card payment").SpentCents);
-        Assert.Equal(61_53, b.LeftToSpendCents); // the same as Home, with the $15 not filed yet
+        Assert.Equal(287_24, b.LeftToSpendCents); // the same as Home, with the $15 not filed yet
     }
 
     [Fact]

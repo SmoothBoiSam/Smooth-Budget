@@ -7,6 +7,7 @@ import { age, day, entryText, fieldCls, go, labelCls, PETS_BACK, speciesIcon, sp
 import { CareItem, Chips, Field, LogRow } from './PetsParts'
 import { RoutineScreen } from './PetsRoutine'
 import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
+import { AppTasks } from './AppTasks'
 
 function Status({ error, data, onRetry }: { error: string | null; data: PetsOverview | null; onRetry: () => void }) {
   if (error) return <div className="mt-6">{<ErrorNotice message={error} onRetry={data ? undefined : onRetry} />}</div>
@@ -47,7 +48,16 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
   const last = data?.log[0]
   return (
     <Page>
-      <PageHeader title="Pets" back={HOME_BACK} action={<GearLink href="#/pets/settings" label="Pets settings" />} />
+      <PageHeader
+        title="Pets"
+        back={HOME_BACK}
+        action={
+          <span className="flex items-center gap-3">
+            <AppTasks source="pets" name="Pets" />
+            <GearLink href="#/pets/settings" label="Pets settings" />
+          </span>
+        }
+      />
       <Status error={error} data={data} onRetry={load} />
       {data && data.pets.length === 0 && (
         <Card>

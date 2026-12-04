@@ -413,10 +413,10 @@ public class DebtAccount
     public bool FromBank { get; set; }
     /// <summary>Left out of the plan (e.g. a card you pay in full every month).</summary>
     public bool IsHidden { get; set; }
-    /// <summary>The monthly amount you typed (DECISIONS.md 344). Null: Auto (a card's minimum, or enough to pay it off by
-    /// <see cref="PayoffBy"/>; a loan's payment). Never below the minimum.</summary>
+    /// <summary>The monthly amount you typed (DECISIONS.md 344). Null: Auto (a card's minimum or a loan's payment, plus its
+    /// share of the money left over). Never below the minimum.</summary>
     public long? MonthlyCents { get; set; }
-    /// <summary>A card's payoff date, for its Auto amount (DECISIONS.md 344).</summary>
+    /// <summary>Unused since Auto stopped taking dates (DECISIONS.md 349); kept so nothing typed is lost.</summary>
     public DateOnly? PayoffBy { get; set; }
     /// <summary>Its percent of the extra money, when the percentages aren't on Auto (DECISIONS.md 344).</summary>
     public int? ExtraPercent { get; set; }
