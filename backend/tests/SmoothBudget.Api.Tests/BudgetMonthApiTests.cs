@@ -203,12 +203,21 @@ public class BudgetMonthApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task Split_preference_makes_two_sweep_items()
+    public async Task Leftover_is_shared_by_the_extra_money_percentages()
     {
+        // DECISIONS.md 344: 75% to the card (it owes $2,000), 25% to savings.
         var (client, _, card) = await NewHouseholdAsync();
         var savings = (await (await client.PostAsJsonAsync("/api/accounts", new { name = "Test Savings", type = "Savings", mask = "9999" }, Json))
             .Content.ReadFromJsonAsync<AccountDto>(Json))!;
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Split, 25), Json)).StatusCode);
+        var debt = (await client.GetFromJsonAsync<SmoothBudget.Api.Debt.DebtSummaryDto>("/api/debt", Json))!.Debts.Single(d => d.IsCard);
+        Assert.True((await client.PutAsJsonAsync($"/api/debt/{debt.Id}", new SmoothBudget.Api.Debt.DebtRequest("Test Card", 2_000_00, 2000, 50_00, 15, null, null), Json)).IsSuccessStatusCode);
+        // They add up to 100, on your own accounts.
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/settings/extra",
+            new SmoothBudget.Api.Budget.ExtraSettingsRequest(false, [new(debt.Id, 75), new(savings.Id, 20)]), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/settings/extra",
+            new SmoothBudget.Api.Budget.ExtraSettingsRequest(false, [new(Guid.NewGuid(), 100)]), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/settings/extra",
+            new SmoothBudget.Api.Budget.ExtraSettingsRequest(false, [new(debt.Id, 75), new(savings.Id, 25)]), Json)).StatusCode);
         await ImportAsync(client, card, "10/10/2026,10/11/2026,FRESH MARKET,Groceries,Sale,-10.00,"); // 1,000.00 under
         await Budget(client);
 

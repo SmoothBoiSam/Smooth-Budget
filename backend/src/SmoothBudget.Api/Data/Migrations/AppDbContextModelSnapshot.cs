@@ -193,6 +193,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<long>("CurrentBalanceCents")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("ExtraPercent")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
@@ -202,6 +205,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<string>("Mask")
                         .HasMaxLength(4)
                         .HasColumnType("character varying(4)");
+
+                    b.Property<long?>("MonthlyCents")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -647,6 +653,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<int?>("DueDay")
                         .HasColumnType("integer");
 
+                    b.Property<int?>("ExtraPercent")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("FromBank")
                         .HasColumnType("boolean");
 
@@ -659,10 +668,16 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<long?>("MinimumPaymentCents")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("MonthlyCents")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
+
+                    b.Property<DateOnly?>("PayoffBy")
+                        .HasColumnType("date");
 
                     b.Property<DateOnly>("StartedOn")
                         .HasColumnType("date");
@@ -820,6 +835,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<string>("DisplayName")
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)");
+
+                    b.Property<bool>("ExtraAuto")
+                        .HasColumnType("boolean");
 
                     b.Property<long?>("ExtraDebtPaymentCents")
                         .HasColumnType("bigint");
@@ -1392,6 +1410,9 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<long>("TargetCents")
                         .HasColumnType("bigint");
+
+                    b.Property<DateOnly?>("TargetDate")
+                        .HasColumnType("date");
 
                     b.HasKey("Id");
 

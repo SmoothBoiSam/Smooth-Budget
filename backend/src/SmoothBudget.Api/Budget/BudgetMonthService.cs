@@ -302,7 +302,7 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
     {
         if (row.ClosedUtc is not null)
             return;
-        var (household, today, _) = await ContextAsync(householdId, ct);
+        var (_, today, calendar) = await ContextAsync(householdId, ct);
         if (row.EndDate >= today)
             throw new InvalidOperationException("A month can only be closed after it ends.");
 
@@ -324,8 +324,8 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
             snap.ClosingSpentCents = line.SpentCents;
         }
 
-        var (debt, savings) = await SweepDestinationsAsync(householdId, ct);
-        foreach (var item in SweepPlanner.Plan(result.SurplusCents, new SweepPreference(household.SweepTarget, household.SweepSavingsPercent), debt, savings))
+        // Shared by the extra money's percentages (DECISIONS.md 344).
+        foreach (var item in await MoneyPlans.SweepAsync(db, householdId, calendar.MonthContaining(row.StartDate).Label, result.SurplusCents, ct))
         {
             db.SweepTasks.Add(new SweepTask
             {

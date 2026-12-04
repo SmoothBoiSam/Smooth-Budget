@@ -36,7 +36,7 @@ public class AccountsApiTests(TestApp app) : IClassFixture<TestApp>
     private static Account New(Guid h, string name, AccountType type, long balance, int daysOld, int? percent = null) => new()
     {
         Id = Guid.NewGuid(), HouseholdId = h, Name = name, Mask = $"{Random.Shared.Next(1000, 9999)}", Type = type, Source = DataSource.Csv,
-        CurrentBalanceCents = balance, BalanceAsOf = new DateOnly(2027, 2, 24), SavingsPercent = percent, CreatedUtc = DateTime.UtcNow.AddDays(-daysOld),
+        CurrentBalanceCents = balance, BalanceAsOf = new DateOnly(2027, 2, 24), ExtraPercent = percent, CreatedUtc = DateTime.UtcNow.AddDays(-daysOld),
     };
 
     private static Transaction Spend(Guid h, Account a, Category c, long cents, int day) => new()
@@ -84,10 +84,13 @@ public class AccountsApiTests(TestApp app) : IClassFixture<TestApp>
         var impact = (await c.GetFromJsonAsync<AccountImpactDto>($"/api/accounts/{oldSavings.Id}/impact", Json))!;
         Assert.Equal(["Test Trip"], impact.Goals);
         Assert.Equal([newSavings.Id], impact.MoveTo.Select(x => x.Id));
-        Assert.Equal(60, impact.SavingsPercent);
+        Assert.Equal(60, impact.ExtraPercent);
         Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsJsonAsync($"/api/accounts/{oldSavings.Id}/close", new CloseAccountRequest(newSavings.Id), Json)).StatusCode);
         var savings = (await c.GetFromJsonAsync<SavingsSummaryDto>("/api/savings", Json))!;
-        Assert.Equal([(newSavings.Id, 100)], savings.Accounts.Select(a => (a.Id, a.SharePercent)));
+        Assert.Equal([newSavings.Id], savings.Accounts.Select(a => a.Id));
+        // Its percent of the extra money (DECISIONS.md 344) went along too.
+        var extra = (await c.GetFromJsonAsync<SmoothBudget.Api.Budget.ExtraSettingsDto>("/api/settings/extra", Json))!;
+        Assert.Equal(100, extra.Accounts.Single(a => a.Id == newSavings.Id).SetPercent);
         Assert.Equal(newSavings.Id, savings.Goals.Single(g => g.Name == "Test Trip").AccountId);
 
         // Closing the old checking with nothing named: its spending this month still counts, its balance doesn't.

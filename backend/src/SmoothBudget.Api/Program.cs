@@ -95,6 +95,7 @@ builder.Services.AddScoped<SmoothBudget.Api.Debt.DebtService>();
 builder.Services.AddScoped<SmoothBudget.Api.Debt.CardInterestService>();
 builder.Services.AddScoped<SmoothBudget.Api.Bills.RecurringService>();
 builder.Services.AddScoped<SmoothBudget.Api.Savings.SavingsService>();
+builder.Services.AddScoped<SmoothBudget.Api.Budget.MoneyPlanService>();
 builder.Services.AddScoped<SmoothBudget.Api.Payday.PaydayService>();
 builder.Services.AddScoped<SmoothBudget.Api.Payday.IncomeHistory>();
 // Smooth Life's shared timeline and task list (plan 4.2 and 4.3, DECISIONS.md 332): each sub app adds its sources here.

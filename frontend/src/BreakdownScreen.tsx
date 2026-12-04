@@ -23,7 +23,7 @@ import { useRemembered, useResume } from './offline'
 import { Caret, DateField, ErrorNotice, GearLink, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
 import { BUDGET_BACK } from './nav'
 import BudgetPlanner from './BudgetPlanner'
-import SweepSetting from './SweepSetting'
+import ExtraMoney from './ExtraMoney'
 import CategoryEditSheet from './CategoryEditSheet'
 import { ArchivedCategories, ResetCategories, UnusedCategories } from './CategoryTools'
 import BillSheet from './BillSheet'
@@ -186,8 +186,8 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
 
       {/* Budget settings (DECISIONS.md 168): one card for this month, then the planner. With the automatic budget off,
           the planner's own income fields do that job. */}
-      {/* The one savings/debt split first: Debt and Savings link here (DECISIONS.md 321). */}
-      {view.kind === 'plan' && <SweepSetting />}
+      {/* Extra money first: Debt and Savings link here (DECISIONS.md 344). */}
+      {view.kind === 'plan' && <ExtraMoney />}
       {view.kind === 'plan' && (
         <BudgetPlanner
           top={() =>

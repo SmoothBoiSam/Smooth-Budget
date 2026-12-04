@@ -1,25 +1,30 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { ApiError, budgetEditApi, debtApi, savingsShare, type Debt, type DebtStrategy, type DebtSummary } from './api'
+import { useCallback, useEffect, useState } from 'react'
+import { ApiError, debtApi, type Debt, type DebtGroup, type DebtSummary } from './api'
 import { useResume } from './offline'
 import { InterestCard } from './DebtInterest'
+import { MonthlyAmount } from './MonthlyAmount'
 import { CardLink, ErrorNotice, Loading, Page, PageHeader, smallBtn } from './ui'
 import { BUDGET_BACK } from './nav'
-import { formatCents, formatDay } from './format'
+import { formatCents, formatDay, formatMonth } from './format'
 
-const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-/** "2030-10-01" -> "Oct 2030". */
-const formatMonth = (iso: string) => monthFmt.format(new Date(iso + 'T00:00:00Z'))
 const formatApr = (bps: number) => `${(bps / 100).toFixed(2).replace(/\.?0+$/, '')}%`
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
- * The Debt tab (SPEC 4.4): what you owe, the debt-free date under your plan, the payoff chart, Avalanche vs
- * Snowball, the extra each month (the debt side of the one split in Budget settings, DECISIONS.md 321), progress, and
- * each card or loan. The server does the math.
+ * Each card's or loan's line on a chart, in a fixed order (never cycled): the Income chart's three colors (checked for
+ * colorblind separation and contrast, DECISIONS.md 254) and a fourth. A fifth card on goes gray; the legend names it.
+ */
+const SERIES = ['var(--color-accent)', 'var(--color-chart-other)', 'var(--color-primary)', 'var(--color-chart-4)']
+const seriesColor = (i: number) => SERIES[i] ?? 'var(--color-ink-faint)'
+
+/**
+ * The Debt page (DECISIONS.md 345): Credit (your cards: what's used of their combined limit, each card's line and the
+ * total, the last year solid and this month's amounts carried forward dashed), Loans the same way when you have any, and
+ * each card and loan with its monthly amount. How the money left over is shared is Extra money in Budget settings. The
+ * server does the math.
  */
 export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [saved, setSaved] = useState<DebtSummary | null>(null)
-  const [split, setSplit] = useState<number | null>(null) // savings side of the split
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -34,10 +39,8 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
 
   const load = useCallback(async () => {
     try {
-      const s = await debtApi.summary()
-      setSaved(s)
+      setSaved(await debtApi.summary())
       setError(null)
-      budgetEditApi.settings().then((b) => setSplit(savingsShare(b)), () => undefined)
     } catch (e) {
       fail(e)
     }
@@ -58,48 +61,38 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
   }
 
   const s = saved
-  const plan = s.plan
-  const currentStrategy = plan?.strategy ?? 'Avalanche'
-  const cmp = s.comparison
-  const sameEitherWay = !!cmp && !cmp.neverPaysOff && cmp.interestDifferenceCents === 0 && cmp.monthsDifference === 0
   const visible = s.debts.filter((d) => !d.isHidden)
   const hidden = s.debts.filter((d) => d.isHidden)
+  const cards = visible.filter((d) => d.isCard)
+  const loans = visible.filter((d) => !d.isCard)
 
-  async function saveStrategy(next: DebtStrategy) {
-    if (next === currentStrategy) return
-    setBusy(true)
-    try {
-      await debtApi.saveSettings(next)
-      setNotice(next === 'Avalanche' ? 'Extra goes to the highest APR first.' : 'Extra goes to the smallest balance first.')
-      await load()
-    } catch (e) {
-      fail(e)
-    } finally {
-      setBusy(false)
-    }
+  async function saveAmount(d: Debt, typed: number | null, payoffBy: string | null) {
+    await debtApi.setAmount(d.id, typed, payoffBy)
+    setNotice(typed !== null ? `${d.name}: ${formatCents(typed)} each month.` : payoffBy ? `${d.name}: paid off by ${formatMonth(payoffBy)}.` : `${d.name} is on Auto.`)
+    await load()
   }
 
-  const owedLines = (
-    <>
-      {plan ? (
-        plan.neverPaysOff ? (
-          <p role="alert" className="mt-2 text-sm font-medium text-danger">
-            At {formatCents(plan.monthlyPaymentCents)} a month the interest outruns the payments. Raise the extra below.
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-ink-soft">
-            Debt-free by <span className="font-semibold">{formatMonth(plan.debtFreeBy!)}</span>
-            <span className="text-ink-soft">
-              {' '}
-              · {plural(plan.months, 'month')} · {formatCents(plan.totalInterestCents)} in interest
-            </span>
-          </p>
-        )
-      ) : (
-        s.owedCents > 0 && <p className="mt-2 text-sm text-ink-soft">Add each card’s APR and minimum to see your debt-free date.</p>
-      )}
-      {s.startingCents > 0 && <Progress summary={s} />}
-    </>
+  const list = (items: Debt[]) => (
+    <ul className="mt-2 divide-y divide-ink/[0.07]">
+      {items.map((d) => (
+        <li key={d.id}>
+          <DebtRow d={d} />
+          {!d.needsDetails && (d.balanceCents > 0 || d.monthlyCents !== null) && (
+            <MonthlyAmount
+              key={`${d.monthlyCents}:${d.payoffBy}`}
+              name={d.name}
+              typedCents={d.monthlyCents}
+              plannedCents={d.plannedCents}
+              extraCents={d.extraCents}
+              why={d.amountWhy}
+              note={d.amountNote}
+              payoffBy={d.isCard ? d.payoffBy : undefined}
+              onSave={(typed, by) => saveAmount(d, typed, by)}
+            />
+          )}
+        </li>
+      ))}
+    </ul>
   )
 
   return (
@@ -113,24 +106,8 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
       )}
       {error && <Alert text={error} />}
 
-      {/* One Owed card (DECISIONS.md 289): the total, when you'll be debt-free, progress, then the chart. */}
-      {plan && !plan.neverPaysOff && plan.chart.length > 1 ? (
-        <PayoffChart
-          past={(s.history ?? []).map((h) => ({ month: h.month, balanceCents: h.owedCents }))}
-          points={plan.chart}
-          owedCents={s.owedCents}
-          limitCents={visible.reduce((sum, d) => sum + (d.isCard ? (d.creditLimitCents ?? 0) : 0), 0)}
-        >
-          {owedLines}
-        </PayoffChart>
-      ) : (
-        <section aria-label="Owed" className="mt-4 rounded-3xl neu p-5">
-          <p className="text-sm font-semibold">Owed</p>
-          <p className="text-4xl font-bold tabular-nums tracking-tight">{formatCents(s.owedCents)}</p>
-          {owedLines}
-          <CardLink href="#/transactions?type=debt&back=debt">Past payments</CardLink>
-        </section>
-      )}
+      <GroupCard title="Credit" group={s.credit} empty="No cards yet. Credit cards show up here once they’re connected or imported." />
+      {s.loans && <GroupCard title="Loans" group={s.loans} />}
 
       {s.needsDetailsCount > 0 && (
         <NeedsDetails
@@ -153,65 +130,28 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
 
       <InterestCard />
 
-      {plan && (
-        <section aria-labelledby="plan-h" className="mt-4 rounded-3xl neu p-4">
-          <h2 id="plan-h" className="text-sm font-semibold">
-            Payment settings
-          </h2>
-          {/* No choice to make when both orders come out the same (DECISIONS.md 149). */}
-          {!sameEitherWay && (
-          <div role="radiogroup" aria-label="Strategy" className="mt-3 grid grid-cols-2 gap-2">
-            {(['Avalanche', 'Snowball'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                role="radio"
-                aria-checked={currentStrategy === st}
-                disabled={busy}
-                onClick={() => void saveStrategy(st)}
-                className={`rounded-xl px-3 py-2 text-left ${currentStrategy === st ? 'bg-accent shadow-neu-sm text-accent-ink' : 'neu'}`}
-              >
-                <span className="block text-sm font-semibold">{st}</span>
-                <span className={`block text-xs ${currentStrategy === st ? 'text-accent-ink/85' : 'text-ink-soft'}`}>
-                  {st === 'Avalanche' ? 'Highest APR first · least interest' : 'Smallest balance first · quick wins'}
-                </span>
-              </button>
-            ))}
-          </div>
-          )}
-          {/* One card: no order to compare, so nothing to say (DECISIONS.md 315). */}
-          {s.comparison && visible.filter((d) => d.balanceCents > 0).length > 1 && <Comparison plan={plan} cmp={s.comparison} />}
-
-          {/* The extra is the debt side of the one split (DECISIONS.md 321), not a setting of its own. */}
-          <p className="mt-5 flex items-baseline justify-between gap-3 text-sm">
-            <span className="font-medium">Extra each month</span>
-            <span className="font-semibold tabular-nums">{formatCents(plan.extraCents)}</span>
-          </p>
-          <p className="mt-1 text-xs text-ink-soft">
-            {split !== null && <>Your split sends debt {100 - split}% of what’s left after bills, spending and card minimums. </>}
-            Minimums {formatCents(plan.minimumsCents)} + extra {formatCents(plan.extraCents)} = <span className="font-medium">{formatCents(plan.monthlyPaymentCents)} a month</span>.
-            {plan.firstTarget && plan.extraCents > 0 && ` Extra goes to ${plan.firstTarget} first.`}{' '}
-            <a href="#/budget/plan" className="font-medium text-accent">
-              Change the split ›
-            </a>
-          </p>
-        </section>
-      )}
-
       <section aria-labelledby="debts-h" className="mt-4 rounded-3xl neu p-5">
         <h2 id="debts-h" className="text-sm font-semibold">
           Accounts
         </h2>
+        <p className="mt-0.5 text-xs text-ink-soft">
+          Each one’s amount is planned in your budget. Money left over is shared by{' '}
+          <a href="#/budget/plan" className="font-medium text-accent">
+            Extra money ›
+          </a>
+        </p>
         {visible.length === 0 ? (
           <p className="mt-2 text-xs text-ink-soft">No debts yet. Credit cards show up here once they’re connected or imported.</p>
         ) : (
-          <ul className="mt-2 divide-y divide-ink/[0.07]">
-            {visible.map((d) => (
-              <li key={d.id}>
-                <DebtRow d={d} />
-              </li>
-            ))}
-          </ul>
+          <>
+            {list(cards)}
+            {loans.length > 0 && (
+              <>
+                <h3 className="mt-4 text-xs font-semibold text-ink-soft">Loans</h3>
+                {list(loans)}
+              </>
+            )}
+          </>
         )}
         {hidden.length > 0 && (
           <p className="mt-3 text-xs text-ink-soft">
@@ -241,22 +181,6 @@ function Alert({ text }: { text: string }) {
   )
 }
 
-function Progress({ summary: s }: { summary: DebtSummary }) {
-  const started = s.debts.filter((d) => !d.isHidden).map((d) => d.startedOn).sort()[0]
-  const done = s.startingCents > 0 ? Math.min(1, s.paidDownCents / s.startingCents) : 0
-  return (
-    <div className="mt-4">
-      <div className="h-2 overflow-hidden rounded-full neu-inset" aria-hidden>
-        <div className="h-full rounded-full bg-good" style={{ width: `${done * 100}%` }} />
-      </div>
-      <p className="mt-1.5 text-xs text-ink-soft">
-        <span className="font-medium text-ink-soft">{formatCents(s.paidDownCents)} paid down</span> since {started ? formatDay(started) : 'you started'} (
-        {formatCents(s.startingCents)} then)
-      </p>
-    </div>
-  )
-}
-
 function NeedsDetails({ count, busy, onFromBank }: { count: number; busy: boolean; onFromBank: () => void }) {
   return (
     <section className="mt-4 rounded-2xl neu-inset p-4 text-gold-ink">
@@ -268,27 +192,6 @@ function NeedsDetails({ count, busy, onFromBank }: { count: number; busy: boolea
         {busy ? 'Asking your bank…' : 'Fill in from my bank'}
       </button>
     </section>
-  )
-}
-
-function Comparison({ plan, cmp }: { plan: NonNullable<DebtSummary['plan']>; cmp: NonNullable<DebtSummary['comparison']> }) {
-  if (plan.neverPaysOff || cmp.neverPaysOff) return null
-  const saves = cmp.interestDifferenceCents
-  const months = cmp.monthsDifference
-  if (saves === 0 && months === 0) return <p className="mt-2 text-xs text-ink-soft">Highest APR or smallest balance first: same result for your debts.</p>
-  return (
-    <p className="mt-2 text-xs text-ink-soft">
-      {saves >= 0 ? (
-        <>
-          {plan.strategy} saves <span className="font-semibold text-ink-soft">{formatCents(saves)}</span> in interest
-        </>
-      ) : (
-        <>
-          {plan.strategy} costs <span className="font-semibold text-ink-soft">{formatCents(-saves)}</span> more interest
-        </>
-      )}
-      {months > 0 ? ` and finishes ${plural(months, 'month')} sooner` : months < 0 ? `, but takes ${plural(-months, 'month')} longer,` : ''} compared with {cmp.strategy}.
-    </p>
   )
 }
 
@@ -312,8 +215,8 @@ function DebtRow({ d }: { d: Debt }) {
       ) : (
         <p className="mt-0.5 text-xs text-ink-soft">
           {d.aprBps !== null && `${formatApr(d.aprBps)} APR`}
-          {d.minimumCents !== null && ` · ${formatCents(d.minimumCents)} min`}
-          {d.nextDueDate && ` · due ${formatDay(d.nextDueDate)}${d.dueDay === 31 ? " (last day)" : ""}`}
+          {d.minimumCents !== null && ` · ${formatCents(d.minimumCents)} ${d.isCard ? 'min' : 'payment'}`}
+          {d.nextDueDate && ` · due ${formatDay(d.nextDueDate)}${d.dueDay === 31 ? ' (last day)' : ''}`}
           {d.paidOffBy && <span className="text-ink-soft"> · paid off {formatMonth(d.paidOffBy)}</span>}
         </p>
       )}
@@ -338,43 +241,78 @@ function DebtRow({ d }: { d: Debt }) {
   )
 }
 
+/** Credit or Loans: what's owed, this month's amounts, and the chart. */
+function GroupCard({ title, group: g, empty }: { title: string; group: DebtGroup | null; empty?: string }) {
+  const points = g ? [...g.past, ...g.projection] : []
+  return (
+    <section aria-label={title} className="mt-4 rounded-3xl neu p-5">
+      <p className="text-sm font-semibold">{title}</p>
+      <p className="text-4xl font-bold tabular-nums tracking-tight">{formatCents(g?.owedCents ?? 0)}</p>
+      {g ? (
+        <>
+          <p className="mt-1 text-sm text-ink-soft">
+            {g.limitCents ? (
+              <>
+                used of <span className="font-medium tabular-nums">{formatCents(g.limitCents)}</span> ·{' '}
+                <span className="tabular-nums">{Math.round((g.owedCents / g.limitCents) * 100)}%</span>
+                {g.monthlyCents > 0 && ' · '}
+              </>
+            ) : null}
+            {g.monthlyCents > 0 && (
+              <>
+                <span className="font-medium tabular-nums">{formatCents(g.monthlyCents)}</span> this month
+              </>
+            )}
+          </p>
+          {g.neverPaysOff && (
+            <p role="alert" className="mt-2 text-sm font-medium text-danger">
+              At this month’s amounts the interest outruns the payments.
+            </p>
+          )}
+          {points.length > 1 && <GroupChart title={title} g={g} />}
+        </>
+      ) : (
+        empty && <p className="mt-2 text-xs text-ink-soft">{empty}</p>
+      )}
+      {/* Past payments on their own page, like interest's (DECISIONS.md 240). */}
+      <CardLink href="#/transactions?type=debt&back=debt">Past payments</CardLink>
+    </section>
+  )
+}
+
 /**
- * Total balance over time under the plan: one series (the title names it), a 2px line over a light fill,
- * recessive gridlines, and a crosshair tooltip on hover or touch.
+ * The total (the thick ink line) and each card's or loan's balance (thin, in the fixed series colors): the last year
+ * solid, then this month's amounts carried forward dashed, up to the cards' combined limit. The legend names each line
+ * and, on hover or touch, shows that month's values.
  */
-/** What you owed over the last year (solid) running into your plan from here (dashed), under your cards' total credit limit (DECISIONS.md 320). */
-function PayoffChart({
-  past,
-  points: plan,
-  owedCents,
-  limitCents,
-  children,
-}: {
-  past: { month: string; balanceCents: number }[]
-  points: { month: string; balanceCents: number }[]
-  owedCents: number
-  /** The visible cards' limits added up; 0 when none is known. */
-  limitCents: number
-  children: ReactNode
-}) {
+function GroupChart({ title, g }: { title: string; g: DebtGroup }) {
   const [hover, setHover] = useState<number | null>(null)
-  const points = [...past, ...plan]
-  const now = past.length
+  const points = [...g.past, ...g.projection]
+  const now = g.past.length
+  const many = g.series.length > 1
   const W = 340
-  const H = 150
+  const H = 160
   const pad = { l: 44, r: 8, t: 10, b: 22 }
-  const max = Math.max(...points.map((p) => p.balanceCents), limitCents, 1)
-  const top = niceCeil(max)
+  const max = Math.max(...points.map((p) => p.totalCents), 1)
+  // The top is the cards' combined limit (DECISIONS.md 345), unless something's over it.
+  const top = g.limitCents && g.limitCents >= max ? g.limitCents : niceCeil(max)
   const x = (i: number) => pad.l + (i / (points.length - 1)) * (W - pad.l - pad.r)
-  const y = (c: number) => pad.t + (1 - c / top) * (H - pad.t - pad.b)
-  const path = (from: number, to: number) =>
-    points.slice(from, to + 1).map((p, k) => `${k === 0 ? 'M' : 'L'}${x(from + k).toFixed(1)},${y(p.balanceCents).toFixed(1)}`).join('')
-  const line = path(now, points.length - 1)
-  const pastLine = now > 0 ? path(0, now) : ''
-  const area = `${line}L${x(points.length - 1).toFixed(1)},${y(0)}L${x(now)},${y(0)}Z`
+  const y = (c: number) => pad.t + (1 - Math.max(0, c) / top) * (H - pad.t - pad.b)
+  const path = (value: (p: (typeof points)[number]) => number, from: number, to: number) =>
+    points
+      .slice(from, to + 1)
+      .map((p, k) => `${k === 0 ? 'M' : 'L'}${x(from + k).toFixed(1)},${y(value(p)).toFixed(1)}`)
+      .join('')
+  const lines = (value: (p: (typeof points)[number]) => number) => ({
+    past: now > 0 ? path(value, 0, now) : '',
+    ahead: path(value, now, points.length - 1),
+  })
+  const total = lines((p) => p.totalCents)
+  const perAccount = many ? g.series.map((_, k) => lines((p) => p.byAccount[k] ?? 0)) : []
   const yearTicks = points.map((p, i) => ({ p, i })).filter(({ p, i }) => i > 0 && p.month.endsWith('-01-01'))
   const ticks = yearTicks.length > 6 ? yearTicks.filter((_, k) => k % Math.ceil(yearTicks.length / 6) === 0) : yearTicks
   const h = hover === null ? null : points[hover]
+  const last = points[points.length - 1]
 
   function onMove(e: React.PointerEvent<SVGSVGElement>) {
     const box = e.currentTarget.getBoundingClientRect()
@@ -384,22 +322,20 @@ function PayoffChart({
   }
 
   return (
-    <figure className="mt-4 rounded-3xl neu p-4">
-      <figcaption>
-        <span className="flex items-baseline justify-between gap-3">
-          <span className="text-sm font-semibold">Owed</span>
-          <span className="text-xs tabular-nums text-ink-soft" aria-live="polite">
-            {h ? `${formatMonth(h.month)}: ${formatCents(h.balanceCents)}` : ''}
-          </span>
+    <figure className="mt-3">
+      <figcaption className="flex items-baseline justify-between gap-3 text-xs text-ink-soft">
+        <span>{now > 0 ? 'The last year, then at this month’s amounts' : 'At this month’s amounts'}</span>
+        <span className="tabular-nums" aria-live="polite">
+          {h ? `${formatMonth(h.month)}: ${formatCents(h.totalCents)}` : ''}
         </span>
-        <span className="block text-4xl font-bold tabular-nums tracking-tight">{formatCents(owedCents)}</span>
-        {children}
       </figcaption>
       <svg
         viewBox={`0 0 ${W} ${H}`}
         className="mt-2 w-full touch-none select-none"
         role="img"
-        aria-label={`Total owed falls from ${formatCents(points[0].balanceCents)} to $0 by ${formatMonth(points[points.length - 1].month)}.${limitCents > 0 ? ` Credit limit ${formatCents(limitCents)}.` : ''}`}
+        aria-label={`${title}: ${formatCents(points[0].totalCents)} at the start, ${formatCents(g.owedCents)} now, ${
+          last.totalCents === 0 ? `paid off by ${formatMonth(last.month)}` : `${formatCents(last.totalCents)} by ${formatMonth(last.month)}`
+        } at this month’s amounts.${g.limitCents ? ` Credit limit ${formatCents(g.limitCents)}.` : ''}`}
         onPointerMove={onMove}
         onPointerDown={onMove}
         onPointerLeave={() => setHover(null)}
@@ -412,21 +348,27 @@ function PayoffChart({
             </text>
           </g>
         ))}
-        {limitCents > 0 && (
-          <g>
-            <line x1={pad.l} x2={W - pad.r} y1={y(limitCents)} y2={y(limitCents)} className="stroke-danger" strokeWidth={1.5} strokeDasharray="6 4" />
-            <text x={W - pad.r} y={y(limitCents) - 4} textAnchor="end" className="fill-slate-500 text-[10px] tabular-nums">
-              Limit {shortMoney(limitCents)}
-            </text>
+        {g.limitCents && g.limitCents >= max ? (
+          <text x={W - pad.r} y={y(top) + 11} textAnchor="end" className="fill-slate-500 text-[10px]">
+            Limit
+          </text>
+        ) : null}
+        {perAccount.map((l, k) => (
+          <g key={g.series[k].id} style={{ stroke: seriesColor(k) }} fill="none" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round">
+            {l.past && <path d={l.past} />}
+            <path d={l.ahead} strokeDasharray="4 3" />
           </g>
-        )}
-        <path d={area} className="fill-sky-700" fillOpacity={0.12} />
-        {pastLine && <path d={pastLine} className="stroke-slate-500" strokeWidth={2} fill="none" strokeLinejoin="round" strokeLinecap="round" />}
-        <path d={line} className="stroke-sky-700" strokeWidth={2} strokeDasharray={past.length > 0 ? '5 4' : undefined} fill="none" strokeLinejoin="round" strokeLinecap="round" />
-        {past.length > 0 && (
+        ))}
+        <g className="stroke-ink" fill="none" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round">
+          {total.past && <path d={total.past} />}
+          <path d={total.ahead} strokeDasharray={now > 0 ? '6 4' : undefined} />
+        </g>
+        {now > 0 && (
           <g>
             <line x1={x(now)} x2={x(now)} y1={pad.t} y2={y(0)} className="stroke-slate-300" strokeWidth={1} />
-            <text x={x(now) + 3} y={pad.t + 8} className="fill-slate-500 text-[10px]">Now</text>
+            <text x={x(now) + 3} y={pad.t + 8} className="fill-slate-500 text-[10px]">
+              Now
+            </text>
           </g>
         )}
         {ticks.map(({ p, i }) => (
@@ -437,12 +379,30 @@ function PayoffChart({
         {h && hover !== null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={y(0)} className="stroke-slate-400" strokeWidth={1} strokeDasharray="3 3" />
-            <circle cx={x(hover)} cy={y(h.balanceCents)} r={4} className="fill-sky-700 stroke-white" strokeWidth={2} />
+            {many &&
+              g.series.map((sr, k) => (
+                <circle key={sr.id} cx={x(hover)} cy={y(h.byAccount[k] ?? 0)} r={3.5} style={{ fill: seriesColor(k) }} className="stroke-surface" strokeWidth={2} />
+              ))}
+            <circle cx={x(hover)} cy={y(h.totalCents)} r={4} className="fill-ink stroke-surface" strokeWidth={2} />
           </g>
         )}
       </svg>
-      {/* Past payments on their own page, like interest's (DECISIONS.md 240). */}
-      <CardLink href="#/transactions?type=debt&back=debt">Past payments</CardLink>
+      {many && (
+        <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2" aria-label="Lines">
+          <li className="flex items-center gap-1.5">
+            <span className="h-[3px] w-4 shrink-0 rounded-full bg-ink" aria-hidden />
+            <span className="min-w-0 flex-1 truncate font-medium">Total</span>
+            {h && <span className="tabular-nums font-medium">{formatCents(h.totalCents)}</span>}
+          </li>
+          {g.series.map((sr, k) => (
+            <li key={sr.id} className="flex items-center gap-1.5">
+              <span className="h-[2px] w-4 shrink-0 rounded-full" style={{ background: seriesColor(k) }} aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-ink-soft">{sr.name}</span>
+              {h && <span className="tabular-nums text-ink-soft">{formatCents(h.byAccount[k] ?? 0)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </figure>
   )
 }

@@ -41,9 +41,8 @@ export function useBills(onSignedOut: () => void, onCount: (needsLook: number) =
     void load()
   }, [load])
 
-  async function update(u: RecurringUpdate, message: string, moveTo?: string) {
+  async function update(u: RecurringUpdate, message: string) {
     try {
-      if (moveTo) await recurringApi.moveToCategory(u.key, moveTo)
       await recurringApi.update(u)
       setNotice(message)
       setOpen(null)

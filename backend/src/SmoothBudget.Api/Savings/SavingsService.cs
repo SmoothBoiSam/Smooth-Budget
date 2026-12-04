@@ -7,12 +7,16 @@ using SmoothBudget.Core.Budgeting;
 
 namespace SmoothBudget.Api.Savings;
 
-/// <param name="SharePercent">Its part of each month's savings (DECISIONS.md 314).</param>
-public record SavingsAccountDto(Guid Id, string Name, string? Mask, long BalanceCents, bool BalanceFromBank, long PaceCents, int SharePercent = 0);
+/// <param name="MonthlyCents">The monthly amount you typed, or null for Auto (DECISIONS.md 344).</param>
+/// <param name="PlannedCents">This month's amount for it, its share of the money set aside included.</param>
+/// <param name="AmountWhy">Why that amount; <paramref name="AmountNote"/> is the short version when it doesn't fit ("Goal moves to Aug 2027").</param>
+public record SavingsAccountDto(Guid Id, string Name, string? Mask, long BalanceCents, bool BalanceFromBank, long PaceCents,
+    long? MonthlyCents = null, long PlannedCents = 0, long ExtraCents = 0, string? AmountWhy = null, string? AmountNote = null);
 
 public record SavingsGoalDto(
     Guid Id, string Name, long TargetCents, Guid? AccountId, string? AccountName, long? ManualSavedCents, bool IsStarter,
-    long SavedCents, long RemainingCents, int Percent, bool Reached, long MonthlyCents, string MonthlySource, int? MonthsToGo, DateOnly? ProjectedDate);
+    long SavedCents, long RemainingCents, int Percent, bool Reached, long MonthlyCents, string MonthlySource, int? MonthsToGo, DateOnly? ProjectedDate,
+    DateOnly? TargetDate = null);
 
 /// <param name="Transfers">Money moved into savings, newest first (DECISIONS.md 142): tracked from your accounts, nothing to enter.</param>
 /// <param name="ThisMonthCents">Moved into savings this budget month.</param>
@@ -27,10 +31,9 @@ public record SavingsTransferDto(DateOnly Date, long Cents, string Account, stri
 /// <summary>One past savings transaction (DECISIONS.md 239): Cents positive into savings, negative out of it.</summary>
 public record SavingsHistoryItemDto(Guid Id, DateOnly Date, long Cents, string Account, string Description, string? Goal);
 
-public record GoalRequest(string Name, long TargetCents, Guid? AccountId, long? ManualSavedCents);
+public record GoalRequest(string Name, long TargetCents, Guid? AccountId, long? ManualSavedCents, DateOnly? TargetDate = null);
 public record BalanceRequest(long BalanceCents);
-public record SplitShare(Guid AccountId, int Percent);
-public record SplitRequest(List<SplitShare>? Shares);
+public record SavingsAmountRequest(long? MonthlyCents);
 
 /// <summary>
 /// The Savings tab (SPEC 4.5): savings accounts, goals with progress and a projected date from account balances and
@@ -41,20 +44,50 @@ public class SavingsService(AppDbContext db, BudgetMonthService months, TimeProv
     public const int PaceMonths = 3;
     public const long StarterTargetCents = 1_000_00;
 
-    public async Task<SavingsSummaryDto> SummaryAsync(Guid householdId, CancellationToken ct)
+    private sealed record SavingsTxn(Guid AccountId, DateOnly Date, long AmountCents, bool Pending, Guid? TransferAccountId);
+
+    /// <summary>Every savings account in the budget (closed ones too), oldest first, their transactions and balances.</summary>
+    private static async Task<(List<Account> Every, List<SavingsTxn> Txns, Dictionary<Guid, long> Balances)> BalancesAsync(AppDbContext db, Guid householdId, CancellationToken ct)
+    {
+        var everyAccount = await db.Accounts.AsNoTracking()
+            .Where(a => a.HouseholdId == householdId && a.Type == AccountType.Savings && a.IncludedInBudget)
+            .OrderBy(a => a.CreatedUtc).ThenBy(a => a.Id).ToListAsync(ct);
+        var ids = everyAccount.Select(a => a.Id).ToList();
+        var txns = await db.Transactions.AsNoTracking()
+            .Where(t => t.HouseholdId == householdId && ids.Contains(t.AccountId))
+            .Select(t => new SavingsTxn(t.AccountId, t.Date, t.AmountCents, t.Pending, t.TransferAccountId)).ToListAsync(ct);
+        // A bank-synced balance is the bank's, with what's still pending counted, as on the account's own row (DECISIONS.md
+        // 256, 304): money on its way in is saved already. Otherwise: the balance last given (by a CSV or by you), moved by
+        // every transaction after that day, or the sum of all of them if none was ever given (DECISIONS.md 189).
+        var balances = everyAccount.ToDictionary(a => a.Id, a => a.PlaidAccountId is not null
+            ? a.CurrentBalanceCents - txns.Where(t => t.AccountId == a.Id && t.Pending).Sum(t => t.AmountCents)
+            : a.CurrentBalanceCents - txns.Where(t => t.AccountId == a.Id && (a.BalanceAsOf is null || t.Date > a.BalanceAsOf)).Sum(t => t.AmountCents));
+        return (everyAccount, txns, balances);
+    }
+
+    /// <summary>
+    /// The open savings accounts, oldest first, with their balances and what their goals still need, for their Auto
+    /// amounts (DECISIONS.md 344). Goals tracked by hand have no account to send money to, so they're left out.
+    /// </summary>
+    public static async Task<List<(Account Account, long BalanceCents, List<GoalNeed> Goals)>> NeedsAsync(AppDbContext db, Guid householdId, CancellationToken ct)
+    {
+        var (everyAccount, _, balances) = await BalancesAsync(db, householdId, ct);
+        var goals = await db.SavingsGoals.AsNoTracking().Where(g => g.HouseholdId == householdId).OrderBy(g => g.SortOrder).ThenBy(g => g.CreatedUtc).ToListAsync(ct);
+        var statuses = SavingsGoals.Status(goals.Select(Input).ToList(), balances, new Dictionary<Guid, long>(), DateOnly.MinValue);
+        return everyAccount.Where(a => a.ClosedOn == null).Select(a => (a, balances[a.Id], goals.Where(g => g.AccountId == a.Id)
+            .Select(g => new GoalNeed(g.Name, statuses.Single(s => s.Id == g.Id).RemainingCents, g.TargetDate, g.IsStarter)).ToList())).ToList();
+    }
+
+    /// <param name="amounts">This month's amount for each savings account (DECISIONS.md 344), by account.</param>
+    public async Task<SavingsSummaryDto> SummaryAsync(Guid householdId, IReadOnlyDictionary<Guid, AccountAmount> amounts, CancellationToken ct)
     {
         await EnsureStarterAsync(householdId, ct);
         var (household, today, calendar) = await months.ContextAsync(householdId, ct);
         // A closed savings account (DECISIONS.md 318) is in the chart's past and in what moved into savings then, not in the
         // balances or the split now.
-        var everyAccount = await db.Accounts.AsNoTracking()
-            .Where(a => a.HouseholdId == householdId && a.Type == AccountType.Savings && a.IncludedInBudget)
-            .OrderBy(a => a.Name).ToListAsync(ct);
+        var (everyAccount, txns, balances) = await BalancesAsync(db, householdId, ct);
         var accounts = everyAccount.Where(a => a.ClosedOn == null).ToList();
         var ids = everyAccount.Select(a => a.Id).ToList();
-        var txns = await db.Transactions.AsNoTracking()
-            .Where(t => t.HouseholdId == householdId && ids.Contains(t.AccountId))
-            .Select(t => new { t.AccountId, t.Date, t.AmountCents, t.Pending, t.TransferAccountId }).ToListAsync(ct);
         // Money moved between two of your savings accounts isn't saving (DECISIONS.md 317): it stays out of the pace and of
         // what moved into savings, though the balances (and the chart) still follow it.
         bool BetweenSavings(Guid? other) => other is { } o && ids.Contains(o);
@@ -65,19 +98,11 @@ public class SavingsService(AppDbContext db, BudgetMonthService months, TimeProv
         var m = current;
         for (var i = 0; i < PaceMonths; i++)
             paceMonths.Add(m = calendar.MonthContaining(m.Start.AddDays(-1)));
-        // A bank-synced balance is the bank's, with what's still pending counted, as on the account's own row (DECISIONS.md
-        // 256, 304): money on its way in is saved already. Otherwise: the balance last given (by a CSV or by you), moved by
-        // every transaction after that day, or the sum of all of them if none was ever given (DECISIONS.md 189).
-        var balances = everyAccount.ToDictionary(a => a.Id, a => a.PlaidAccountId is not null
-            ? a.CurrentBalanceCents - txns.Where(t => t.AccountId == a.Id && t.Pending).Sum(t => t.AmountCents)
-            : a.CurrentBalanceCents - txns.Where(t => t.AccountId == a.Id && (a.BalanceAsOf is null || t.Date > a.BalanceAsOf)).Sum(t => t.AmountCents));
-
         var pace = accounts.ToDictionary(a => a.Id,
             a => SavingsGoals.Pace(txns.Where(t => t.AccountId == a.Id && !BetweenSavings(t.TransferAccountId)).Select(t => (t.Date, t.AmountCents)).ToList(), paceMonths));
 
         var goals = await db.SavingsGoals.AsNoTracking().Include(g => g.Account)
             .Where(g => g.HouseholdId == householdId).OrderBy(g => g.SortOrder).ThenBy(g => g.CreatedUtc).ToListAsync(ct);
-        var shares = SavingsSplit.Shares(accounts);
 
         // The chart: total savings at the end of each of the last 12 budget months, and today.
         var ends = new List<DateOnly>();
@@ -106,29 +131,26 @@ public class SavingsService(AppDbContext db, BudgetMonthService months, TimeProv
         var planned = (await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId && c.Type == CategoryType.SavingsTransfer && !c.IsHidden)
             .Select(c => new { c.Id, c.MonthlyLimitCents }).ToListAsync(ct)).Sum(c => monthOnly.TryGetValue(c.Id, out var o) ? o : c.MonthlyLimitCents);
 
-        // A goal's monthly amount is its account's share of this month's planned savings (DECISIONS.md 321); with no savings
-        // account, the goals tracked by hand get it.
-        var planByAccount = shares.ToDictionary(s => s.Account.Id, s => planned * s.Percent / 100);
+        // A goal's monthly amount is its account's amount this month (DECISIONS.md 344); with no savings account, the goals
+        // tracked by hand get the savings line.
+        var planByAccount = accounts.ToDictionary(a => a.Id, a => amounts.TryGetValue(a.Id, out var x) ? x.TotalCents : 0);
         var statuses = SavingsGoals.Status(goals.Select(Input).ToList(), balances, pace, today, planByAccount, accounts.Count == 0 ? planned : 0);
 
         return new SavingsSummaryDto(
             accounts.Sum(a => Math.Max(0, balances[a.Id])) + goals.Where(g => g.AccountId is null).Sum(g => g.ManualSavedCents ?? 0),
-            accounts.Select(a => new SavingsAccountDto(a.Id, AccountNames.Short(a), a.Nickname is null ? a.Mask : null, balances[a.Id], a.PlaidAccountId is not null, pace[a.Id],
-                shares.FirstOrDefault(s => s.Account.Id == a.Id).Percent)).ToList(),
+            accounts.OrderBy(a => a.Name).Select(a =>
+            {
+                var x = amounts.GetValueOrDefault(a.Id);
+                return new SavingsAccountDto(a.Id, AccountNames.Short(a), a.Nickname is null ? a.Mask : null, balances[a.Id], a.PlaidAccountId is not null, pace[a.Id],
+                    a.MonthlyCents, x?.TotalCents ?? 0, x?.ExtraCents ?? 0, x?.Why, x?.Note);
+            }).ToList(),
             goals.Select(g =>
             {
                 var s = statuses.Single(x => x.Id == g.Id);
                 return new SavingsGoalDto(g.Id, g.Name, g.TargetCents, g.AccountId, g.Account is { } ga ? AccountNames.Short(ga) : null, g.ManualSavedCents, g.IsStarter,
-                    s.SavedCents, s.RemainingCents, s.Percent, s.Reached, s.MonthlyCents, s.MonthlySource, s.MonthsToGo, s.ProjectedDate);
+                    s.SavedCents, s.RemainingCents, s.Percent, s.Reached, s.MonthlyCents, s.MonthlySource, s.MonthsToGo, s.ProjectedDate, g.TargetDate);
             }).ToList(),
             history, moves.Take(12).ToList(), thisMonth, planned);
-    }
-
-    /// <summary>The input for the budget generator: the one savings/debt split from Budget settings (DECISIONS.md 321).</summary>
-    public async Task<SavingsPlan> PlanAsync(Guid householdId, CancellationToken ct)
-    {
-        var h = await db.Households.AsNoTracking().Where(x => x.Id == householdId).Select(x => new { x.SweepTarget, x.SweepSavingsPercent }).SingleAsync(ct);
-        return new SavingsPlan(new SweepPreference(h.SweepTarget, h.SweepSavingsPercent).SavingsShare);
     }
 
     /// <summary>The first goal is the rainy-day fund of about $1,000 (SPEC 4.5), on the first savings account if there is one.</summary>
@@ -159,10 +181,11 @@ public static class SavingsEndpoints
     {
         var g = app.MapGroup("/api/savings").RequireAuthorization();
 
-        g.MapGet("", async (HttpContext ctx, SavingsService svc, Budget.AutoBudgetService auto, CancellationToken ct) =>
+        g.MapGet("", async (HttpContext ctx, SavingsService svc, Budget.AutoBudgetService auto, Budget.MoneyPlanService money, CancellationToken ct) =>
         {
             await auto.EnsureFreshAsync(ctx.User.HouseholdId(), ct); // "planned this month" is the budget's savings lines (DECISIONS.md 251)
-            return await svc.SummaryAsync(ctx.User.HouseholdId(), ct);
+            var amounts = await money.ThisMonthAsync(ctx.User.HouseholdId(), ct);
+            return await svc.SummaryAsync(ctx.User.HouseholdId(), amounts.Accounts.Where(a => a.Kind == MoneyKind.Savings).ToDictionary(a => a.Id), ct);
         });
 
         // Every past savings transaction, newest first (DECISIONS.md 239): money into and out of your savings accounts, or,
@@ -196,7 +219,7 @@ public static class SavingsEndpoints
             var goal = new SavingsGoal
             {
                 Id = Guid.NewGuid(), HouseholdId = householdId, Name = req.Name.Trim(), TargetCents = req.TargetCents, AccountId = req.AccountId,
-                ManualSavedCents = req.AccountId is null ? req.ManualSavedCents ?? 0 : null,
+                ManualSavedCents = req.AccountId is null ? req.ManualSavedCents ?? 0 : null, TargetDate = req.TargetDate,
                 SortOrder = order + 1, CreatedUtc = clock.GetUtcNow().UtcDateTime,
             };
             db.SavingsGoals.Add(goal);
@@ -212,6 +235,7 @@ public static class SavingsEndpoints
             if (await ValidateAsync(req, householdId, db, ct) is { } problem) return problem;
             (goal.Name, goal.TargetCents, goal.AccountId, goal.MonthlyCents) = (req.Name.Trim(), req.TargetCents, req.AccountId, null);
             goal.ManualSavedCents = req.AccountId is null ? req.ManualSavedCents ?? 0 : null;
+            goal.TargetDate = req.TargetDate;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -228,19 +252,14 @@ public static class SavingsEndpoints
             return Results.NoContent();
         });
 
-        // Where each month's savings goes (DECISIONS.md 314): a whole percent for each savings account, adding up to 100.
-        // Accounts left out get none.
-        g.MapPut("/split", async (SplitRequest req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
+        // Its monthly amount (DECISIONS.md 344): one you type, or Auto (null), from its goals once your cards are paid off.
+        g.MapPut("/accounts/{id:guid}/amount", async (Guid id, SavingsAmountRequest req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
         {
-            var householdId = ctx.User.HouseholdId();
-            var accounts = await db.Accounts.Where(a => a.HouseholdId == householdId && a.Type == AccountType.Savings && a.IncludedInBudget && a.ClosedOn == null).ToListAsync(ct);
-            var shares = req.Shares ?? [];
-            if (shares.Any(s => s.Percent is < 0 or > 100) || shares.Sum(s => s.Percent) != 100 || shares.Select(s => s.AccountId).Distinct().Count() != shares.Count)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["shares"] = ["Give each account a percent, adding up to 100%."] });
-            if (shares.Any(s => accounts.All(a => a.Id != s.AccountId)))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["shares"] = ["Pick your own savings accounts."] });
-            foreach (var a in accounts)
-                a.SavingsPercent = shares.FirstOrDefault(s => s.AccountId == a.Id)?.Percent ?? 0;
+            var a = await db.Accounts.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == ctx.User.HouseholdId() && x.Type == AccountType.Savings, ct);
+            if (a is null) return Results.NotFound();
+            if (req.MonthlyCents is < 0 or > MaxCents)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["monthlyCents"] = ["Enter an amount in dollars, or pick Auto."] });
+            a.MonthlyCents = req.MonthlyCents;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });

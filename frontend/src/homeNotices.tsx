@@ -22,6 +22,19 @@ export function homeNotices(s: HomeSummary, stale: boolean) {
           ? `${formatCents(f.expectedCents)} for ${f.categoryName} hasn’t come yet`
           : `Only ${formatCents(f.receivedCents)} of ${formatCents(f.expectedCents)} came for ${f.categoryName}`,
     })
+  // Typed amounts and minimums are never cut (DECISIONS.md 347): a plan beyond the month's money says so here instead.
+  if (s.overplannedCents > 0)
+    notices.push({
+      key: 'overplanned',
+      tone: 'danger',
+      href: '#/budget',
+      act: false,
+      text: (
+        <>
+          Planned <b className="tabular-nums">{formatCents(s.overplannedCents)}</b> beyond this month’s money
+        </>
+      ),
+    })
   // No card for maxed categories (DECISIONS.md 294): the spending tiles right above say so. The push notification stays (280).
   if (s.incomeUnknown) notices.push({ key: 'income', tone: 'todo', href: '#/budget/plan', act: true, text: 'Set this month’s income' })
   if (s.uncategorizedCount > 0)

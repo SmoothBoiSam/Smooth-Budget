@@ -47,7 +47,7 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
                 db.Transactions.AddRange(T(m, rent, 2_300_00), T(m, groceries, 400_00), T(m.AddDays(1), eating, 300_00), T(m, null, -3_200_00, TransactionKind.Income));
             await db.SaveChangesAsync();
         }
-        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Debt, 50, AutoBudget: true), Json);
+        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(AutoBudget: true), Json);
         return new Setup(c, rent, groceries, eating);
     }
 
@@ -164,7 +164,7 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Spending more moves the override with it.
         await SpendAsync(groceries, 50_00);
-        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Debt, 50, AutoBudget: true), Json); // any save: the budget refreshes
+        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(AutoBudget: true), Json); // any save: the budget refreshes
         s = await Summary(c);
         Assert.Equal((750_00L, 150_00L), (Limit(s, groceries), Limit(s, eating)));
     }
@@ -190,7 +190,7 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(3_200_00, (await Summary(c)).IncomeExpectedCents);
 
         // Off: nothing moves on its own.
-        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Debt, 50, AutoBudget: false), Json);
+        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(AutoBudget: false), Json);
         await c.PutAsJsonAsync($"/api/budget/categories/{eating}", new UpdateCategoryRequest("Eating out", CategoryType.Variable, 300_00, CategoryPriority.Low, false, "permanent"), Json);
         Assert.False((await Summary(c)).Auto!.On);
     }
@@ -225,7 +225,7 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
             return id;
         }
         async Task Refresh() =>
-            await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Debt, 50, AutoBudget: true), Json); // any save: the budget refreshes
+            await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(AutoBudget: true), Json); // any save: the budget refreshes
 
         // The Feb 8 paycheck lands, a few dollars off its estimate: it's that check, not extra money.
         await DepositAsync(new DateOnly(2027, 2, 8), firstCheck - 12_00, "EMPLOYER PAYROLL");
@@ -292,7 +292,7 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
         }
         app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 21, 19, 0, 0, TimeSpan.Zero));
         await c.GetAsync("/api/payday"); // the payday page matches deposits
-        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Debt, 50, AutoBudget: true), Json);
+        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(AutoBudget: true), Json);
         var landed = (await c.GetFromJsonAsync<List<ExpectedIncomeDto>>("/api/payday/expected", Json))!.Single();
         Assert.Equal((new DateOnly(2027, 2, 21), 960_00L), (landed.LandedDate!.Value, landed.LandedCents!.Value));
         Assert.Equal(before.IncomeExpectedCents + 960_00, (await Summary(c)).IncomeExpectedCents);

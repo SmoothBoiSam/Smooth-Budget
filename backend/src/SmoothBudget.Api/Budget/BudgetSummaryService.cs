@@ -248,9 +248,7 @@ public class BudgetSummaryService(CurrentMonthLoader loader, BudgetMonthService 
         }
         else
         {
-            var household = db.Households.Single(h => h.Id == householdId);
-            var (debt, savings) = await months.SweepDestinationsAsync(householdId, ct);
-            sweeps = SweepPlanner.Plan(r.SurplusCents, new SweepPreference(household.SweepTarget, household.SweepSavingsPercent), debt, savings)
+            sweeps = (await MoneyPlans.SweepAsync(db, householdId, ended.Range.Label, r.SurplusCents, ct))
                 .Select(i => new SweepItemDto(Guid.Empty, i.Kind.ToString(), i.AmountCents, i.Destination, false)).ToList();
         }
 

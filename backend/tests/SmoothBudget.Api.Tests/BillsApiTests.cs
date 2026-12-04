@@ -268,31 +268,6 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task A_bill_already_in_a_category_can_be_moved_to_another()
-    {
-        var c = await HistoryAsync();
-        var stream = (await Bills(c))!.Items.Single(i => i.Name == "Streamco");
-        Assert.Equal("Entertainment", stream.CategoryName);
-        var subs = (await c.GetFromJsonAsync<List<CategoryDto>>("/api/budget/categories", Json))!.Single(x => x.Name == "Subscriptions").Id;
-
-        var res = await c.PostAsJsonAsync("/api/recurring/category", new MoveBillRequest(stream.Key, subs), Json);
-        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
-
-        var after = (await Bills(c))!.Items.Single(i => i.Key == stream.Key);
-        Assert.Equal(("Subscriptions", true), (after.CategoryName, after.InBillCategory));
-        var txns = (await c.GetFromJsonAsync<TransactionListDto>("/api/transactions?from=2026-01-01&to=2026-12-31", Json))!.Items;
-        Assert.All(txns.Where(t => t.Merchant == "STREAMCO.COM"), t => Assert.Equal(("Subscriptions", "User"), (t.CategoryName, t.CategorySource)));
-
-        // Future charges follow, and an unknown category or bill is turned away.
-        var card = (await c.GetFromJsonAsync<List<AccountDto>>("/api/accounts", Json))!.Single(a => a.Mask == "4321").Id;
-        await ImportAsync(c, card, ChaseCard, ["11/03/2026,11/04/2026,STREAMCO.COM,Entertainment,Sale,-17.99,"]);
-        txns = (await c.GetFromJsonAsync<TransactionListDto>("/api/transactions?from=2026-01-01&to=2026-12-31", Json))!.Items;
-        Assert.Equal("Subscriptions", txns.Single(t => t.Date == new DateOnly(2026, 11, 3)).CategoryName);
-        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/api/recurring/category", new MoveBillRequest(stream.Key, Guid.NewGuid()), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsJsonAsync("/api/recurring/category", new MoveBillRequest("NOPE", subs), Json)).StatusCode);
-    }
-
-    [Fact]
     public async Task A_phone_hears_about_a_bill_due_tomorrow_once_and_never_at_night()
     {
         var c = await HistoryAsync();
@@ -414,9 +389,9 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.NotFound, (await c.PutAsJsonAsync("/api/push/types/nope", new SmoothBudget.Api.Notifications.NotificationTypeRequest(false), Json)).StatusCode);
     }
     [Fact]
-    public async Task Each_bill_gets_its_own_line_once()
+    public async Task Each_bill_gets_its_own_line_always()
     {
-        // DECISIONS.md 279. A "Utilities" line holding two bills, water $40 and power $100, with a $150 limit you set.
+        // DECISIONS.md 279, 348. A "Utilities" line holding two bills, water $40 and power $100, with a $150 limit you set.
         var c = await NewUserAsync();
         var household = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.HouseholdId;
         var utilities = Guid.NewGuid();
@@ -452,8 +427,22 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
             // The $150 you set comes down by the $40 that moved out.
             Assert.Equal(110_00, (await db.Categories.SingleAsync(x => x.Id == utilities)).MonthlyLimitCents);
             Assert.Equal(4, await db.Transactions.CountAsync(t => t.HouseholdId == household && t.CategoryId == water.CategoryId));
-            Assert.NotNull((await db.Households.SingleAsync(h => h.Id == household)).BillLinesSplitUtc);
+
+            // Later, another bill's charges land in the water line (filed there by its merchant's history): the next
+            // refresh gives it a line of its own too. One bill per line is a standing rule, not a one-time cleanup.
+            var checking = await db.Accounts.SingleAsync(a => a.HouseholdId == household);
+            foreach (var m in new[] { 7, 8, 9, 10 })
+                db.Transactions.Add(new Transaction
+                {
+                    Id = Guid.NewGuid(), HouseholdId = household, AccountId = checking.Id, Date = new DateOnly(2026, m, 15), AmountCents = 25_00, Merchant = "TEST TRASH CO",
+                    Description = "TEST", Kind = TransactionKind.Purchase, CategoryId = water.CategoryId, CategorySource = CategorySource.User, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+                });
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Budget.AutoBudgetService>().RefreshAsync(household, default);
         }
+        var trash = (await Bills(c))!.Items.Single(b => b.Name.Contains("Trash", StringComparison.OrdinalIgnoreCase));
+        Assert.NotEqual(water.CategoryId, trash.CategoryId);
+        Assert.Equal((trash.Name, true), (trash.CategoryName, trash.InBillCategory));
 
         // Renaming the bill renames its line, and the other way round.
         Assert.True((await c.PutAsJsonAsync("/api/recurring", new RecurringUpdateRequest(water.Key, Name: "Water"), Json)).IsSuccessStatusCode);

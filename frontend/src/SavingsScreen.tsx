@@ -1,25 +1,22 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ApiError, budgetEditApi, savingsApi, savingsShare, type GoalFields, type SavingsGoal, type SavingsSummary } from './api'
+import { ApiError, savingsApi, type GoalFields, type SavingsGoal, type SavingsSummary } from './api'
 import { useResume } from './offline'
 import { CardLink, ErrorNotice, Loading, Page, PageHeader } from './ui'
 import { BUDGET_BACK } from './nav'
 import { AccountsCard } from './Accounts'
-import { centsToInput, formatCents, parseDollars } from './format'
-
-const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
-const formatMonth = (iso: string) => monthFmt.format(new Date(iso + 'T00:00:00Z'))
+import { centsToInput, formatCents, formatMonth, parseDollars } from './format'
+import { MonthlyAmount } from './MonthlyAmount'
 
 /**
  * The Savings tab (SPEC 4.5): what you've saved with a chart of it over the last year, each goal with progress from its
- * account's balance and a projected date at its share of the month's savings, and where each month's savings goes. How
- * much goes to savings at all is the one split in Budget's settings (DECISIONS.md 321).
+ * account's balance and a projected date at its account's monthly amount, and each account's monthly amount: Auto (its
+ * goals' pace, once your cards are paid off) or one you type (DECISIONS.md 344).
  */
 export default function SavingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [s, setS] = useState<SavingsSummary | null>(null)
   const [editing, setEditing] = useState<SavingsGoal | null | undefined>(undefined) // null = adding
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [split, setSplit] = useState<number | null>(null)
 
   const fail = useCallback(
     (e: unknown) => {
@@ -33,7 +30,6 @@ export default function SavingsScreen({ onSignedOut }: { onSignedOut: () => void
     try {
       setS(await savingsApi.summary())
       setError(null)
-      budgetEditApi.settings().then((b) => setSplit(savingsShare(b)), () => undefined)
     } catch (e) {
       fail(e)
     }
@@ -71,12 +67,49 @@ export default function SavingsScreen({ onSignedOut }: { onSignedOut: () => void
           <SavedCard s={s} />
           <AccountsCard section="savings" />
           {s.accounts.length > 0 && (
-            <PaymentSettings
-              key={s.accounts.map((a) => a.id + ':' + a.sharePercent).join()}
-              s={s}
-              split={split}
-              onSave={(shares) => act(() => savingsApi.setSplit(shares), 'Saved. Your pay tasks send each account its part.')}
-            />
+            <section aria-labelledby="monthly-h" className="mt-4 rounded-3xl neu p-5">
+              <h2 id="monthly-h" className="text-sm font-semibold">
+                Each month
+              </h2>
+              <p className="mt-0.5 text-xs text-ink-soft">
+                Planned this month: <span className="font-semibold text-ink tabular-nums">{formatCents(s.plannedCents)}</span>. Your cards come first, so Auto
+                starts saving once they’re paid off. Money left over is shared by{' '}
+                <a href="#/budget/plan" className="font-medium text-accent">
+                  Extra money ›
+                </a>
+              </p>
+              <ul className="mt-2 divide-y divide-ink/[0.07]">
+                {s.accounts.map((a) => {
+                  const goals = s.goals.filter((g) => g.accountId === a.id).map((g) => g.name)
+                  return (
+                    <li key={a.id} className="pt-2.5">
+                      <p className="flex items-baseline justify-between gap-3">
+                        <span className="truncate text-sm font-medium">
+                          {a.name}
+                          {a.mask && <span className="text-ink-faint"> ••{a.mask}</span>}
+                        </span>
+                        <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCents(a.balanceCents)}</span>
+                      </p>
+                      {goals.length > 0 && <p className="text-xs text-ink-soft">For {goals.join(', ')}</p>}
+                      <MonthlyAmount
+                        key={String(a.monthlyCents)}
+                        name={a.name}
+                        typedCents={a.monthlyCents}
+                        plannedCents={a.plannedCents}
+                        extraCents={a.extraCents}
+                        why={a.amountWhy}
+                        note={a.amountNote}
+                        onSave={async (typed) => {
+                          await savingsApi.setAmount(a.id, typed)
+                          setNotice(typed === null ? `${a.name} is on Auto.` : `${a.name}: ${formatCents(typed)} each month.`)
+                          await load()
+                        }}
+                      />
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
           )}
 
           <section aria-labelledby="goals-h" className="mt-6">
@@ -111,110 +144,6 @@ export default function SavingsScreen({ onSignedOut }: { onSignedOut: () => void
   )
 }
 
-/**
- * Payment settings (DECISIONS.md 314): where each month's savings goes, a whole percent for each savings account. Your pay
- * tasks send each account its part. With two accounts, changing one sets the other to the rest.
- */
-function PaymentSettings({ s, split, onSave }: { s: SavingsSummary; split: number | null; onSave: (shares: { accountId: string; percent: number }[]) => void }) {
-  const [pct, setPct] = useState<Record<string, string>>(() => Object.fromEntries(s.accounts.map((a) => [a.id, String(a.sharePercent)])))
-  const value = (id: string) => {
-    const n = Number(pct[id])
-    return Number.isInteger(n) && n >= 0 && n <= 100 ? n : null
-  }
-  const values = s.accounts.map((a) => value(a.id))
-  const total = values.reduce<number>((t, v) => t + (v ?? 0), 0)
-  const valid = values.every((v) => v !== null) && total === 100
-  const changed = s.accounts.some((a) => value(a.id) !== a.sharePercent)
-
-  function set(id: string, v: string) {
-    const next = { ...pct, [id]: v.replace(/[^0-9]/g, '').slice(0, 3) }
-    const n = Number(next[id])
-    if (s.accounts.length === 2 && next[id] !== '' && n <= 100) {
-      const other = s.accounts.find((a) => a.id !== id)!
-      next[other.id] = String(100 - n)
-    }
-    setPct(next)
-  }
-
-  const goalsIn = (id: string) => s.goals.filter((g) => g.accountId === id).map((g) => g.name)
-  return (
-    <section aria-labelledby="split-h" className="mt-4 rounded-3xl neu p-4">
-      <h2 id="split-h" className="text-sm font-semibold">
-        Payment settings
-      </h2>
-      <p className="mt-0.5 text-xs text-ink-soft">
-        {split !== null && <>Your split sends savings {split}% of what’s left after bills, spending and card minimums. </>}
-        This month: <span className="font-semibold text-ink">{formatCents(s.plannedCents)}</span>
-        {s.plannedCents > 0 && s.thisMonthCents >= s.plannedCents && ', what you’ve already moved'}.{' '}
-        <a href="#/budget/plan" className="font-medium text-accent">
-          Change the split ›
-        </a>
-      </p>
-      <p className="mt-1 text-xs text-ink-soft">Your pay tasks send each account its part.</p>
-      <ul className="mt-3 divide-y divide-ink/[0.07]">
-        {s.accounts.map((a) => {
-          const p = value(a.id) ?? 0
-          const goals = goalsIn(a.id)
-          return (
-            <li key={a.id} className="flex items-center gap-3 py-2.5">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">
-                  {a.name}
-                  {a.mask && <span className="text-ink-faint"> ••{a.mask}</span>}
-                </span>
-                <span className="block text-xs text-ink-soft">
-                  {s.plannedCents > 0 && `${formatCents(Math.round((s.plannedCents * p) / 100))} a month`}
-                  {s.plannedCents > 0 && goals.length > 0 && ' · '}
-                  {goals.length > 0 && `for ${goals.join(', ')}`}
-                </span>
-              </span>
-              {s.accounts.length === 1 ? (
-                <span className="shrink-0 text-sm font-semibold">All of it</span>
-              ) : (
-                <span className="flex w-20 shrink-0 items-center rounded-xl neu-inset px-2 py-1.5">
-                  <input
-                    aria-label={`${a.name}'s percent`}
-                    value={pct[a.id] ?? ''}
-                    onChange={(e) => set(a.id, e.target.value)}
-                    inputMode="numeric"
-                    className="w-full bg-transparent text-right text-base tabular-nums outline-none"
-                  />
-                  <span className="pl-0.5 text-sm text-ink-soft">%</span>
-                </span>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      {s.accounts.length === 1 && <p className="mt-1 text-xs text-ink-faint">Add another savings account to split it between them.</p>}
-      {s.accounts.length > 1 && !valid && (
-        <p role="alert" className="mt-1 text-xs text-danger">
-          These add up to {total}%. Make it 100%.
-        </p>
-      )}
-      {changed && (
-        <div className="mt-3 flex gap-3">
-          <button
-            type="button"
-            onClick={() => setPct(Object.fromEntries(s.accounts.map((a) => [a.id, String(a.sharePercent)])))}
-            className="flex-1 rounded-2xl neu py-3 text-sm font-semibold text-ink-soft"
-          >
-            Reset
-          </button>
-          <button
-            type="button"
-            disabled={!valid}
-            onClick={() => onSave(s.accounts.map((a) => ({ accountId: a.id, percent: value(a.id) ?? 0 })))}
-            className="flex-1 rounded-2xl bg-primary shadow-neu-sm py-3 text-sm font-semibold text-primary-ink disabled:opacity-50"
-          >
-            Save
-          </button>
-        </div>
-      )}
-    </section>
-  )
-}
-
 function GoalCard({ g, onOpen }: { g: SavingsGoal; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="block w-full rounded-3xl neu p-4 text-left">
@@ -234,9 +163,12 @@ function GoalCard({ g, onOpen }: { g: SavingsGoal; onOpen: () => void }) {
           <>
             On track for <span className="font-medium text-ink-soft">{formatMonth(g.projectedDate)}</span> at {formatCents(g.monthlyCents)} a month
             {g.monthlySource === 'pace' ? ' (your pace lately)' : ''}
+            {g.targetDate && g.projectedDate > g.targetDate && <span className="font-medium text-gold-ink"> · wanted by {formatMonth(g.targetDate)}</span>}
           </>
         ) : (
-          <span className="text-gold-ink">No savings planned for it this month, so no date yet</span>
+          <span className="text-gold-ink">
+            No savings planned for it this month, so no date yet{g.targetDate ? ` · wanted by ${formatMonth(g.targetDate)}` : ''}
+          </span>
         )}
         {g.accountName ? ` · in ${g.accountName}` : ' · tracked by hand'}
       </p>
@@ -359,6 +291,7 @@ function GoalSheet({
   const [target, setTarget] = useState(goal ? centsToInput(goal.targetCents) : '')
   const [accountId, setAccountId] = useState<string>(goal ? (goal.accountId ?? '') : (accounts[0]?.id ?? ''))
   const [saved, setSaved] = useState(goal?.manualSavedCents != null ? centsToInput(goal.manualSavedCents) : '')
+  const [by, setBy] = useState(goal?.targetDate ? goal.targetDate.slice(0, 7) : '')
   const [err, setErr] = useState<string | null>(null)
 
   function submit(e: FormEvent) {
@@ -368,7 +301,7 @@ function GoalSheet({
     if (!name.trim()) return setErr('Give it a name.')
     if (t === null || t <= 0) return setErr('Enter the target, like 1000.')
     if (!accountId && sv === null) return setErr('Enter what you’ve saved so far in dollars.')
-    onSave({ name: name.trim(), targetCents: t, accountId: accountId || null, manualSavedCents: sv })
+    onSave({ name: name.trim(), targetCents: t, accountId: accountId || null, manualSavedCents: sv, targetDate: by ? `${by}-01` : null })
   }
 
   return (
@@ -410,8 +343,14 @@ function GoalSheet({
             <Money value={saved} onChange={setSaved} label="Saved so far" />
           </label>
         )}
+        <label className="mt-4 block">
+          <span className="text-sm font-medium text-ink-soft">Reach it by (optional)</span>
+          <input type="month" value={by} onChange={(e) => setBy(e.target.value)} className={inputCls} />
+        </label>
         <p className="mt-4 text-xs text-ink-soft">
-          Each month it gets its account’s part of your savings, after the goals before it in that account are reached.
+          {goal?.isStarter
+            ? 'On Auto, its account builds this over 6 months, or by the date you pick, once your cards are paid off.'
+            : 'On Auto, its account saves what’s left over the months to this date, once your cards are paid off. No date: Auto plans nothing for it, but money left over can still go there.'}
         </p>
         {err && (
           <p role="alert" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">

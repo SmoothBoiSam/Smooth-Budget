@@ -47,11 +47,5 @@ public static class RecurringEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["billKey"] = ["Pick a bill, or name a new one."] });
             return await svc.FileChargeAsBillAsync(ctx.User.HouseholdId(), req, ct) is { } r ? Results.Ok(r) : Results.NotFound();
         });
-
-        // File a bill under a different category (DECISIONS.md 146).
-        g.MapPost("/category", async (MoveBillRequest req, HttpContext ctx, RecurringService svc, CancellationToken ct) =>
-            await svc.MoveToCategoryAsync(ctx.User.HouseholdId(), req.Key ?? "", req.CategoryId, ct) is { } r
-                ? Results.Ok(new { r.CategoryId, r.Name })
-                : Results.NotFound());
     }
 }

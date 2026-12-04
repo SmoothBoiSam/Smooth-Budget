@@ -23,22 +23,23 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - Pull to refresh.
 - Rows for **Breakdown**, **Debit**, **Debt**, **Savings**, **Income**, **Transactions** and **Accounts**:
   - **Breakdown:**
-    - Spending categories, bills (one line each), debt payments and savings, each with spent vs limit and a "Maxed" state.
+    - Spending categories, bills (one bill per line, always: bills never share a category), debt payments and savings, each with spent vs limit and a "Maxed" state.
     - The **automatic budget** proposes limits from your history and your expected pay. It squeezes the least important spending first when a month brings in less. Limits you set yourself stay.
-    - Budget settings (the gear): **Extra money**, one savings/debt split for what's left each month after bills, spending and card minimums (and for anything unspent when a month closes); income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
+    - Every card, loan and savings account has a **monthly amount**: one you type, which is always planned, or **Auto**. Auto plans a card's minimum, or enough to pay it off by a date you pick (counting its APR); a loan's payment; and, once no card carries a balance, savings for the rainy-day fund (over 6 months) and goals with a date. When Auto doesn't fit it says so ("Goal moves to Aug"). A plan beyond the month's money shows on Home and is never cut on its own.
+    - Budget settings (the gear): **Extra money**, how the money your budget doesn't plan is shared: Auto (the highest-APR card first, then savings goals by how far behind each is) or your own percent for each card, loan and savings account, saved only when they add up to 100%. Each paycheck sends its share, and anything unspent when a month closes is shared the same way. It says when your percentages cost more interest than paying the highest rate first. Also income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
   - **Income:** your paychecks. Import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
     - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
     - A pay period starts when its paycheck actually lands.
     - Past and expected income, including bonuses you expect.
   - **Debit:** checking and cash.
   - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in Accounts, where cards and loans are added and edited.
-    - The payoff engine uses Avalanche by default and compares Snowball. It shows a debt-free date and a payoff chart under a line at your cards' total credit limit. **Payment settings** picks Avalanche or Snowball and shows the extra each month, the debt side of the split.
-  - **Savings:** balances, counting transfers still on their way in. Goals with projected dates from their account's share of the month's savings, a rainy-day fund, and a 12-month chart. **Payment settings** shows the savings side of the split and divides it between your savings accounts by percent, and the pay period tasks send each its part.
+    - **Credit**: what your cards owe against their combined limit, with a chart up to that limit: the total and each card as its own line, the last year solid and this month's amounts carried forward dashed. **Loans** gets the same card when you have any; loans never count toward the credit limit. Each card and loan shows its monthly amount box.
+  - **Savings:** balances, counting transfers still on their way in. Goals with an optional date and projected dates from their account's monthly amount, a rainy-day fund, and a 12-month chart. Each savings account has its monthly amount box, and the pay period tasks send each its part.
   - **Transactions:** every transaction, with search.
   - **Accounts:** every account by kind, with where its numbers come from (its bank, uploads, or you), its balance, and anything it needs from you. Add one: connect a bank through Plaid, add one you upload CSVs for (Chase checking, Chase credit, Apple Card), or track one yourself with a balance you update, or add a loan. A new card asks what it owes today; its later charges and payments count from there. A card's page and a loan's page hold its payoff details: what it owes, APR, minimum, due day, limit, and leaving it out of the plan. Bank connections and uploaded files are here too.
-    - Each account has its own page: a **nickname** used everywhere in place of its bank name and last four digits, its kind (checking and savings can swap, and its transfers are filed again), the balance of one the bank doesn't sync, when it last synced, its uploads with undo, its transactions, its savings share and goals or a card's APR, minimum and due day, and **Count in budget**.
+    - Each account has its own page: a **nickname** used everywhere in place of its bank name and last four digits, its kind (checking and savings can swap, and its transfers are filed again), the balance of one the bank doesn't sync, when it last synced, its uploads with undo, its transactions, its monthly amount and goals or a card's APR, minimum and due day, and **Count in budget**.
     - Disconnecting a bank asks whether to keep its accounts as closed history, keep tracking them, or delete them.
-    - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Debt, Savings and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its savings share and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
+    - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Debt, Savings and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its percent of the extra money and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
 
 **Pets** (Smooth Pets), with its own pages under `#/pets`:
 - **Up next:** care that's due, overdue or coming in the next few days, with a **Done** button on what's due.
@@ -219,10 +220,10 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Home | `Program.cs`, `Home/` | `GET /api/home/summary`: Left to Spend, Safe to Spend, the month overview, notices, sync health |
 | Accounts | `Accounts/` | Accounts and balances, Debit, nicknames, closing, reopening and deleting an account |
 | Transactions | `Transactions/TransactionEndpoints.cs` | Search, Review, filing a transaction, merchant rules, income |
-| Budget | `Budget/BudgetEndpoints.cs` | Categories, the summary, the automatic budget and generator, month close and sweeps, settings |
+| Budget | `Budget/BudgetEndpoints.cs` | Categories, the summary, the automatic budget and generator, month close and sweeps, settings (`/api/settings/extra`: the extra money percentages) |
 | Bills | `Bills/RecurringEndpoints.cs` | Bills and subscriptions found from your transactions |
-| Debt | `Debt/DebtEndpoints.cs` | Cards and loans, the payoff plan, interest |
-| Savings | `Savings/` | Savings accounts, goals, the split between accounts |
+| Debt | `Debt/DebtEndpoints.cs` | Cards and loans, Credit and Loans with their projections, each one's monthly amount, interest |
+| Savings | `Savings/` | Savings accounts with their monthly amounts, goals |
 | Payday | `Payday/PaydayEndpoints.cs` | Schedules, pay stubs, the withholding model, pay rules, expected income, the next checks and their tasks |
 | People | `Shared/SharedEndpoints.cs`, `Shared/Sharing.cs` | People (the routes keep the name `friends`), invites, shared costs and settle-up; `GET /api/shared/friends/{id}/sharing`, `PUT …/sharing/{app}` (`{on}`) and `POST …/sharing/{app}/answer` (`{accept}`) for what linked people share |
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |

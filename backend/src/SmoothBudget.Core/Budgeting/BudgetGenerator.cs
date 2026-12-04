@@ -36,8 +36,10 @@ public sealed record BudgetProposal(
     long PartnerCents = 0,
     IReadOnlyList<long>? MonthlyPartnerCents = null,
     // Every card's minimum payment this month (interest included), when the minimums are known: in a tight month the card
-    // lines can drop to this and no lower (DECISIONS.md 226).
-    long? CardMinimumsCents = null);
+    // lines can drop to this and no lower (DECISIONS.md 226). Loan payments and amounts you typed are in it too (344).
+    long? CardMinimumsCents = null,
+    // Each card's, loan's and savings account's part of the month (DECISIONS.md 344).
+    MonthlyAmountsResult? Amounts = null);
 
 /// <summary>
 /// Proposes a budget from the last few complete budget months (SPEC section 6.1):
@@ -73,7 +75,7 @@ public static class BudgetGenerator
         IReadOnlyList<Debt.DebtInput>? cardDebts = null,
         IReadOnlyList<CurrentBill>? currentBills = null,
         long? fixedPartnerCents = null,
-        SavingsPlan? savings = null,
+        MoneyPlan? money = null,
         BudgetOverrides? overrides = null)
     {
         var locked = overrides?.LockedLimits ?? new Dictionary<Guid, long>();
@@ -165,52 +167,60 @@ public static class BudgetGenerator
             return new ProposedLimit(c.Id, c.Name, c.Type, c.CurrentLimitCents, median, proposed, why, monthly, c.Priority);
         }).ToList();
 
-        // Milestone 5 (DECISIONS.md 89): with your cards' minimums known, the card-payment category is the sum of the
-        // minimums plus extra from what's left after everything else, sent to the highest-APR card.
-        // DECISIONS.md 321: what's left is shared by one split, your savings percent to the savings line and the rest to the
-        // cards. No card debt: all of it to savings; no savings line: all of it to the cards.
-        var owed = (cardDebts ?? []).Where(d => d.BalanceCents > 0).ToList();
+        // DECISIONS.md 344 (replacing 89 and 321): every card, loan and savings account has a monthly amount, one you typed
+        // or Auto (a card's minimum, or enough to pay it off by its date; a loan's payment; a goal's pace once the cards are
+        // paid off). What's left is set aside and shared by your percentages. The card line is the cards' and loans' part,
+        // the savings line the savings accounts'. See MonthlyAmounts. Without a plan of accounts (the tests, and a household
+        // with nothing set up), the cards are all Auto with the percentages on Auto: the minimums plus the rest to the
+        // highest APR, as before.
         var cardCategory = proposals.FirstOrDefault(p => p.Type == CategoryType.DebtPayment && !locked.ContainsKey(p.CategoryId));
-        var savingsCategory = savings is not null ? proposals.FirstOrDefault(p => p.Type == CategoryType.SavingsTransfer && !locked.ContainsKey(p.CategoryId)) : null;
-        var debtStep = owed.Count > 0 && cardCategory is not null;
+        var savingsCategory = money is null ? null : proposals.FirstOrDefault(p => p.Type == CategoryType.SavingsTransfer && !locked.ContainsKey(p.CategoryId));
+        var plan = money ?? new MoneyPlan(months.Count > 0 ? months[^1].Start.AddMonths(1) : default,
+            (cardDebts ?? []).Select(d => new MoneyAccount(d.Id, d.Name, MoneyKind.Card, d.BalanceCents, d.AprBps, d.MinimumCents)).ToList(), true);
+        // A line you set yourself (or none at all) isn't the plan's to fill: its accounts sit this month out.
+        var accounts = plan.Accounts.Where(a => a.IsDebt ? cardCategory is not null : savingsCategory is not null).ToList();
+        var debtStep = cardCategory is not null && accounts.Any(a => a.IsDebt && a.BalanceCents > 0);
         long? cardMinimums = null;
+        MonthlyAmountsResult? amounts = null;
         if ((n > 0 || overrides?.IncomeCents is not null) && (debtStep || savingsCategory is not null))
         {
-            var allMinimums = debtStep ? owed.Sum(d => Math.Min(d.MinimumCents, d.BalanceCents)) : 0;
-            if (debtStep) cardMinimums = allMinimums;
+            var owedCards = (cardDebts ?? []).Where(d => d.BalanceCents > 0).ToList();
+            var allMinimums = accounts.Where(a => a.Kind == MoneyKind.Card).Sum(a => Math.Min(Math.Max(0, a.MinimumCents), Math.Max(0, a.BalanceCents)));
             // DECISIONS.md 172: a card's minimum payment includes the month's interest, and that interest already has its own
-            // bill line (Card interest). Counting it in both would plan it twice, so the card-payment line is the minimums
-            // less the interest; the payday plan adds it back when it sends the payment to the card.
+            // bill line (Card interest). Counting it in both would plan it twice, so the card line leaves it out; the payday
+            // plan adds it back when it sends the payment to the card.
             var interestLine = proposals.FirstOrDefault(p => CardInterest.IsInterestCategory(p.Name, p.Type));
             var interestInMinimums = debtStep && interestLine is not null
-                ? Math.Min(allMinimums, Math.Min(interestLine.ProposedCents, CardInterest.Expected(owed).Sum(x => x.Cents)))
+                ? Math.Min(allMinimums, Math.Min(interestLine.ProposedCents, CardInterest.Expected(owedCards).Sum(x => x.Cents)))
                 : 0;
-            var minimums = allMinimums - interestInMinimums;
-            var others = proposals.Where(p => p != savingsCategory && (!debtStep || p != cardCategory)).Sum(p => p.ProposedCents);
-            var left = Math.Max(0, income + partner - others - minimums);
-            var share = savingsCategory is null ? 0 : !debtStep ? 100 : Math.Clamp(savings!.SavingsPercent, 0, 100);
-            var toSavings = left * share / 100; // rounded down; the odd cents go to the cards
-            var toDebt = debtStep ? left - toSavings : 0;
+            // With no card owed, the card line keeps what it had (its usual amount) and counts like any other line.
+            var others = proposals.Where(p => p != savingsCategory && (p != cardCategory || !debtStep)).Sum(p => p.ProposedCents);
+            amounts = MonthlyAmounts.Plan(income + partner - others + interestInMinimums, accounts, plan.Month, plan.AutoPercents);
+            var byId = accounts.ToDictionary(a => a.Id);
+            // In a tight month the card lines come down to this and no lower: minimums, loan payments and amounts you typed.
+            if (debtStep)
+                cardMinimums = amounts.Accounts.Where(a => a.Kind != MoneyKind.Savings)
+                    .Sum(a => a.Auto ? Math.Min(Math.Max(0, byId[a.Id].MinimumCents), Math.Max(0, byId[a.Id].BalanceCents)) : a.PlannedCents);
 
+            string Parts(IEnumerable<AccountAmount> list) => string.Join(", ", list.Where(a => a.TotalCents > 0).Select(a => $"{a.Name} {Money(a.TotalCents)}"));
+            string SetAside(long cents) => cents > 0 ? $" That includes {Money(cents)} of the money left over, shared by your percentages." : "";
             if (debtStep)
             {
-                var target = Debt.DebtPayoff.Order(owed, owed.ToDictionary(d => d.Id, d => d.BalanceCents), Debt.DebtStrategy.Avalanche).First();
-                var why = (interestInMinimums > 0
-                              ? $"Your card minimums add up to {Money(allMinimums)}. {Money(interestInMinimums)} of that is interest, already on the {interestLine!.Name} line, so {Money(minimums)} here"
-                              : $"Your card minimums add up to {Money(minimums)}")
-                          + (toDebt > 0
-                              ? $", plus {Money(toDebt)} extra to {target.Name} ({target.AprBps / 100m:0.##}% APR, the highest): "
-                                + (share > 0 ? $"{100 - share}% of the {Money(left)} left after bills, spending and minimums, as your split says." : $"all of the {Money(left)} left after bills, spending and minimums.")
-                              : left > 0 ? ". Your split sends what's left after bills, spending and minimums to savings." : ". Nothing is left over for extra this month.");
-                proposals[proposals.IndexOf(cardCategory!)] = cardCategory! with { ProposedCents = minimums + toDebt, Explanation = why };
+                var debts = amounts.Accounts.Where(a => a.Kind != MoneyKind.Savings).ToList();
+                var line = Math.Max(0, amounts.DebtCents - interestInMinimums);
+                var why = (line + interestInMinimums == 0 ? "Nothing to pay this month." : $"{Parts(debts)}.")
+                          + (interestInMinimums > 0 ? $" {Money(interestInMinimums)} of the minimums is interest, already on the {interestLine!.Name} line, so it's left out here." : "")
+                          + SetAside(debts.Sum(a => a.ExtraCents));
+                proposals[proposals.IndexOf(cardCategory!)] = cardCategory! with { ProposedCents = line, Explanation = why };
             }
             if (savingsCategory is not null)
             {
-                var why = left == 0 ? "Nothing is left for savings this month after bills, spending" + (debtStep ? " and card minimums." : ".")
-                    : !debtStep ? $"All of the {Money(left)} left after bills and spending: there's no card debt to pay down."
-                    : toSavings > 0 ? $"{share}% of the {Money(left)} left after bills, spending and card minimums, as your split says."
-                    : "Your split sends what's left after bills, spending and card minimums to your cards.";
-                proposals[proposals.IndexOf(savingsCategory)] = savingsCategory with { ProposedCents = toSavings, Explanation = why };
+                var saving = amounts.Accounts.Where(a => a.Kind == MoneyKind.Savings).ToList();
+                var why = amounts.SavingsCents > 0 ? $"{Parts(saving)}.{SetAside(saving.Sum(a => a.ExtraCents))}"
+                    : saving.Any(a => a.Note == "Waits for your cards") ? "Nothing this month: your cards come first, and savings starts once they're paid off."
+                    : amounts.SetAsideCents == 0 ? "Nothing is left for savings this month after bills, spending and your cards."
+                    : "Nothing planned for savings this month.";
+                proposals[proposals.IndexOf(savingsCategory)] = savingsCategory with { ProposedCents = amounts.SavingsCents, Explanation = why };
             }
         }
 
@@ -222,7 +232,7 @@ public static class BudgetGenerator
             n, income,
             overrides?.IncomeExplanation ?? (n == 0 ? "No complete months of history yet." : $"Your median monthly income over {Months(n)}: paychecks and other deposits."),
             incomeByMonth, proposals, allocated, income + partner - allocated, allocated > income + partner, uncategorized,
-            partner, partnerByMonth, cardMinimums);
+            partner, partnerByMonth, cardMinimums, amounts);
     }
 
     /// <summary>The middle value; for an even count, the average of the two middle values rounded half up.</summary>

@@ -283,13 +283,16 @@ public class PayEngineTests
     }
 
     [Fact]
-    public void Every_card_gets_its_minimum_before_the_extra_goes_to_the_target()
+    public void Every_card_gets_its_minimum_before_the_extra_is_shared()
     {
         CardMinimum visa = new("debt:visa", "Test Visa", 25_00), store = new("debt:store", "Test Store Card", 35_00);
-        // $200 this check: both minimums ($60), and the other $140 on the target (say the Visa has the higher APR).
-        var split = PaydayPlan.SplitCardPayment(200_00, [visa, store], "debt:visa");
-        Assert.Equal([("debt:visa", 165_00L, 140_00L), ("debt:store", 35_00L, 0L)], split.Select(s => (s.Card.Key, s.Cents, s.ExtraCents)));
+        // $200 this check: both minimums ($60), and the other $140 as the month's amounts share it (DECISIONS.md 344):
+        // here the Visa gets $300 beyond its minimum this month and the store card $100, so 3 to 1.
+        var split = PaydayPlan.SplitCardPayment(200_00, [visa, store], [300_00, 100_00]);
+        Assert.Equal([("debt:visa", 130_00L, 105_00L), ("debt:store", 70_00L, 35_00L)], split.Select(s => (s.Card.Key, s.Cents, s.ExtraCents)));
+        // Nothing beyond the minimums planned: the extra goes to the first.
+        Assert.Equal([165_00L, 35_00L], PaydayPlan.SplitCardPayment(200_00, [visa, store], [0, 0]).Select(s => s.Cents));
         // A payment smaller than the minimums still lists every minimum in full; nothing extra.
-        Assert.Equal([25_00L, 35_00L], PaydayPlan.SplitCardPayment(40_00, [visa, store], "debt:visa").Select(s => s.Cents));
+        Assert.Equal([25_00L, 35_00L], PaydayPlan.SplitCardPayment(40_00, [visa, store], [1, 1]).Select(s => s.Cents));
     }
 }

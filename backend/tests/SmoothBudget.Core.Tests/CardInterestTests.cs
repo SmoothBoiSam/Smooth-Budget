@@ -99,12 +99,13 @@ public class CardInterestTests
         // DECISIONS.md 172: the Visa's $60 minimum includes about $41.65 of interest, already on the Card interest line.
         var card = Guid.NewGuid();
         GeneratorCategory[] cats = [.. Cats, new(card, "Credit card payment", CategoryType.DebtPayment, CategoryPriority.Medium, 0)];
-        // Everything left over goes to the card and the plan uses exactly the month's money, not more.
+        // What's left goes to the card, up to what pays it off ($2,000 plus the month's $41.65 of interest); the rest stays unplanned.
         var all = BudgetGenerator.Propose(ThreeMonths, cats, History(), hasCardDebt: true, cardDebts: [Visa]);
         var line = all.Categories.Single(c => c.CategoryId == card);
-        Assert.StartsWith("Your card minimums add up to $60.00. $41.65 of that is interest, already on the Card interest line, so $18.35 here, plus $", line.Explanation);
-        Assert.Equal((all.IncomeCents, 0L), (all.AllocatedCents, all.UnallocatedCents));
-        Assert.Equal(3_000_00 - 400_00 - 41_65, line.ProposedCents);
+        Assert.StartsWith("Visa $", line.Explanation);
+        Assert.Contains(". $41.65 of the minimums is interest, already on the Card interest line, so it's left out here.", line.Explanation);
+        Assert.Equal(2_000_00, line.ProposedCents);
+        Assert.Equal(3_000_00 - 400_00 - 41_65 - 2_000_00, all.UnallocatedCents);
     }
 
     [Fact]

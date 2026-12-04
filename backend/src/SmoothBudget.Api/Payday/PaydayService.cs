@@ -496,9 +496,11 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         string Has(Account a) => $"{AccountNames.Short(a)} has {PayEngine.Dollars(Known(a) ?? 0)}"
                                  + (a.PlaidAccountId is null ? " going by your last import" : pendingBy.GetValueOrDefault(a.Id) != 0 ? " counting pending" : "");
         string Label(Account a) => AccountNames.Label(a);
-        // Where the savings goes (Savings → Payment settings, DECISIONS.md 314): all to the first savings account, or split.
-        var savingsShares = Savings.SavingsSplit.Shares(accounts);
-        var savingsAccount = savingsShares.Select(s => Label(s.Account)).FirstOrDefault() ?? "savings";
+        // Each card's, loan's and savings account's part of the month's lines (DECISIONS.md 344): its monthly amount, typed or
+        // Auto, and its share of the money set aside, as the budget plans them.
+        var moneyPlan = await Budget.MoneyPlans.LoadAsync(db, householdId, c.Calendar.MonthContaining(c.Today).Label, ct);
+        var savingsPlan = moneyPlan.Accounts.Where(a => a.Kind == MoneyKind.Savings).ToList();
+        var savingsAccount = savingsPlan.Select(a => a.Name).FirstOrDefault() ?? "savings";
         var cards = everyAccount.Where(a => a.Type == AccountType.CreditCard).SelectMany(a => new[] { a.Name, Label(a), AccountNames.Imported(a) }).ToHashSet();
         var categories = await db.Categories.AsNoTracking().Where(x => x.HouseholdId == householdId && !x.IsHidden).ToListAsync(ct);
         var debts = await db.DebtAccounts.AsNoTracking().Include(d => d.Account).Where(d => d.HouseholdId == householdId && !d.IsHidden && d.BalanceCents > 0).ToListAsync(ct);
@@ -546,14 +548,11 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             }
             return (arrived.Sum(m => -m.AmountCents) + sent, by);
         }
-        var snowball = c.Household.DebtStrategy == DebtStrategy.Snowball;
-        var targetDebt = (snowball
-            ? debts.OrderBy(d => d.BalanceCents)
-            : debts.OrderByDescending(d => d.AprBps ?? 0).ThenByDescending(d => d.BalanceCents)).FirstOrDefault();
         string DebtLabel(DebtAccount d) => d.Account is { } a ? Label(a) : d.Name;
-        var target = targetDebt is null ? "your card" : DebtLabel(targetDebt);
-        // With minimums known, each card gets its own line: its minimum, plus the extra on the target (DECISIONS.md 155).
-        var withMinimums = debts.Where(d => d.MinimumPaymentCents > 0 || d == targetDebt).OrderByDescending(d => d == targetDebt).ThenBy(d => d.Name).ToList();
+        // A month's lines shared out to each account (DECISIONS.md 344), worked out once per month.
+        var partsByMonth = new Dictionary<DateOnly, Dictionary<Guid, long>>();
+        Dictionary<Guid, long> Parts(DateOnly monthStart) => partsByMonth.TryGetValue(monthStart, out var got) ? got
+            : partsByMonth[monthStart] = Budget.MoneyPlans.ForLines(moneyPlan, DebtMonthly(monthStart), SavingsMonthly(monthStart));
         var items = (await recurring.SummaryAsync(householdId, ct)).Items
             .Where(i => i.Status is not ("possiblyCanceled" or "canceled") && !cards.Contains(i.AccountName)).ToList();
         var sweeps = await db.SweepTasks.AsNoTracking().Where(s => s.HouseholdId == householdId)
@@ -696,7 +695,6 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                     : own <= 0 ? $"The month's {whole} {what}, all from this check: {name} pays for it."
                     : $"{PayEngine.Dollars(own)} is this check's share of the month's {whole} {what}, plus {PayEngine.Dollars(bonus)} that {name} pays for.";
             }
-            string WhyWithGone(string text, long before) => text + Gone(before, "the month's card payments");
 
             // Bills still to come before the next payday (for the current check: from today, since paid ones are done).
             // A bill your partner's fixed contribution goes toward (rent) still needs all of it in the account when it's
@@ -723,24 +721,27 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             }).ToList();
             var debtShare = Split(debtMonthly, debtExtra, debtBefore);
             var transfers = new List<PlanTransfer>();
-            if (withMinimums.Count > 1)
+            // Each card and loan gets its minimum's share, then the rest of this check's payment in proportion to what each
+            // gets beyond its minimum this month: its amount and its share of the money set aside (DECISIONS.md 155, 344).
+            var parts = Parts(month.Start);
+            long Beyond(DebtAccount d) => Math.Max(0, parts.GetValueOrDefault(d.Id) - Math.Min(d.MinimumPaymentCents ?? 0, d.BalanceCents));
+            var paying = debts.Where(d => d.MinimumPaymentCents > 0 || Beyond(d) > 0).OrderByDescending(Beyond).ThenBy(d => d.Name).ToList();
+            if (paying.Count > 1)
             {
                 var split = PaydayPlan.SplitCardPayment(debtShare,
-                    withMinimums.Select(d => new CardMinimum($"debt:{d.Id}", DebtLabel(d), MinimumShare(d, pay))).ToList(),
-                    $"debt:{targetDebt!.Id}");
-                var why = snowball ? "smallest balance" : "highest interest";
+                    paying.Select(d => new CardMinimum($"debt:{d.Id}", DebtLabel(d), MinimumShare(d, pay))).ToList(), paying.Select(Beyond).ToList());
                 var checkShare = inMonth.Count > 1 ? " (this check's share)" : "";
-                transfers.AddRange(split.Select(s => s.Card.Key == $"debt:{targetDebt.Id}"
-                    ? new PlanTransfer(s.Card.Key, s.ExtraCents > 0 ? "Minimum + extra" : "Minimum payment", s.Cents, s.Card.Destination,
-                        WhyWithGone(s.ExtraCents > 0
-                            ? $"The {PayEngine.Dollars(s.Card.MinimumCents)} minimum{checkShare}, plus {PayEngine.Dollars(s.ExtraCents)} extra ({why})."
-                            : $"The minimum{checkShare}. Extra goes here first ({why}).", debtBefore))
-                    : new PlanTransfer(s.Card.Key, "Minimum payment", s.Cents, s.Card.Destination,
-                        $"Just the minimum{checkShare}. Extra goes to {target} first.")));
+                transfers.AddRange(split.Select((s, k) => new PlanTransfer(s.Card.Key, s.ExtraCents > 0 ? "Minimum + extra" : "Minimum payment", s.Cents, s.Card.Destination,
+                    (s.ExtraCents > 0
+                        ? $"The {PayEngine.Dollars(s.Card.MinimumCents)} minimum{checkShare}, plus {PayEngine.Dollars(s.ExtraCents)} more: its part of this month's amounts for your cards and loans."
+                        : $"The minimum{checkShare}.") + (k == 0 ? Gone(debtBefore, "the month's card payments") : ""))));
             }
             else
-                transfers.Add(new("debt", "Card payment", debtShare, target,
+            {
+                var only = paying.FirstOrDefault() ?? debts.OrderByDescending(Beyond).FirstOrDefault();
+                transfers.Add(new("debt", only is { AccountId: null } ? "Loan payment" : "Card payment", debtShare, only is null ? "your card" : DebtLabel(only),
                     Why("card payment", debtMonthly, debtExtra, debtBefore)));
+            }
 
             // The check you're on pays off what you charged between the last payday and this one. The next check shows
             // what you've charged since this payday so far. It comes from the spending money still in checking (you spent
@@ -767,15 +768,17 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                     .Select(s => new PlanTransfer($"sweep:{s.Id}", "Last month's leftover", s.AmountCents, AccountNames.Current(everyAccount, s.Destination), "Left over from last month.")));
             var toSave = Split(savingsMonthly, savingsMonthly, saveBefore);
             var saveWhy = Why("savings", savingsMonthly, savingsMonthly, saveBefore);
-            if (savingsShares.Count <= 1)
-                transfers.Add(new("savings", "Savings", toSave, savingsAccount, saveWhy));
+            // Split between accounts (DECISIONS.md 314, 344): a move to each, in proportion to its part of the month's savings.
+            var receiving = savingsPlan.Where(a => parts.GetValueOrDefault(a.Id) > 0).ToList();
+            if (receiving.Count <= 1)
+                transfers.Add(new("savings", "Savings", toSave, receiving.FirstOrDefault()?.Name ?? savingsAccount, saveWhy));
             else
             {
-                // Split between accounts (DECISIONS.md 314): a move to each, its percent of this check's savings.
-                var parts = Savings.SavingsSplit.Divide(toSave, savingsShares.Select(s => (long)s.Percent).ToList());
-                for (var k = 0; k < savingsShares.Count; k++)
-                    transfers.Add(new($"savings:{savingsShares[k].Account.Id}", "Savings", parts[k], Label(savingsShares[k].Account),
-                        $"{saveWhy} {savingsShares[k].Percent}% of it goes here."));
+                var whole = receiving.Sum(a => parts[a.Id]);
+                var pieces = MoneySplit.Divide(toSave, receiving.Select(a => parts[a.Id]).ToList());
+                for (var k = 0; k < receiving.Count; k++)
+                    transfers.Add(new($"savings:{receiving[k].Id}", "Savings", pieces[k], receiving[k].Name,
+                        $"{saveWhy} {PayEngine.Dollars(parts[receiving[k].Id])} of the month's {PayEngine.Dollars(whole)} goes here."));
             }
 
             var net = landedNet ?? f.NetCents;

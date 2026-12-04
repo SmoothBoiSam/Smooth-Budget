@@ -60,3 +60,7 @@ export const isMaxed = (spentCents: number, leftCents: number) => spentCents > 0
 
 /** A spending category's bar color: red when it's maxed, else by its health. */
 export const spendingBar = (health: Health, spentCents: number, leftCents: number) => (isMaxed(spentCents, leftCents) ? 'bg-danger' : healthBar[health])
+
+const monthFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+/** "2027-08-01" -> "Aug 2027". */
+export const formatMonth = (iso: string) => monthFmt.format(new Date(iso + 'T00:00:00Z'))

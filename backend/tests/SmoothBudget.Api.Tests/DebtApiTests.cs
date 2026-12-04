@@ -26,8 +26,8 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         return (client, (await reg.Content.ReadFromJsonAsync<MeResponse>(Json))!.HouseholdId);
     }
 
-    private static async Task<DebtSummaryDto> Summary(HttpClient c, string query = "") =>
-        (await c.GetFromJsonAsync<DebtSummaryDto>("/api/debt" + query, Json))!;
+    private static async Task<DebtSummaryDto> Summary(HttpClient c) =>
+        (await c.GetFromJsonAsync<DebtSummaryDto>("/api/debt", Json))!;
 
     private static Task<HttpResponseMessage> Put(HttpClient c, DebtDto d, long? balance, int? apr, long? min, int? due = null, long? limit = null) =>
         c.PutAsJsonAsync($"/api/debt/{d.Id}", new DebtRequest(d.Name, balance, apr, min, due, limit, null), Json);
@@ -41,70 +41,64 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         var s = await Summary(c);
         var card = Assert.Single(s.Debts);
         Assert.Equal((true, 0L, false), (card.IsCard, card.BalanceCents, card.BalanceFromBank)); // a CSV card: no balance from a bank yet
-        Assert.Null(s.Plan); // nothing complete yet
+        Assert.Null(s.Credit!.PaidOffBy); // nothing owed yet
+        Assert.Null(s.Loans);
 
-        // A CSV-only card: you enter the balance too. $5,000 at 18% paying $150 → 47 months (the amortization example).
+        // A CSV-only card: you enter the balance too. $5,000 at 18% paying the $150 minimum (Auto) → 47 months (the
+        // amortization example).
         Assert.Equal(HttpStatusCode.NoContent, (await Put(c, card, 5_000_00, 1800, 150_00, due: 25, limit: 10_000_00)).StatusCode);
-        s = await Summary(c, "?extra=0");
+        s = await Summary(c);
         card = s.Debts.Single();
         Assert.Equal((false, 50, 5_000_00L), (card.NeedsDetails, card.UtilizationPercent!.Value, card.StartingBalanceCents));
         Assert.Equal(new DateOnly(2026, 11, 25), card.NextDueDate);
-        Assert.Equal((47, 1_983_61L, "Avalanche", "you"), (s.Plan!.Months, s.Plan.TotalInterestCents, s.Plan.Strategy, s.Plan.ExtraSource));
-        Assert.Equal(new DateOnly(2030, 10, 1), s.Plan.DebtFreeBy); // 47 months after November 2026
-        Assert.Equal(48, s.Plan.Chart.Count); // today plus every month
-        Assert.Equal(new ChartPoint(new DateOnly(2026, 11, 1), 5_000_00), s.Plan.Chart[0]);
+        Assert.Equal((150_00L, (long?)null), (card.PlannedCents, card.MonthlyCents));
+        var credit = s.Credit!;
+        Assert.Equal((5_000_00L, 10_000_00L, 150_00L), (credit.OwedCents, credit.LimitCents!.Value, credit.MonthlyCents));
+        Assert.Equal(new DateOnly(2030, 10, 1), credit.PaidOffBy); // 47 months after November 2026
+        Assert.Equal(48, credit.Projection.Count); // today plus every month
+        Assert.Equal((new DateOnly(2026, 11, 1), 5_000_00L), (credit.Projection[0].Month, credit.Projection[0].TotalCents));
+        Assert.Equal([5_000_00L], credit.Projection[0].ByAccount);
+        Assert.Equal(new DateOnly(2030, 10, 1), card.PaidOffBy);
 
-        // The what-if slider: $100 more a month pays it off sooner.
-        var faster = await Summary(c, "?extra=10000");
-        Assert.True(faster.Plan!.Months < 47);
-        Assert.Equal(250_00, faster.Plan.MonthlyPaymentCents);
-    }
-
-    [Fact]
-    public async Task A_month_that_comes_up_short_has_no_extra_for_the_cards()
-    {
-        // DECISIONS.md 226: the budget plans $300 for card payments against $50 of minimums, but the automatic budget says
-        // the month is $180 short: money that isn't there can't be extra, so the extra is $250 - $180 = $70.
-        var (c, household) = await NewUserAsync();
-        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Test loan", 1_000_00, 1200, 50_00, null, null, null), Json);
-        (await c.GetAsync("/api/budget/summary")).EnsureSuccessStatusCode(); // the current budget month exists from here
-        using (var scope = app.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
-            db.Categories.Add(new Data.Category { Id = Guid.NewGuid(), HouseholdId = household, Name = "Test card payment", Type = Core.Budgeting.CategoryType.DebtPayment, MonthlyLimitCents = 300_00 });
-            (await db.Households.FindAsync(household))!.AutoBudget = true;
-            (await db.BudgetMonths.Where(m => m.HouseholdId == household).OrderByDescending(m => m.StartDate).FirstAsync()).AutoShortCents = 180_00;
-            await db.SaveChangesAsync();
-        }
-        var s = await Summary(c);
-        Assert.Equal(("budget", 70_00L), (s.Plan!.ExtraSource, s.Plan.ExtraCents));
-
-        using (var scope = app.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
-            (await db.BudgetMonths.Where(m => m.HouseholdId == household).OrderByDescending(m => m.StartDate).FirstAsync()).AutoShortCents = 401_00;
-            await db.SaveChangesAsync();
-        }
-        Assert.Equal(0, (await Summary(c)).Plan!.ExtraCents);
-    }
-
-    [Fact]
-    public async Task Avalanche_is_the_default_and_snowball_is_the_comparison()
-    {
-        var (c, _) = await NewUserAsync();
-        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Store card", 500_00, 1200, 25_00, null, null, null), Json);
-        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Big card", 1_000_00, 2400, 50_00, null, null, null), Json);
-
-        var s = await Summary(c, "?extra=10000");
-        Assert.Equal(("Avalanche", "Big card"), (s.Plan!.Strategy, s.Plan.FirstTarget));
-        Assert.Equal("Snowball", s.Comparison!.Strategy);
-        Assert.True(s.Comparison.InterestDifferenceCents > 0); // snowball costs more here
-        Assert.Equal(1_500_00, s.OwedCents);
-
-        // The strategy is saved; the extra is the split's debt share, not a setting (DECISIONS.md 321).
-        await c.PutAsJsonAsync("/api/debt/settings", new DebtSettingsRequest(DebtStrategy.Snowball), Json);
+        // A monthly amount you type: $250 pays it off sooner.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(250_00, null), Json)).StatusCode);
         s = await Summary(c);
-        Assert.Equal(("Snowball", "Store card", "budget"), (s.Plan!.Strategy, s.Plan.FirstTarget, s.Plan.ExtraSource));
+        Assert.Equal((250_00L, 250_00L), (s.Debts.Single().PlannedCents, s.Debts.Single().MonthlyCents!.Value));
+        Assert.True(s.Credit!.Projection.Count < 48);
+
+        // Below the minimum, the minimum is planned; and Auto with a payoff date says when it really gets there when this
+        // month's money doesn't cover it (no budget here: nothing beyond the minimum fits).
+        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(20_00, null), Json);
+        Assert.Equal(150_00, (await Summary(c)).Debts.Single().PlannedCents);
+        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(null, new DateOnly(2027, 11, 1)), Json);
+        card = (await Summary(c)).Debts.Single();
+        Assert.Equal((150_00L, new DateOnly(2027, 11, 1), "Payoff moves to Oct 2030"), (card.PlannedCents, card.PayoffBy!.Value, card.AmountNote));
+    }
+
+    [Fact]
+    public async Task A_loan_gets_its_own_card_and_never_adds_to_the_credit_limit()
+    {
+        // DECISIONS.md 344.
+        var (c, _) = await NewUserAsync();
+        var made = await c.PostAsJsonAsync("/api/accounts", new { name = "Test Visa", type = "CreditCard", mask = "4321", owedCents = 1_000_00 }, Json);
+        var card = (await Summary(c)).Debts.Single();
+        await Put(c, card, 1_000_00, 2400, 40_00, limit: 5_000_00);
+        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Car loan", 8_000_00, 649, 250_00, 15, 14_000_00, 10_000_00), Json);
+
+        var s = await Summary(c);
+        Assert.Equal(9_000_00, s.OwedCents);
+        Assert.Equal((1_000_00L, 5_000_00L), (s.Credit!.OwedCents, s.Credit.LimitCents!.Value));
+        Assert.Equal(["Test Visa ••4321"], s.Credit.Series.Select(x => x.Name));
+        Assert.Equal((8_000_00L, (long?)null, 250_00L), (s.Loans!.OwedCents, s.Loans.LimitCents, s.Loans.MonthlyCents));
+        Assert.Equal(["Car loan"], s.Loans.Series.Select(x => x.Name));
+        Assert.Empty(s.Loans.Past); // no transactions to work back from
+        Assert.Equal(0, s.Loans.Projection[^1].TotalCents);
+        var loan = s.Debts.Single(d => !d.IsCard);
+        // A loan has no payoff date to pick: it pays off on its schedule.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/debt/{loan.Id}/amount", new DebtAmountRequest(null, new DateOnly(2027, 6, 1)), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/debt/{loan.Id}/amount", new DebtAmountRequest(-1, null), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/debt/{loan.Id}")).StatusCode);
+        Assert.Null((await Summary(c)).Loans);
     }
 
     [Fact]
@@ -154,36 +148,28 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task Progress_counts_what_you_paid_down_since_you_started()
-    {
-        var (c, _) = await NewUserAsync();
-        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Car loan", 8_000_00, 649, 250_00, 15, null, 10_000_00), Json);
-        var s = await Summary(c);
-        Assert.Equal((10_000_00L, 8_000_00L, 2_000_00L), (s.StartingCents, s.OwedCents, s.PaidDownCents));
-        Assert.False(s.Debts.Single().IsCard);
-        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/debt/{s.Debts.Single().Id}")).StatusCode);
-        Assert.Empty((await Summary(c)).Debts);
-    }
-
-    [Fact]
     public async Task Bad_input_is_rejected()
     {
         var (c, _) = await NewUserAsync();
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/debt", new DebtRequest("X", 100_00, 20_000, 10_00, null, null, null), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/debt", new DebtRequest("X", null, 1000, 10_00, null, null, null), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/debt", new DebtRequest("X", 100_00, 1000, 10_00, 32, null, null), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/api/debt?extra=-1")).StatusCode);
     }
 
     [Fact]
-    public async Task The_sweep_goes_to_the_highest_APR()
+    public async Task A_leftover_on_Auto_goes_to_the_highest_APR()
     {
+        // DECISIONS.md 344: with no card or savings account, Auto sends it to the highest-APR loan, never more than it owes.
         var (c, household) = await NewUserAsync();
-        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Low card", 3_000_00, 1299, 60_00, null, null, null), Json);
-        await c.PostAsJsonAsync("/api/debt", new DebtRequest("High card", 500_00, 2899, 25_00, null, null, null), Json);
+        await c.PostAsJsonAsync("/api/debt", new DebtRequest("Low loan", 3_000_00, 1299, 60_00, null, null, null), Json);
+        await c.PostAsJsonAsync("/api/debt", new DebtRequest("High loan", 500_00, 2899, 25_00, null, null, null), Json);
         using var scope = app.Services.CreateScope();
-        var (debt, _) = await scope.ServiceProvider.GetRequiredService<BudgetMonthService>().SweepDestinationsAsync(household, CancellationToken.None);
-        Assert.Equal("High card", debt);
+        var db = scope.ServiceProvider.GetRequiredService<Data.AppDbContext>();
+        var items = await MoneyPlans.SweepAsync(db, household, new DateOnly(2026, 11, 1), 100_00, CancellationToken.None);
+        Assert.Equal([("High loan", 100_00L)], items.Select(i => (i.Destination, i.AmountCents)));
+        items = await MoneyPlans.SweepAsync(db, household, new DateOnly(2026, 11, 1), 600_00, CancellationToken.None);
+        Assert.Equal(600_00, items.Sum(i => i.AmountCents));
+        Assert.True(items.Single(i => i.Destination == "High loan").AmountCents <= 500_00 + 12_08); // what it owes, with a month's interest
     }
 
     [Fact]
@@ -229,7 +215,6 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         await AddAsync(true, 21, -55_00, Core.Transactions.TransactionKind.CardPayment, "PAYMENT THANK YOU", transfer: true);
         card = (await Summary(c)).Debts.Single();
         Assert.Equal(4_990_00, card.BalanceCents);
-        Assert.Equal(10_00, (await Summary(c)).PaidDownCents);
 
         // Saving the form without changing the number keeps following from the day you typed it.
         await Put(c, card, 4_990_00, 1900, 150_00);

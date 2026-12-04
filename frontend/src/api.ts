@@ -609,8 +609,6 @@ export interface GeneratorProposal {
   shortCents: number
 }
 
-export type SweepTarget = 'Debt' | 'Savings' | 'Split'
-
 export const budgetEditApi = {
   createCategory: (name: string, type: Category['type'], limitCents: number, priority?: Priority) =>
     request<{ id: string }>('POST', '/budget/categories', { name, type, limitCents, priority: priority ?? null }),
@@ -667,14 +665,35 @@ export const budgetEditApi = {
     request<AutoCategorizeResult>('POST', '/budget/categories/discover/apply', { create, hideIds }),
   applyGenerator: (incomeCents: number, partnerCents: number, limits: { categoryId: string; limitCents: number }[]) =>
     request<void>('POST', '/budget/generator/apply', { incomeCents, partnerCents, limits }),
-  settings: () => request<{ sweepTarget: SweepTarget; sweepSavingsPercent: number; autoBudget: boolean }>('GET', '/settings/budget'),
-  saveSettings: (sweepTarget: SweepTarget, sweepSavingsPercent: number, autoBudget?: boolean) =>
-    request<void>('PUT', '/settings/budget', { sweepTarget, sweepSavingsPercent, autoBudget: autoBudget ?? null }),
+  settings: () => request<{ autoBudget: boolean }>('GET', '/settings/budget'),
+  saveSettings: (autoBudget: boolean) => request<void>('PUT', '/settings/budget', { autoBudget }),
+  /** Extra money (DECISIONS.md 344): each card, loan and savings account's percent of the money not planned. */
+  extra: () => request<ExtraSettings>('GET', '/settings/extra'),
+  /** Auto, or your percents adding up to 100. */
+  saveExtra: (auto: boolean, shares: { id: string; percent: number }[] | null) => request<void>('PUT', '/settings/extra', { auto, shares }),
 }
 
-/** The savings side of the one savings/debt split, 0 to 100 (DECISIONS.md 321). */
-export function savingsShare(s: { sweepTarget: SweepTarget; sweepSavingsPercent: number }) {
-  return s.sweepTarget === 'Debt' ? 0 : s.sweepTarget === 'Savings' ? 100 : Math.min(100, Math.max(0, s.sweepSavingsPercent))
+/** A card, loan or savings account in Budget settings → Extra money (DECISIONS.md 344). */
+export interface ExtraAccount {
+  id: string
+  name: string
+  kind: 'Card' | 'Loan' | 'Savings'
+  balanceCents: number
+  aprBps: number | null
+  /** Its percent now: Auto's, or yours with paid-off cards shared out. */
+  percent: number
+  /** The percent you set (kept while on Auto). */
+  setPercent: number | null
+  paidOff: boolean
+}
+
+export interface ExtraSettings {
+  auto: boolean
+  accounts: ExtraAccount[]
+  /** How much more interest your amounts and percentages cost than the highest rate first; null when the same. */
+  interestCostCents: number | null
+  /** This month's money not planned, shared by the percentages. */
+  setAsideCents: number
 }
 
 export interface AutoCategorizeResult {
@@ -747,8 +766,6 @@ export interface CategoryDiscovery {
   unmatched: number
 }
 
-export type DebtStrategy = 'Avalanche' | 'Snowball'
-
 export interface Debt {
   id: string
   name: string
@@ -781,41 +798,45 @@ export interface Debt {
   lastInterestDate: string | null
   /** The card's account, whose page in More → Accounts is where it's edited (DECISIONS.md 326). Null for a loan. */
   accountId: string | null
+  /** Its monthly amount (DECISIONS.md 344): the one you typed, or null for Auto; a card's payoff date for Auto. */
+  monthlyCents: number | null
+  payoffBy: string | null
+  /** This month's amount, its share of the money set aside (extraCents) included. */
+  plannedCents: number
+  extraCents: number
+  amountWhy: string | null
+  /** Short, when Auto's amount doesn't fit: "Payoff moves to Aug 2027". */
+  amountNote: string | null
 }
 
-export interface DebtPlan {
-  strategy: DebtStrategy
-  minimumsCents: number
-  extraCents: number
-  extraSource: 'budget' | 'you'
-  monthlyPaymentCents: number
-  months: number
-  debtFreeBy: string | null
+/** One month on a Credit or Loans chart: the total, and each account in the group's series order. */
+export interface DebtPoint {
+  month: string
+  totalCents: number
+  byAccount: number[]
+}
+
+/** Credit (your cards) or Loans on the Debt page (DECISIONS.md 344). */
+export interface DebtGroup {
+  owedCents: number
+  /** The cards' limits added up; null when none is known, and always for loans. */
+  limitCents: number | null
+  series: { id: string; name: string }[]
+  /** The last 12 months' ends, oldest first. */
+  past: DebtPoint[]
+  /** From now, at this month's amounts, until it's paid off. */
+  projection: DebtPoint[]
+  paidOffBy: string | null
   neverPaysOff: boolean
-  totalInterestCents: number
-  firstTarget: string | null
-  chart: { month: string; balanceCents: number }[]
+  monthlyCents: number
 }
 
 export interface DebtSummary {
   owedCents: number
-  startingCents: number
-  paidDownCents: number
-  minimumsCents: number
   needsDetailsCount: number
   debts: Debt[]
-  /** The last 12 months, oldest first: owed at the end of each, and card payments made. */
-  history: { month: string; owedCents: number; paidCents: number }[] | null
-  plan: DebtPlan | null
-  comparison: {
-    strategy: DebtStrategy
-    months: number
-    debtFreeBy: string | null
-    neverPaysOff: boolean
-    totalInterestCents: number
-    interestDifferenceCents: number
-    monthsDifference: number
-  } | null
+  credit: DebtGroup | null
+  loans: DebtGroup | null
 }
 
 export interface DebtFields {
@@ -852,18 +873,13 @@ export type DebtPayment = InterestHistory['charges'][number]
 export const debtApi = {
   interest: () => request<InterestHistory>('GET', '/debt/interest'),
   payments: () => request<DebtPayment[]>('GET', '/debt/payments'),
-  summary: (opts: { extraCents?: number; strategy?: DebtStrategy } = {}) => {
-    const q = new URLSearchParams()
-    if (opts.extraCents !== undefined) q.set('extra', String(opts.extraCents))
-    if (opts.strategy) q.set('strategy', opts.strategy)
-    const s = q.toString()
-    return request<DebtSummary>('GET', `/debt${s ? `?${s}` : ''}`)
-  },
+  summary: () => request<DebtSummary>('GET', '/debt'),
+  /** Its monthly amount: dollars you type, or null for Auto; a card's payoff date for Auto (DECISIONS.md 344). */
+  setAmount: (id: string, monthlyCents: number | null, payoffBy: string | null) =>
+    request<void>('PUT', `/debt/${id}/amount`, { monthlyCents, payoffBy }),
   add: (d: DebtFields) => request<{ id: string }>('POST', '/debt', d),
   update: (id: string, d: DebtFields) => request<void>('PUT', `/debt/${id}`, d),
   remove: (id: string) => request<void>('DELETE', `/debt/${id}`),
-  /** Avalanche or Snowball; the extra each month is the split's debt share (DECISIONS.md 321). */
-  saveSettings: (strategy: DebtStrategy) => request<void>('PUT', '/debt/settings', { strategy }),
   fromBank: () => request<{ updated: number; message: string | null }>('POST', '/debt/from-bank'),
 }
 
@@ -972,7 +988,6 @@ export const recurringApi = {
   update: (u: RecurringUpdate) => request<void>('PUT', '/recurring', u),
   trackAsBill: (key: string) => request<{ categoryId: string; name: string }>('POST', '/recurring/track-as-bill', { key }),
   /** File a bill's charges (past and future) under another category. */
-  moveToCategory: (key: string, categoryId: string) => request<{ categoryId: string; name: string }>('POST', '/recurring/category', { key, categoryId }),
   /** "Not a bill": its charges become spending in this category, and nothing expects it any more (DECISIONS.md 197). */
   notABill: (key: string, categoryId: string) => request<{ name: string }>('POST', '/recurring/not-a-bill', { key, categoryId }),
 }
@@ -1122,16 +1137,17 @@ export interface SavingsGoal {
   percent: number
   reached: boolean
   monthlyCents: number
-  /** 'plan': its account's share of this month's planned savings (DECISIONS.md 321); 'pace': your deposits lately. */
+  /** 'plan': from its account's amount this month (DECISIONS.md 344); 'pace': your deposits lately. */
   monthlySource: 'plan' | 'pace' | 'none'
   monthsToGo: number | null
   projectedDate: string | null
+  /** The date you want it reached by: Auto saves toward it. */
+  targetDate: string | null
 }
 
 export interface SavingsSummary {
   totalSavedCents: number
-  /** sharePercent: its part of each month's savings (Payment settings); they add up to 100. */
-  accounts: { id: string; name: string; mask: string | null; balanceCents: number; balanceFromBank: boolean; paceCents: number; sharePercent: number }[]
+  accounts: SavingsAccount[]
   goals: SavingsGoal[]
   history: { date: string; balanceCents: number }[]
   /** Money moved into savings, newest first, tracked from your accounts. */
@@ -1140,11 +1156,29 @@ export interface SavingsSummary {
   plannedCents: number
 }
 
+/** A savings account with its monthly amount (DECISIONS.md 344). */
+export interface SavingsAccount {
+  id: string
+  name: string
+  mask: string | null
+  balanceCents: number
+  balanceFromBank: boolean
+  paceCents: number
+  /** The amount you typed, or null for Auto. */
+  monthlyCents: number | null
+  /** This month's amount, its share of the money set aside (extraCents) included. */
+  plannedCents: number
+  extraCents: number
+  amountWhy: string | null
+  amountNote: string | null
+}
+
 export interface GoalFields {
   name: string
   targetCents: number
   accountId: string | null
   manualSavedCents: number | null
+  targetDate?: string | null
 }
 
 export const savingsApi = {
@@ -1153,7 +1187,8 @@ export const savingsApi = {
   addGoal: (g: GoalFields) => request<{ id: string }>('POST', '/savings/goals', g),
   updateGoal: (id: string, g: GoalFields) => request<void>('PUT', `/savings/goals/${id}`, g),
   removeGoal: (id: string) => request<void>('DELETE', `/savings/goals/${id}`),
-  setSplit: (shares: { accountId: string; percent: number }[]) => request<void>('PUT', '/savings/split', { shares }),
+  /** Its monthly amount: dollars you type, or null for Auto (DECISIONS.md 344). */
+  setAmount: (accountId: string, monthlyCents: number | null) => request<void>('PUT', `/savings/accounts/${accountId}/amount`, { monthlyCents }),
   setBalance: (accountId: string, balanceCents: number) => request<void>('PUT', `/savings/accounts/${accountId}/balance`, { balanceCents }),
 }
 
@@ -1484,8 +1519,8 @@ export interface ManagedAccount {
   lastSyncedUtc: string | null
   /** Something it needs from you, in a sentence (DECISIONS.md 319). */
   attention: string | null
-  /** A savings account's share of each month's savings. */
-  savingsPercent: number
+  /** A savings account's monthly amount, or null for Auto (DECISIONS.md 344). */
+  monthlyCents: number | null
   /** The savings goals kept in it. */
   goals: string[] | null
   aprBps: number | null
@@ -1500,7 +1535,8 @@ export interface AccountImpact {
   firstDate: string | null
   importCount: number
   goals: string[]
-  savingsPercent: number
+  /** Its percent of the extra money (DECISIONS.md 344). */
+  extraPercent: number
   openSweeps: number
   moveTo: { id: string; label: string }[]
   bankId: string | null

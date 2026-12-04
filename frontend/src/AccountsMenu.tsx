@@ -408,7 +408,7 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
               <Row
                 label="Savings"
                 hint={a.goals && a.goals.length > 0 ? `Goals here: ${a.goals.join(', ')}` : 'No goals kept here'}
-                value={`${a.savingsPercent}% of each month`}
+                value={a.monthlyCents === null ? 'Auto each month' : `${formatCents(a.monthlyCents)} each month`}
                 href="#/savings"
               />
             )}
@@ -568,7 +568,7 @@ function EndAccount({ account: a, mode, onCancel, onDone }: { account: ManagedAc
   const holds = a.type !== 'CreditCard' && impact.balanceCents !== 0
   const pointing = [
     impact.goals.length > 0 && `${impact.goals.length === 1 ? 'its goal' : 'its goals'} (${impact.goals.join(', ')})`,
-    impact.savingsPercent > 0 && `its ${impact.savingsPercent}% of each month’s savings`,
+    impact.extraPercent > 0 && `its ${impact.extraPercent}% of the extra money`,
     impact.openSweeps > 0 && `${impact.openSweeps === 1 ? 'a leftover move' : `${impact.openSweeps} leftover moves`} still to make`,
   ].filter(Boolean) as string[]
   const moveName = impact.moveTo.find((m) => m.id === moveTo)?.label

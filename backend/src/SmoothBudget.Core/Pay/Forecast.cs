@@ -83,7 +83,7 @@ public record PaydayPlanResult(IReadOnlyList<PlanItem> Items, long ShortCents);
 
 /// <param name="MinimumCents">This check's share of the card's minimum payment.</param>
 public record CardMinimum(string Key, string Destination, long MinimumCents);
-/// <param name="ExtraCents">The part beyond the minimum (only the strategy's target card gets any).</param>
+/// <param name="ExtraCents">The part beyond the minimum.</param>
 public record CardShare(CardMinimum Card, long Cents, long ExtraCents);
 
 /// <summary>
@@ -116,13 +116,16 @@ public static class PaydayPlan
         checksInMonth <= 1 ? monthlyCents : monthlyCents / checksInMonth + (index == checksInMonth - 1 ? monthlyCents % checksInMonth : 0);
 
     /// <summary>
-    /// Splits one check's card payment (DECISIONS.md 155): every card gets its minimum first, and only what's left over
-    /// (the extra) goes to the card the strategy picks. If the payment doesn't cover every minimum, the minimums are still
-    /// listed in full, since missing one costs a fee and hurts your credit; the plan then shows the check as short.
+    /// Splits one check's card payment (DECISIONS.md 155, 344): every card and loan gets its minimum first, and what's left
+    /// over (the extra) is shared by <paramref name="weights"/>, each one's part of the month beyond its minimum (all to the
+    /// first when none has any). If the payment doesn't cover every minimum, the minimums are still listed in full, since
+    /// missing one costs a fee and hurts your credit; the plan then shows the check as short.
     /// </summary>
-    public static IReadOnlyList<CardShare> SplitCardPayment(long cents, IReadOnlyList<CardMinimum> cards, string targetKey)
+    public static IReadOnlyList<CardShare> SplitCardPayment(long cents, IReadOnlyList<CardMinimum> cards, IReadOnlyList<long> weights)
     {
         var extra = Math.Max(0, cents - cards.Sum(c => c.MinimumCents));
-        return cards.Select(c => new CardShare(c, c.MinimumCents + (c.Key == targetKey ? extra : 0), c.Key == targetKey ? extra : 0)).ToList();
+        var w = weights.Sum() > 0 ? weights : cards.Select((_, i) => i == 0 ? 1L : 0L).ToList();
+        var parts = Budgeting.MoneySplit.Divide(extra, w);
+        return cards.Select((c, i) => new CardShare(c, c.MinimumCents + parts[i], parts[i])).ToList();
     }
 }

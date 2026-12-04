@@ -73,8 +73,7 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
         await db.DebtAccounts.Where(d => d.HouseholdId == householdId).ExecuteDeleteAsync(ct);
         await db.Accounts.Where(a => a.HouseholdId == householdId).ExecuteDeleteAsync(ct);
         await db.PlaidItems.Where(i => i.HouseholdId == householdId).ExecuteDeleteAsync(ct); // demo only; sandbox items are disposable
-        household.SweepTarget = SweepTarget.Debt;
-        household.SweepSavingsPercent = 50;
+        household.ExtraAuto = true; // the extra money's percentages on Auto (DECISIONS.md 344)
         // The friend the fake "Zelle payment from Partner" rows are from (DECISIONS.md 207, 211); labeling never started, so
         // the demo's money from them is all their contribution. Other friends the demo was given are kept.
         await db.Friends.Where(f => f.HouseholdId == householdId && f.TransferName != null).ExecuteDeleteAsync(ct);
@@ -98,8 +97,14 @@ public class DemoSeeder(AppDbContext db, UserManager<AppUser> users, TimeProvide
             AprBps = aprBps, MinimumPaymentCents = minimum, DueDay = dueDay, CreditLimitCents = limit, StartingBalanceCents = starting,
             StartedOn = today.AddMonths(-3), CreatedUtc = now,
         };
-        db.DebtAccounts.AddRange(Debt(visa, 2499, 115_00, 3, 7_500_00, 4_600_00), Debt(mastercard, 1999, 45_00, 18, 3_000_00, 1_900_00));
-        household.DebtStrategy = SmoothBudget.Core.Debt.DebtStrategy.Avalanche;
+        // The Visa's Auto amount pays it off by a date a year out, and a car loan shows the Loans card (DECISIONS.md 344).
+        var visaDebt = Debt(visa, 2499, 115_00, 3, 7_500_00, 4_600_00);
+        visaDebt.PayoffBy = new DateOnly(today.Year, today.Month, 1).AddMonths(12);
+        db.DebtAccounts.AddRange(visaDebt, Debt(mastercard, 1999, 45_00, 18, 3_000_00, 1_900_00), new DebtAccount
+        {
+            Id = Guid.NewGuid(), HouseholdId = householdId, Name = "Demo Car Loan", BalanceCents = 8_400_00, AprBps = 649, MinimumPaymentCents = 285_00,
+            DueDay = 12, CreditLimitCents = 14_000_00, StartingBalanceCents = 9_200_00, StartedOn = today.AddMonths(-3), CreatedUtc = now,
+        });
 
         var categories = DefaultCategories(householdId);
         db.Categories.AddRange(categories);

@@ -26,11 +26,17 @@ public class Household
     /// <summary>IANA time zone used to decide what "today" is. The owner is Denver-based.</summary>
     public string TimeZoneId { get; set; } = "America/Denver";
 
-    /// <summary>The one savings/debt split (DECISIONS.md 321): what's left each month after bills, spending and card minimums, and a closed month's leftover. Debt by default.</summary>
+    /// <summary>No longer used (DECISIONS.md 344): the extra money's percentages replaced the savings/debt split. Kept so old rows load.</summary>
     public SweepTarget SweepTarget { get; set; } = SweepTarget.Debt;
 
-    /// <summary>For <see cref="SweepTarget.Split"/>: the share that goes to savings, 0 to 100.</summary>
+    /// <summary>No longer used (DECISIONS.md 344). Kept so old rows load.</summary>
     public int SweepSavingsPercent { get; set; } = 50;
+
+    /// <summary>
+    /// The extra money's percentages are on Auto (DECISIONS.md 344): the highest-APR card while a card carries a balance,
+    /// then savings goals by how much each still needs. Off: each card's, loan's and savings account's own percent.
+    /// </summary>
+    public bool ExtraAuto { get; set; } = true;
 
     /// <summary>
     /// No longer used: the name on a friend's transfers is now kept on each friend (<see cref="Friend.TransferName"/>,
@@ -46,7 +52,7 @@ public class Household
     /// partner. Money from her on or before it is her contribution, as it always was; after it, transfers wait for a label.
     /// </summary>
     public DateOnly? PartnerLabelsStartAfter { get; set; }
-    /// <summary>How extra debt payments are aimed: Avalanche (highest APR first, the default) or Snowball.</summary>
+    /// <summary>No longer used (DECISIONS.md 344): the extra money's percentages replaced Avalanche and Snowball. Kept so old rows load.</summary>
     public SmoothBudget.Core.Debt.DebtStrategy DebtStrategy { get; set; }
     /// <summary>No longer used (DECISIONS.md 321): the extra is the split's debt share. Kept so old rows load.</summary>
     public long? ExtraDebtPaymentCents { get; set; }
@@ -57,10 +63,7 @@ public class Household
     /// <summary>Notification types you turned off in More → Settings (DECISIONS.md 163). Everything else is on.</summary>
     public List<string> NotificationsOff { get; set; } = [];
 
-    /// <summary>
-    /// When bill categories became one line per bill (DECISIONS.md 279): done once per household, so a bill that later
-    /// lands in another bill's line isn't moved without asking.
-    /// </summary>
+    /// <summary>No longer used (DECISIONS.md 344): one bill per line is checked on every refresh now. Kept so old rows load.</summary>
     public DateTime? BillLinesSplitUtc { get; set; }
 
     /// <summary>
@@ -103,11 +106,13 @@ public class Account
     /// </summary>
     public string? Nickname { get; set; }
 
-    /// <summary>
-    /// A savings account's share of each month's savings, in percent (Savings → Payment settings, DECISIONS.md 314). Null
-    /// or 0 is none; with no account given one, it all goes to the first savings account.
-    /// </summary>
+    /// <summary>No longer used (DECISIONS.md 344): replaced by <see cref="ExtraPercent"/>. Kept so old rows load.</summary>
     public int? SavingsPercent { get; set; }
+
+    /// <summary>A savings account's monthly amount (DECISIONS.md 344). Null: Auto, from its goals.</summary>
+    public long? MonthlyCents { get; set; }
+    /// <summary>A savings account's percent of the extra money, when the percentages aren't on Auto (DECISIONS.md 344).</summary>
+    public int? ExtraPercent { get; set; }
 
     /// <summary>From the owner's point of view: money in a bank account is positive, a card balance owed is negative.</summary>
     public long CurrentBalanceCents { get; set; }
@@ -408,6 +413,13 @@ public class DebtAccount
     public bool FromBank { get; set; }
     /// <summary>Left out of the plan (e.g. a card you pay in full every month).</summary>
     public bool IsHidden { get; set; }
+    /// <summary>The monthly amount you typed (DECISIONS.md 344). Null: Auto (a card's minimum, or enough to pay it off by
+    /// <see cref="PayoffBy"/>; a loan's payment). Never below the minimum.</summary>
+    public long? MonthlyCents { get; set; }
+    /// <summary>A card's payoff date, for its Auto amount (DECISIONS.md 344).</summary>
+    public DateOnly? PayoffBy { get; set; }
+    /// <summary>Its percent of the extra money, when the percentages aren't on Auto (DECISIONS.md 344).</summary>
+    public int? ExtraPercent { get; set; }
     public DateTime CreatedUtc { get; set; }
 }
 
@@ -485,6 +497,8 @@ public class SavingsGoal
     public long? MonthlyCents { get; set; }
     /// <summary>The starter emergency fund (the rainy-day fund): first in the default priority.</summary>
     public bool IsStarter { get; set; }
+    /// <summary>When you want it reached (DECISIONS.md 344): its account's Auto amount is what's left over the months to then.</summary>
+    public DateOnly? TargetDate { get; set; }
     public int SortOrder { get; set; }
     public DateTime CreatedUtc { get; set; }
 }

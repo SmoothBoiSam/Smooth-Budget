@@ -110,6 +110,68 @@ public static class DebtPayoff
             schedule);
     }
 
+    /// <summary>
+    /// The plan as your monthly amounts and percentages send it (DECISIONS.md 344): every debt gets its minimum, then the
+    /// extra (plus minimums freed up by debts already paid off) is shared by <paramref name="weights"/> among the debts
+    /// still owed, in proportion; what a debt can't absorb goes to the others, highest APR first.
+    /// </summary>
+    /// <param name="weights">By debt id: its share of the extra. A debt with none gets only its minimum while others owe.</param>
+    public static PayoffResult SimulateShares(IReadOnlyList<DebtInput> debts, long extraCents, IReadOnlyDictionary<Guid, long> weights)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(extraCents);
+        var balance = debts.ToDictionary(d => d.Id, d => d.BalanceCents);
+        var interest = debts.ToDictionary(d => d.Id, _ => 0L);
+        var paid = debts.ToDictionary(d => d.Id, _ => 0L);
+        var doneIn = debts.Where(d => d.BalanceCents == 0).ToDictionary(d => d.Id, _ => 0);
+        var monthly = debts.Sum(d => d.MinimumCents) + extraCents;
+        var schedule = new List<PayoffMonth>();
+        var month = 0;
+        while (balance.Values.Any(b => b > 0) && month < HorizonMonths)
+        {
+            month++;
+            long monthInterest = 0, monthPaid = 0;
+            foreach (var d in debts.Where(d => balance[d.Id] > 0))
+            {
+                var i = MonthlyInterest(balance[d.Id], d.AprBps);
+                balance[d.Id] += i;
+                interest[d.Id] += i;
+                monthInterest += i;
+            }
+            var available = monthly;
+            foreach (var d in debts.Where(d => balance[d.Id] > 0))
+                Pay(d.Id, Math.Min(Math.Min(d.MinimumCents, balance[d.Id]), available));
+            var owing = debts.Where(d => balance[d.Id] > 0 && weights.GetValueOrDefault(d.Id) > 0).ToList();
+            if (owing.Count > 0 && available > 0)
+            {
+                var parts = Budgeting.MoneySplit.Divide(available, owing.Select(d => weights[d.Id]).ToList());
+                for (var k = 0; k < owing.Count; k++)
+                    Pay(owing[k].Id, Math.Min(parts[k], balance[owing[k].Id]));
+            }
+            foreach (var d in Order(debts.Where(d => balance[d.Id] > 0), balance, DebtStrategy.Avalanche))
+            {
+                if (available == 0) break;
+                Pay(d.Id, Math.Min(available, balance[d.Id]));
+            }
+            foreach (var d in debts.Where(d => balance[d.Id] == 0 && !doneIn.ContainsKey(d.Id)))
+                doneIn[d.Id] = month;
+            schedule.Add(new PayoffMonth(month, balance.Values.Sum(), monthInterest, monthPaid, new Dictionary<Guid, long>(balance)));
+            if (month >= 12 && schedule[^1].TotalBalanceCents >= schedule[^12].TotalBalanceCents)
+                break;
+
+            void Pay(Guid id, long cents)
+            {
+                balance[id] -= cents;
+                paid[id] += cents;
+                available -= cents;
+                monthPaid += cents;
+            }
+        }
+        var never = balance.Values.Any(b => b > 0);
+        return new PayoffResult(DebtStrategy.Avalanche, monthly, month, never, interest.Values.Sum(), paid.Values.Sum(),
+            debts.Select(d => new DebtOutcome(d.Id, d.Name, doneIn.TryGetValue(d.Id, out var m) ? m : null, interest[d.Id], paid[d.Id])).ToList(),
+            schedule);
+    }
+
     /// <summary>The order extra money goes in. Ties fall back to the other rule, then the name, so it's stable.</summary>
     public static IEnumerable<DebtInput> Order(IEnumerable<DebtInput> debts, IReadOnlyDictionary<Guid, long> balances, DebtStrategy strategy) =>
         strategy == DebtStrategy.Avalanche

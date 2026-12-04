@@ -250,7 +250,8 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
     [Fact]
     public async Task Savings_split_between_two_accounts_is_a_move_to_each_counted_on_its_own()
     {
-        // DECISIONS.md 314. Feb 24, 2027: on the Feb 22 check, whose savings is half the month's $100: $50, split 60/40.
+        // DECISIONS.md 314, 344. Feb 24, 2027: on the Feb 22 check, whose savings is half the month's $100: $50, split by
+        // each account's monthly amount, $60 and $40.
         var c = await NewUserAsync(new DateTimeOffset(2027, 2, 24, 19, 0, 0, TimeSpan.Zero));
         await Schedule(c, PayFixtures.Text, "schedule.txt", confirm: true);
         var h = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.HouseholdId;
@@ -269,12 +270,16 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         var one = Assert.Single((await Payday(c)).Checks[0].Plan!.AllParts(), i => i.Kind == "savings");
         Assert.Equal(("savings", 50_00L, "Test Savings ••2222"), (one.Key, one.Cents, one.Destination));
 
-        // Percents have to add up to 100, on your own savings accounts.
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync("/api/savings/split", new SplitRequest([new(first.Id, 60), new(second.Id, 30)]), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync("/api/savings/split", new SplitRequest([new(checking.Id, 100)]), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/savings/split", new SplitRequest([new(first.Id, 60), new(second.Id, 40)]), Json)).StatusCode);
-        var summary = (await c.GetFromJsonAsync<SavingsSummaryDto>("/api/savings", Json))!;
-        Assert.Equal([60, 40], summary.Accounts.OrderBy(a => a.Mask).Select(a => a.SharePercent));
+        // A monthly amount for each: only on your own savings accounts, in dollars.
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PutAsJsonAsync($"/api/savings/accounts/{checking.Id}/amount", new SavingsAmountRequest(60_00), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/savings/accounts/{first.Id}/amount", new SavingsAmountRequest(-1), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/savings/accounts/{first.Id}/amount", new SavingsAmountRequest(60_00), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/savings/accounts/{second.Id}/amount", new SavingsAmountRequest(40_00), Json)).StatusCode);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal([60_00L, 40_00L], await db.Accounts.Where(a => a.HouseholdId == h && a.Type == AccountType.Savings).OrderBy(a => a.Mask).Select(a => a.MonthlyCents!.Value).ToListAsync());
+        }
 
         // $30 reaches the first; the second is still to go.
         using (var scope = app.Services.CreateScope())
@@ -291,7 +296,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal([($"savings:{first.Id}", 30_00L, "Test Savings ••2222", true, 30_00L), ($"savings:{second.Id}", 20_00L, "Test Vacation ••3333", false, 0L)],
             moves.Select(m => (m.Key, m.Cents, m.Destination, m.Done, m.SentCents)));
         Assert.Equal("Moved $30.00 to Test Savings since payday.", moves[0].Status);
-        Assert.EndsWith("40% of it goes here.", moves[1].Why);
+        Assert.EndsWith("$40.00 of the month's $100.00 goes here.", moves[1].Why);
     }
 
     [Fact]
@@ -463,15 +468,20 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.False(items.ContainsKey("spending"));
 
         // Two cards with minimums: each gets its own line. This check pays half of each minimum ($20 and $15), and the
-        // rest of its $200 goes to the card with the higher APR (avalanche).
+        // rest of its $200 goes to the card with the higher APR (Auto: DECISIONS.md 344).
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            DebtAccount Debt(string name, long balance, int apr, long min) => new()
+            DebtAccount Debt(string name, long balance, int apr, long min)
             {
-                Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = name, BalanceCents = balance, AprBps = apr, MinimumPaymentCents = min,
-                StartingBalanceCents = balance, StartedOn = new DateOnly(2027, 1, 1), CreatedUtc = DateTime.UtcNow,
-            };
+                var account = new Account { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = name, Type = AccountType.CreditCard, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow };
+                db.Accounts.Add(account);
+                return new()
+                {
+                    Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = name, AccountId = account.Id, BalanceCents = balance, AprBps = apr, MinimumPaymentCents = min,
+                    StartingBalanceCents = balance, StartedOn = new DateOnly(2027, 1, 1), CreatedUtc = DateTime.UtcNow,
+                };
+            }
             db.DebtAccounts.AddRange(Debt("Test Store Card", 500_00, 1999, 30_00), Debt("Test Visa", 2_000_00, 2499, 40_00));
             await db.SaveChangesAsync();
         }

@@ -63,16 +63,8 @@ public static class MonthCloseCalculator
 }
 
 
+/// <summary>No longer used (DECISIONS.md 344): kept for the household's old column.</summary>
 public enum SweepTarget { Debt = 0, Savings = 1, Split = 2 }
-
-/// <summary>Where leftover money goes (SPEC section 3): debt (the default), savings, or a percentage split.</summary>
-public sealed record SweepPreference(SweepTarget Target, int SavingsPercent = 0)
-{
-    public static readonly SweepPreference Default = new(SweepTarget.Debt);
-
-    /// <summary>The share that goes to savings, 0 to 100: the one split for this month's plan and a closed month's leftover (DECISIONS.md 321).</summary>
-    public int SavingsShare => Target switch { SweepTarget.Savings => 100, SweepTarget.Split => Math.Clamp(SavingsPercent, 0, 100), _ => 0 };
-}
 
 public enum SweepKind { Debt = 0, Savings = 1 }
 
@@ -82,38 +74,20 @@ public sealed record SweepItem(SweepKind Kind, long AmountCents, string Destinat
 public static class SweepPlanner
 {
     /// <summary>
-    /// Turns a surplus into "send $X to …" items. The app can't move money, so these become checklist
-    /// items. A split sends <see cref="SweepPreference.SavingsPercent"/> to savings (rounded down to the
-    /// cent) and the rest to debt. With no card to pay down, everything goes to savings, and vice versa.
+    /// Turns a closed month's leftover into "send $X to …" items (DECISIONS.md 344): shared by the extra money's
+    /// percentages, the same ones each month's set-aside money follows, with no card or loan sent more than it owes. The
+    /// app can't move money, so these become checklist items. With nowhere to send it (no card owed, no savings account),
+    /// it's one <paramref name="fallbackKind"/> item to <paramref name="fallback"/>, or "debt or savings".
     /// </summary>
-    /// <param name="debtDestination">The card to pay down, or null when there's none.</param>
-    /// <param name="savingsDestination">The savings account or goal, or null when there's none.</param>
-    public static IReadOnlyList<SweepItem> Plan(long surplusCents, SweepPreference preference, string? debtDestination, string? savingsDestination)
+    public static IReadOnlyList<SweepItem> Plan(long surplusCents, IReadOnlyList<MoneyAccount> accounts, IReadOnlyList<AccountPercent> percents, string? fallback = null, SweepKind fallbackKind = SweepKind.Savings)
     {
         if (surplusCents <= 0)
             return [];
-        if (preference.SavingsPercent is < 0 or > 100)
-            throw new ArgumentOutOfRangeException(nameof(preference), "Savings percent must be 0 to 100.");
-
-        var target = preference.Target;
-        if (debtDestination is null && savingsDestination is null)
-            return [new SweepItem(target == SweepTarget.Savings ? SweepKind.Savings : SweepKind.Debt, surplusCents, "debt or savings")];
-        if (debtDestination is null) target = SweepTarget.Savings;
-        if (savingsDestination is null) target = SweepTarget.Debt;
-
-        switch (target)
-        {
-            case SweepTarget.Savings:
-                return [new SweepItem(SweepKind.Savings, surplusCents, savingsDestination!)];
-            case SweepTarget.Split:
-                var toSavings = surplusCents * preference.SavingsPercent / 100; // integer division rounds down
-                var toDebt = surplusCents - toSavings;
-                var items = new List<SweepItem>();
-                if (toDebt > 0) items.Add(new SweepItem(SweepKind.Debt, toDebt, debtDestination!));
-                if (toSavings > 0) items.Add(new SweepItem(SweepKind.Savings, toSavings, savingsDestination!));
-                return items;
-            default:
-                return [new SweepItem(SweepKind.Debt, surplusCents, debtDestination!)];
-        }
+        var (parts, unplaced) = MonthlyAmounts.ShareOut(surplusCents, accounts, percents);
+        var items = accounts.Where(a => parts.GetValueOrDefault(a.Id) > 0)
+            .Select(a => new SweepItem(a.IsDebt ? SweepKind.Debt : SweepKind.Savings, parts[a.Id], a.Name)).ToList();
+        if (unplaced > 0)
+            items.Add(new SweepItem(fallback is null ? SweepKind.Savings : fallbackKind, unplaced, fallback ?? "debt or savings"));
+        return items;
     }
 }

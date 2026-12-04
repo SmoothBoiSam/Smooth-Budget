@@ -59,8 +59,7 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
     setBusy(true)
     setError(null)
     try {
-      const s = await budgetEditApi.settings()
-      await budgetEditApi.saveSettings(s.sweepTarget, s.sweepSavingsPercent, on)
+      await budgetEditApi.saveSettings(on)
       setP(null)
       setReload((n) => n + 1)
     } catch (e) {

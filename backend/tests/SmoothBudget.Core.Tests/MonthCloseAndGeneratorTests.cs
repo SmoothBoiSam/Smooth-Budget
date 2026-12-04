@@ -73,41 +73,47 @@ public class MonthCloseCalculatorTests
 
 public class SweepPlannerTests
 {
+    // DECISIONS.md 344: a closed month's leftover is shared by the extra money's percentages.
+    private static readonly MoneyAccount Visa = new(Guid.NewGuid(), "Demo Visa", MoneyKind.Card, 2_000_00, 2499, 60_00);
+    private static readonly MoneyAccount Store = new(Guid.NewGuid(), "Demo Store", MoneyKind.Card, 50_00, 1999, 25_00);
+    private static readonly MoneyAccount Saving = new(Guid.NewGuid(), "Demo Savings", MoneyKind.Savings, 250_00);
+
     [Fact]
-    public void Default_sends_everything_to_the_card()
+    public void Auto_sends_everything_to_the_highest_APR_card()
     {
-        var items = SweepPlanner.Plan(119_03, SweepPreference.Default, "Demo Visa", "Demo Savings");
+        var items = SweepPlanner.Plan(119_03, [Visa, Store, Saving], MonthlyAmounts.Percents([Visa, Store, Saving], auto: true));
         Assert.Equal((SweepKind.Debt, 119_03L, "Demo Visa"), (items.Single().Kind, items.Single().AmountCents, items.Single().Destination));
     }
 
     [Fact]
-    public void Savings_preference_sends_everything_to_savings()
+    public void Your_percentages_share_it_and_the_odd_cent_goes_to_the_first()
     {
-        var items = SweepPlanner.Plan(100_00, new SweepPreference(SweepTarget.Savings), "Demo Visa", "Demo Savings");
-        Assert.Equal((SweepKind.Savings, 100_00L), (items.Single().Kind, items.Single().AmountCents));
-    }
-
-    [Fact]
-    public void Split_rounds_savings_down_and_gives_the_odd_cent_to_debt()
-    {
-        var items = SweepPlanner.Plan(100_01, new SweepPreference(SweepTarget.Split, 25), "Demo Visa", "Demo Savings");
+        var accounts = new[] { Visa with { Percent = 75 }, Saving with { Percent = 25 } };
+        var items = SweepPlanner.Plan(100_01, accounts, MonthlyAmounts.Percents(accounts, auto: false));
         Assert.Equal(25_00, items.Single(i => i.Kind == SweepKind.Savings).AmountCents);
         Assert.Equal(75_01, items.Single(i => i.Kind == SweepKind.Debt).AmountCents);
-        Assert.Equal(100_01, items.Sum(i => i.AmountCents));
     }
 
     [Fact]
-    public void Missing_destinations_fall_back_to_the_other_kind()
+    public void No_card_gets_more_than_it_owes()
     {
-        Assert.Equal(SweepKind.Savings, SweepPlanner.Plan(10_00, SweepPreference.Default, null, "Demo Savings").Single().Kind);
-        Assert.Equal(SweepKind.Debt, SweepPlanner.Plan(10_00, new SweepPreference(SweepTarget.Savings), "Demo Visa", null).Single().Kind);
-        Assert.Equal("debt or savings", SweepPlanner.Plan(10_00, SweepPreference.Default, null, null).Single().Destination);
+        // The store card owes $50 (plus a month's interest): the rest of its half goes to the Visa.
+        var accounts = new[] { Store with { Percent = 50 }, Visa with { Percent = 50 } };
+        var items = SweepPlanner.Plan(200_00, accounts, MonthlyAmounts.Percents(accounts, auto: false));
+        Assert.Equal((50_83L, 149_17L), (items.Single(i => i.Destination == "Demo Store").AmountCents, items.Single(i => i.Destination == "Demo Visa").AmountCents));
+    }
+
+    [Fact]
+    public void Nowhere_to_send_it_falls_back()
+    {
+        Assert.Equal((SweepKind.Savings, "Savings"), (SweepPlanner.Plan(10_00, [], [], "Savings").Single().Kind, SweepPlanner.Plan(10_00, [], [], "Savings").Single().Destination));
+        Assert.Equal("debt or savings", SweepPlanner.Plan(10_00, [], []).Single().Destination);
     }
 
     [Fact]
     public void No_surplus_no_items()
     {
-        Assert.Empty(SweepPlanner.Plan(0, SweepPreference.Default, "Demo Visa", "Demo Savings"));
+        Assert.Empty(SweepPlanner.Plan(0, [Visa], MonthlyAmounts.Percents([Visa], true)));
     }
 }
 
@@ -203,7 +209,7 @@ public class BudgetGeneratorTests
         // Income 3,360.86 − 2,324.00 − minimums 95.00 = 941.86 extra.
         var card = p.Categories.Single(c => c.CategoryId == Card);
         Assert.Equal(95_00 + 941_86, card.ProposedCents);
-        Assert.Equal("Your card minimums add up to $95.00, plus $941.86 extra to Visa (24.99% APR, the highest): all of the $941.86 left after bills, spending and minimums.", card.Explanation);
+        Assert.Equal("Mastercard $35.00, Visa $1,001.86. That includes $941.86 of the money left over, shared by your percentages.", card.Explanation);
         Assert.Equal(0, p.UnallocatedCents);
     }
 
@@ -232,29 +238,33 @@ public class BudgetGeneratorTests
         Assert.Equal(1_500_00, both.Categories.Single(c => c.CategoryId == Rent).ProposedCents);
     }
 
-    // DECISIONS.md 321: what's left is shared by one split. Everything else: groceries 438 + eating out 136 (trimmed)
+    // DECISIONS.md 344: what's left is shared by your percentages. Everything else: groceries 438 + eating out 136 (trimmed)
     // + rent 1,650 = 2,224.00; income 3,360.86 − 2,224.00 − Visa minimum 60.00 = 1,076.86 left.
     private static readonly SmoothBudget.Core.Debt.DebtInput Visa = new(Guid.NewGuid(), "Visa", 2_000_00, 2499, 60_00);
+    private static readonly Guid SavingsAccount = Guid.NewGuid();
+    private static MoneyPlan Plan(int savingsPercent, bool card = true, bool auto = false) => new(new DateOnly(2026, 12, 1),
+        [.. card ? [new MoneyAccount(Visa.Id, "Visa", MoneyKind.Card, Visa.BalanceCents, Visa.AprBps, Visa.MinimumCents, Percent: 100 - savingsPercent)] : Array.Empty<MoneyAccount>(),
+         new MoneyAccount(SavingsAccount, "Test Savings", MoneyKind.Savings, 500_00, Percent: savingsPercent)], auto);
 
     [Fact]
-    public void Whats_left_after_the_minimums_is_shared_by_your_split()
+    public void Whats_left_after_the_minimums_is_shared_by_your_percentages()
     {
-        var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: true, cardDebts: [Visa], savings: new SavingsPlan(10));
+        var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: true, cardDebts: [Visa], money: Plan(10));
         var savings = p.Categories.Single(c => c.CategoryId == Savings);
         var card = p.Categories.Single(c => c.CategoryId == Card);
-        // 10% of 1,076.86 is 107.686: savings gets 107.68 and the cards the odd cent.
+        // 10% of 1,076.86 is 107.686: savings gets 107.68 and the card (listed first) the odd cent.
         Assert.Equal((107_68L, 60_00L + 969_18L), (savings.ProposedCents, card.ProposedCents));
-        Assert.Equal("10% of the $1,076.86 left after bills, spending and card minimums, as your split says.", savings.Explanation);
-        Assert.Contains("plus $969.18 extra to Visa (24.99% APR, the highest): 90% of the $1,076.86 left", card.Explanation);
+        Assert.Equal("Test Savings $107.68. That includes $107.68 of the money left over, shared by your percentages.", savings.Explanation);
+        Assert.Equal("Visa $1,029.18. That includes $969.18 of the money left over, shared by your percentages.", card.Explanation);
         Assert.Equal(0, p.UnallocatedCents);
     }
 
     [Theory]
     [InlineData(0, 0L, 1_076_86L)]
     [InlineData(100, 1_076_86L, 0L)]
-    public void All_to_debt_or_all_to_savings_are_splits_too(int percent, long toSavings, long extra)
+    public void All_to_debt_or_all_to_savings_are_percentages_too(int percent, long toSavings, long extra)
     {
-        var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: true, cardDebts: [Visa], savings: new SavingsPlan(percent));
+        var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: true, cardDebts: [Visa], money: Plan(percent));
         Assert.Equal((toSavings, 60_00L + extra), (p.Categories.Single(c => c.CategoryId == Savings).ProposedCents, p.Categories.Single(c => c.CategoryId == Card).ProposedCents));
     }
 
@@ -262,8 +272,8 @@ public class BudgetGeneratorTests
     public void Without_card_debt_everything_left_goes_to_savings()
     {
         // No card debt: eating out isn't trimmed (151) and the card line keeps its median (350), so
-        // 3,360.86 − (438 + 151 + 1,650 + 350) = 771.86 left, all of it to savings whatever the split.
-        var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: false, savings: new SavingsPlan(10));
+        // 3,360.86 − (438 + 151 + 1,650 + 350) = 771.86 left, all of it to savings.
+        var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: false, money: Plan(10, card: false, auto: true));
         Assert.Equal(771_86, p.Categories.Single(c => c.CategoryId == Savings).ProposedCents);
         Assert.Equal(0, p.UnallocatedCents);
     }

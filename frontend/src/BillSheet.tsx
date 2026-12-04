@@ -41,9 +41,8 @@ export default function BillSheet({
       items={items}
       categories={categories}
       onClose={onClose}
-      onUpdate={(u, m, moveTo) =>
+      onUpdate={(u, m) =>
         void run(async () => {
-          if (moveTo) await recurringApi.moveToCategory(u.key, moveTo)
           await recurringApi.update(u)
           return m
         })
@@ -139,7 +138,7 @@ function ItemSheet({
   items: RecurringItem[]
   categories: Category[]
   onClose: () => void
-  onUpdate: (u: RecurringUpdate, m: string, moveTo?: string) => void
+  onUpdate: (u: RecurringUpdate, m: string) => void
   onTrackAsBill: (i: RecurringItem) => void
   onNotABill: (i: RecurringItem, categoryId: string) => void
 }) {

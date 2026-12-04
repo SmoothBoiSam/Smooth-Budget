@@ -66,7 +66,6 @@ public record ChargeBillChoicesDto(IReadOnlyList<BillChoiceDto> Bills, IReadOnly
 public record FileChargeAsBillRequest(Guid TransactionId, string? BillKey = null, Guid? CategoryId = null, string? Name = null);
 /// <param name="Moved">Other charges that moved to that line with it.</param>
 public record FiledAsBillDto(Guid CategoryId, string CategoryName, int Moved, int RuleAppliedTo = 0);
-public record MoveBillRequest(string Key, Guid CategoryId);
 
 /// <summary>
 /// Bills and subscriptions (SPEC 4.7): runs <see cref="RecurringDetector"/> over the last 18 months each time
@@ -217,8 +216,9 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
     }
 
     /// <summary>
-    /// One bill per line (DECISIONS.md 279): there are no bill categories any more, just your bills. Done once per
-    /// household. A line holding several bills keeps one (the one it's named after, or else the biggest) and takes its
+    /// One bill per line, always (DECISIONS.md 279, 348): there are no bill categories, just your bills. Runs on every
+    /// refresh, so a bill that wasn't found yet, or looked stopped, the last time, or whose new charges followed an old
+    /// line, gets its own line as soon as it shows up there. A line holding several bills keeps one (the one it's named after, or else the biggest) and takes its
     /// name; every other bill still going gets a line of its own, named after it, and its charges move there, with a
     /// merchant rule for future ones. A limit you set on the old line comes down by what moved out. Bills that have
     /// stopped stay where they are, as history. Card interest isn't a bill of yours, so it's left alone.
@@ -226,8 +226,6 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
     /// <returns>How many bills got a line of their own.</returns>
     public async Task<int> SplitBillLinesAsync(Guid householdId, CancellationToken ct)
     {
-        var household = await db.Households.SingleAsync(h => h.Id == householdId, ct);
-        if (household.BillLinesSplitUtc is not null) return 0;
         static bool Stopped(Item i) => i.Dto.Status is "canceled" or "possiblyCanceled";
         var items = (await ItemsAsync(householdId, ct))
             .Where(i => !i.Dismissed && i.Dto.InBillCategory && i.Dto.CategoryId is not null && i.Dto.ReplacedBy is null && !Stopped(i)).ToList();
@@ -251,8 +249,6 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                 line.Name = name;
             await db.SaveChangesAsync(ct);
         }
-        household.BillLinesSplitUtc = clock.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
         return split;
     }
 
@@ -363,6 +359,8 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             {
                 cat = await db.Categories.SingleOrDefaultAsync(c => c.Id == lineId && c.HouseholdId == householdId && c.Type == CategoryType.FixedBill, ct);
                 if (cat is null) return null;
+                // One bill per line (DECISIONS.md 348): a line that has a bill already isn't somewhere for another.
+                if (items.Any(i => i != own && i.Dto.InBillCategory && i.Dto.CategoryId == cat.Id && i.Dto.Status != "canceled")) return null;
                 reason = $"A new bill, {name}, in {cat.Name}.";
             }
             else
@@ -394,22 +392,6 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
 
         var after = await db.Transactions.CountAsync(x => x.HouseholdId == householdId && x.CategoryId == cat.Id && x.Id != t.Id, ct);
         return new FiledAsBillDto(cat.Id, cat.Name, Math.Max(0, after - before), 0);
-    }
-
-    /// <summary>
-    /// Files a bill's charges under a category you pick (DECISIONS.md 146): its past charges move there, and a merchant
-    /// rule sends future ones too (unless one merchant bills several things, where a rule can't tell them apart).
-    /// </summary>
-    public async Task<(Guid CategoryId, string Name)?> MoveToCategoryAsync(Guid householdId, string key, Guid categoryId, CancellationToken ct)
-    {
-        var cat = await db.Categories.SingleOrDefaultAsync(c => c.Id == categoryId && c.HouseholdId == householdId, ct);
-        if (cat is null) return null;
-        var item = (await ItemsAsync(householdId, ct)).FirstOrDefault(i => i.Dto.Key == key);
-        if (item is null) return null;
-        cat.IsHidden = false;
-        await db.SaveChangesAsync(ct);
-        await FileUnderAsync(householdId, item, cat.Id, $"You filed this bill under {cat.Name}.", ct);
-        return (cat.Id, cat.Name);
     }
 
     /// <summary>

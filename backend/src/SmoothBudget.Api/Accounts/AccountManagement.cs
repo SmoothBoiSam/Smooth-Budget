@@ -13,13 +13,13 @@ namespace SmoothBudget.Api.Accounts;
 /// <param name="BalanceCents">As on its Accounts card: money in it is positive, owed on a card is negative.</param>
 /// <param name="ReplacedBy">For a closed account, the one that took over from it.</param>
 /// <param name="Attention">Something it needs from you, in a sentence: its bank wants you to sign in again, or it has no balance yet.</param>
-/// <param name="SavingsPercent">A savings account's share of each month's savings, as Payment settings splits it.</param>
+/// <param name="MonthlyCents">A savings account's monthly amount, or null for Auto (DECISIONS.md 344).</param>
 /// <param name="Goals">The savings goals kept in it.</param>
 /// <param name="AprBps">A card's APR, minimum and due day, from Debt.</param>
 public record ManagedAccountDto(Guid Id, string Label, string Name, string? Mask, string? Nickname, string Type, string Source,
     bool BankSynced, Guid? BankId, string? BankName, long BalanceCents, DateOnly? BalanceAsOf, DateOnly? ClosedOn, Guid? ReplacedById,
     string? ReplacedBy, int TransactionCount, DateOnly? FirstDate, DateOnly? LastDate,
-    bool IncludedInBudget = true, DateTime? LastSyncedUtc = null, string? Attention = null, int SavingsPercent = 0,
+    bool IncludedInBudget = true, DateTime? LastSyncedUtc = null, string? Attention = null, long? MonthlyCents = null,
     IReadOnlyList<string>? Goals = null, int? AprBps = null, long? MinimumCents = null, int? DueDay = null);
 
 public record AccountChoiceDto(Guid Id, string Label);
@@ -30,7 +30,7 @@ public record AccountChoiceDto(Guid Id, string Label);
 /// <param name="MoveTo">Your other open accounts of the same kind: where its goals, savings share and leftover moves can go.</param>
 /// <param name="LastOnBank">It's the last open account on its bank connection, so you might disconnect the bank too.</param>
 public record AccountImpactDto(long BalanceCents, int TransactionCount, DateOnly? FirstDate, int ImportCount, IReadOnlyList<string> Goals,
-    int SavingsPercent, int OpenSweeps, IReadOnlyList<AccountChoiceDto> MoveTo, Guid? BankId, string? BankName, bool LastOnBank);
+    int ExtraPercent, int OpenSweeps, IReadOnlyList<AccountChoiceDto> MoveTo, Guid? BankId, string? BankName, bool LastOnBank);
 
 public record CloseAccountRequest(Guid? MoveToId);
 public record AccountTypeRequest(AccountType Type);
@@ -62,7 +62,6 @@ public static class AccountManagement
                 .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).Select(x => new { AccountId = x.AccountId!.Value, x.Name }).ToListAsync(ct);
             var debts = await db.DebtAccounts.AsNoTracking().Where(d => d.HouseholdId == householdId && d.AccountId != null)
                 .Select(d => new { AccountId = d.AccountId!.Value, d.AprBps, d.MinimumPaymentCents, d.DueDay, Known = d.TypedOn != null || d.BalanceCents != 0 }).ToListAsync(ct);
-            var shares = SavingsSplit.Shares(accounts).ToDictionary(s => s.Account.Id, s => s.Percent);
             // What it needs from you (DECISIONS.md 319): only for an account that's open.
             string? Attention(Account a)
             {
@@ -86,7 +85,7 @@ public static class AccountManagement
                         a.PlaidAccountId is not null, a.PlaidItemId, a.PlaidItem?.InstitutionName, balances[a.Id].Balance, a.BalanceAsOf, a.ClosedOn,
                         a.ReplacedById, into is not null && into.Id != a.Id ? AccountNames.Label(into) : null,
                         act?.Count ?? 0, act?.First, act?.Last,
-                        a.IncludedInBudget, a.PlaidItem?.LastSyncedUtc, Attention(a), shares.GetValueOrDefault(a.Id),
+                        a.IncludedInBudget, a.PlaidItem?.LastSyncedUtc, Attention(a), a.MonthlyCents,
                         goals.Where(x => x.AccountId == a.Id).Select(x => x.Name).ToList(),
                         debts.FirstOrDefault(d => d.AccountId == a.Id)?.AprBps, debts.FirstOrDefault(d => d.AccountId == a.Id)?.MinimumPaymentCents,
                         debts.FirstOrDefault(d => d.AccountId == a.Id)?.DueDay);
@@ -107,7 +106,7 @@ public static class AccountManagement
             var moveTo = accounts.Where(x => x.Id != id && x.ClosedOn is null && x.Type == a.Type).OrderBy(x => x.CreatedUtc)
                 .Select(x => new AccountChoiceDto(x.Id, AccountNames.Label(x))).ToList();
             var lastOnBank = a.PlaidItemId is { } bank && !accounts.Any(x => x.Id != id && x.PlaidItemId == bank && x.ClosedOn is null);
-            return Results.Ok(new AccountImpactDto(balance, txns?.Count ?? 0, txns?.First, imports, goals, a.SavingsPercent ?? 0, sweeps, moveTo,
+            return Results.Ok(new AccountImpactDto(balance, txns?.Count ?? 0, txns?.First, imports, goals, a.ExtraPercent ?? 0, sweeps, moveTo,
                 a.PlaidItemId, a.PlaidItem?.InstitutionName, lastOnBank));
         });
 
@@ -270,20 +269,21 @@ public static class AccountManagement
         var goals = await db.SavingsGoals.Where(x => x.AccountId == a.Id).ToListAsync(ct);
         if (goals.Count > 0 && into is null)
         {
-            var saved = (await savings.SummaryAsync(a.HouseholdId, ct)).Goals.ToDictionary(x => x.Id, x => x.SavedCents);
+            var saved = (await savings.SummaryAsync(a.HouseholdId, new Dictionary<Guid, Core.Budgeting.AccountAmount>(), ct)).Goals.ToDictionary(x => x.Id, x => x.SavedCents);
             foreach (var goal in goals)
                 (goal.AccountId, goal.ManualSavedCents) = (null, saved.GetValueOrDefault(goal.Id));
         }
         foreach (var goal in goals.Where(_ => into is not null))
             goal.AccountId = into!.Id;
 
-        if (a.SavingsPercent is > 0 and var pct)
+        // Its percent of the extra money (DECISIONS.md 344) goes with it to what replaced it, or to the first savings account.
+        if (a.ExtraPercent is > 0 and var pct)
         {
             var to = into ?? await db.Accounts.Where(x => x.HouseholdId == a.HouseholdId && x.Id != a.Id && x.Type == AccountType.Savings
                                                           && x.IncludedInBudget && x.ClosedOn == null)
                 .OrderBy(x => x.CreatedUtc).ThenBy(x => x.Id).FirstOrDefaultAsync(ct);
-            if (to is not null) to.SavingsPercent = (to.SavingsPercent ?? 0) + pct;
-            a.SavingsPercent = 0;
+            if (to is not null) to.ExtraPercent = (to.ExtraPercent ?? 0) + pct;
+            a.ExtraPercent = 0;
         }
         return (await OpenSweepsAsync(db, a.HouseholdId, ct)).Where(s => Names(a, s.Destination)).ToList();
     }

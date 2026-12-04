@@ -17,7 +17,7 @@ public record DebtPaymentDto(Guid Id, DateOnly Date, string Merchant, long Amoun
 /// <summary>The Debt tab's interest: the last 12 months, and every charge (newest first).</summary>
 public record InterestHistoryDto(IReadOnlyList<InterestMonthDto> Months, IReadOnlyList<InterestChargeDto> Charges, long LastYearCents);
 
-/// <summary>SPEC 4.4 and section 9: <c>GET /debt</c> (summary and projection; <c>?extra=</c> and <c>?strategy=</c> for the what-if slider).</summary>
+/// <summary>SPEC 4.4 and section 9: <c>GET /debt</c> (summary and projection), each debt's monthly amount (DECISIONS.md 344).</summary>
 public static class DebtEndpoints
 {
     public const int MaxAprBps = 10_000; // 100%
@@ -27,14 +27,27 @@ public static class DebtEndpoints
     {
         var g = app.MapGroup("/api/debt").RequireAuthorization();
 
-        g.MapGet("", async (long? extra, DebtStrategy? strategy, HttpContext ctx, DebtService debts, Budget.AutoBudgetService auto, CancellationToken ct) =>
+        g.MapGet("", async (HttpContext ctx, DebtService debts, Budget.AutoBudgetService auto, Budget.MoneyPlanService money, CancellationToken ct) =>
         {
-            if (extra is < 0 or > MaxCents)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["extra"] = ["Use 0 or more."] });
-            // The payoff plan uses the budget's card payment and what the month is short (DECISIONS.md 251): refresh it first,
-            // so a debt you just edited doesn't show against the plan from before the edit.
+            // The projection uses this month's amounts as the budget plans them (DECISIONS.md 344): refresh it first, so a
+            // debt you just edited doesn't show against the plan from before the edit.
             await auto.EnsureFreshAsync(ctx.User.HouseholdId(), ct);
-            return Results.Ok(await debts.SummaryAsync(ctx.User.HouseholdId(), extra, strategy, ct));
+            return Results.Ok(await debts.SummaryAsync(ctx.User.HouseholdId(), await money.ThisMonthAsync(ctx.User.HouseholdId(), ct), ct));
+        });
+
+        // Its monthly amount (DECISIONS.md 344): one you type, never below the minimum, or Auto (null); and a card's payoff
+        // date for Auto.
+        g.MapPut("/{id:guid}/amount", async (Guid id, DebtAmountRequest req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
+        {
+            var d = await db.DebtAccounts.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == ctx.User.HouseholdId(), ct);
+            if (d is null) return Results.NotFound();
+            if (req.MonthlyCents is < 0 or > MaxCents)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["monthlyCents"] = ["Enter an amount in dollars, or pick Auto."] });
+            if (req.PayoffBy is not null && d.AccountId is null)
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["payoffBy"] = ["A loan pays off on its own schedule."] });
+            (d.MonthlyCents, d.PayoffBy) = (req.MonthlyCents, req.PayoffBy);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
 
         // Interest charged (DECISIONS.md 237): the Card interest line's charges, by calendar month for the chart and one by one.
@@ -150,18 +163,6 @@ public static class DebtEndpoints
             if (d.AccountId is not null)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["id"] = ["A card follows its account. Hide it instead."] });
             db.DebtAccounts.Remove(d);
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
-        });
-
-        g.MapPut("/settings", async (DebtSettingsRequest req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
-        {
-            if (!Enum.IsDefined(req.Strategy))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["strategy"] = ["Pick Avalanche or Snowball."] });
-            var h = await db.Households.SingleAsync(x => x.Id == ctx.User.HouseholdId(), ct);
-            h.DebtStrategy = req.Strategy;
-            // The extra each month is the split's debt share now (DECISIONS.md 321), not a setting of its own.
-            h.ExtraDebtPaymentCents = null;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });

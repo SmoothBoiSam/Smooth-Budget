@@ -20,7 +20,18 @@ public record IncomeRequest(long IncomeCents, long? PartnerCents = null, bool Au
 public record GeneratorLimit(Guid CategoryId, long LimitCents);
 public record ApplyBudgetRequest(long IncomeCents, List<GeneratorLimit> Limits, long PartnerCents = 0);
 /// <param name="AutoBudget">The automatic budget on or off (null leaves it as it is).</param>
-public record BudgetSettingsDto(SweepTarget SweepTarget, int SweepSavingsPercent, bool? AutoBudget = null);
+public record BudgetSettingsDto(bool? AutoBudget = null);
+
+/// <summary>A card, loan or savings account in Budget settings → Extra money (DECISIONS.md 344).</summary>
+/// <param name="Percent">Its percent of the extra money now (Auto's, or yours with paid-off cards shared out).</param>
+/// <param name="SetPercent">The percent you set, kept while the percentages are on Auto.</param>
+public record ExtraAccountDto(Guid Id, string Name, string Kind, long BalanceCents, int? AprBps, int Percent, int? SetPercent, bool PaidOff);
+/// <param name="InterestCostCents">How much more interest your amounts and percentages cost than sending the same money to
+/// the highest APR first; null when they're the same (or there's nothing owed).</param>
+/// <param name="SetAsideCents">This month's money set aside: what isn't planned, shared by the percentages.</param>
+public record ExtraSettingsDto(bool Auto, IReadOnlyList<ExtraAccountDto> Accounts, long? InterestCostCents, long SetAsideCents);
+public record ExtraShare(Guid Id, int Percent);
+public record ExtraSettingsRequest(bool Auto, List<ExtraShare>? Shares);
 
 public record GeneratorDto(
     int MonthsUsed, IReadOnlyList<BudgetMonthDtoLite> Months, long IncomeCents, string IncomeExplanation,
@@ -320,25 +331,82 @@ public static class BudgetEndpoints
             return Results.NoContent();
         });
 
-        // ---- Settings: where leftover money goes
+        // ---- Settings
 
         app.MapGet("/api/settings/budget", async (HttpContext ctx, AppDbContext db, CancellationToken ct) =>
         {
             var h = await db.Households.SingleAsync(x => x.Id == ctx.User.HouseholdId(), ct);
-            return new BudgetSettingsDto(h.SweepTarget, h.SweepSavingsPercent, h.AutoBudget);
+            return new BudgetSettingsDto(h.AutoBudget);
         }).RequireAuthorization();
 
         app.MapPut("/api/settings/budget", async (BudgetSettingsDto req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
         {
-            if (!Enum.IsDefined(req.SweepTarget) || req.SweepSavingsPercent is < 0 or > 100)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["sweep"] = ["Choose Debt, Savings or Split, with a percent from 0 to 100."] });
             var h = await db.Households.SingleAsync(x => x.Id == ctx.User.HouseholdId(), ct);
-            h.SweepTarget = req.SweepTarget;
-            h.SweepSavingsPercent = req.SweepSavingsPercent;
             if (req.AutoBudget is { } auto) h.AutoBudget = auto;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         }).RequireAuthorization();
+
+        // Extra money (DECISIONS.md 344): every card, loan and savings account with its percent of the money set aside each
+        // month and of a closed month's leftover. On Auto, or yours, adding up to 100%.
+        app.MapGet("/api/settings/extra", async (HttpContext ctx, AutoBudgetService auto, MoneyPlanService money, CancellationToken ct) =>
+        {
+            await auto.EnsureFreshAsync(ctx.User.HouseholdId(), ct);
+            return await ExtraAsync(ctx.User.HouseholdId(), money, ct);
+        }).RequireAuthorization();
+
+        app.MapPut("/api/settings/extra", async (ExtraSettingsRequest req, HttpContext ctx, AppDbContext db, MoneyPlanService money, CancellationToken ct) =>
+        {
+            var householdId = ctx.User.HouseholdId();
+            var h = await db.Households.SingleAsync(x => x.Id == householdId, ct);
+            var debts = await db.DebtAccounts.Where(d => d.HouseholdId == householdId).ToListAsync(ct);
+            var savings = await db.Accounts.Where(a => a.HouseholdId == householdId && a.Type == AccountType.Savings).ToListAsync(ct);
+            if (!req.Auto)
+            {
+                var shares = req.Shares ?? [];
+                if (shares.Any(s => s.Percent is < 0 or > 100) || shares.Sum(s => s.Percent) != 100 || shares.Select(s => s.Id).Distinct().Count() != shares.Count)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["shares"] = ["Give each account a percent, adding up to 100%."] });
+                if (shares.Any(s => debts.All(d => d.Id != s.Id) && savings.All(a => a.Id != s.Id)))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["shares"] = ["Pick your own cards, loans and savings accounts."] });
+                foreach (var d in debts) d.ExtraPercent = shares.FirstOrDefault(s => s.Id == d.Id)?.Percent ?? 0;
+                foreach (var a in savings) a.ExtraPercent = shares.FirstOrDefault(s => s.Id == a.Id)?.Percent ?? 0;
+            }
+            h.ExtraAuto = req.Auto;
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        }).RequireAuthorization();
+    }
+
+    /// <summary>
+    /// The Extra money card (DECISIONS.md 344): each account's percent now and the one you set, and what the plan costs in
+    /// interest beyond sending the same money to the highest APR first.
+    /// </summary>
+    private static async Task<ExtraSettingsDto> ExtraAsync(Guid householdId, MoneyPlanService money, CancellationToken ct)
+    {
+        var plan = await money.PlanAsync(householdId, ct);
+        var month = await money.ThisMonthAsync(householdId, ct);
+        var now = month.Percents.ToDictionary(p => p.Id, p => p.Percent);
+        var accounts = plan.Accounts.Select(a => new ExtraAccountDto(a.Id, a.Name, a.Kind.ToString(), a.BalanceCents, a.IsDebt ? a.AprBps : null,
+            now.GetValueOrDefault(a.Id), a.Percent, a.IsDebt && a.BalanceCents <= 0)).ToList();
+
+        // The same money each month to the debts, shared as this month shares it, against all of it to the highest APR first.
+        long? cost = null;
+        var debts = plan.Accounts.Where(a => a.IsDebt && a.BalanceCents > 0).ToList();
+        if (debts.Count > 1)
+        {
+            var inputs = debts.Select(d => new Core.Debt.DebtInput(d.Id, d.Name, d.BalanceCents, d.AprBps, Math.Min(d.MinimumCents, d.BalanceCents))).ToList();
+            var amounts = month.Accounts.ToDictionary(a => a.Id);
+            var extra = Math.Max(0, debts.Sum(d => amounts[d.Id].TotalCents) - inputs.Sum(i => i.MinimumCents));
+            if (extra > 0)
+            {
+                var weights = debts.ToDictionary(d => d.Id, d => Math.Max(0, amounts[d.Id].TotalCents - Math.Min(d.MinimumCents, d.BalanceCents)));
+                var yours = Core.Debt.DebtPayoff.SimulateShares(inputs, extra, weights);
+                var best = Core.Debt.DebtPayoff.Simulate(inputs, extra, Core.Debt.DebtStrategy.Avalanche);
+                var more = yours.TotalInterestCents - best.TotalInterestCents;
+                if (!yours.NeverPaysOff && !best.NeverPaysOff && more >= 100) cost = more;
+            }
+        }
+        return new ExtraSettingsDto(plan.AutoPercents, accounts, cost, month.Accounts.Sum(a => a.ExtraCents));
     }
 
     private static async Task<IResult> SetSweepDone(Guid id, Guid householdId, DateTime? when, AppDbContext db, CancellationToken ct)
@@ -361,7 +429,7 @@ public static class BudgetEndpoints
 }
 
 /// <summary>Runs <see cref="BudgetGenerator"/> on the household's last complete budget months and applies the result.</summary>
-public class BudgetGeneratorService(AppDbContext db, BudgetMonthService months, CategorizationService categorization, Debt.DebtService debts, Bills.RecurringService recurring, Savings.SavingsService savings)
+public class BudgetGeneratorService(AppDbContext db, BudgetMonthService months, CategorizationService categorization, Debt.DebtService debts, Bills.RecurringService recurring, MoneyPlanService money)
 {
     public async Task<GeneratorDto> ProposeAsync(Guid householdId, CancellationToken ct) => (await BuildAsync(householdId, null, true, ct)).Dto;
 
@@ -408,12 +476,12 @@ public class BudgetGeneratorService(AppDbContext db, BudgetMonthService months, 
         var bills = await recurring.CurrentBillsAsync(householdId, ct); // milestone 6: bills at their current price
         var amounts = await db.PartnerArrangements.Where(a => a.HouseholdId == householdId).Select(a => a.AmountCents).ToListAsync(ct);
         long? contributions = amounts.Count > 0 ? amounts.Sum() : null; // none set up: the median of what she sent
-        var plan = await savings.PlanAsync(householdId, ct); // what's left, shared by your savings/debt split (DECISIONS.md 321)
+        var plan = await money.PlanAsync(householdId, ct); // each card's, loan's and savings account's amount and percent (DECISIONS.md 344)
         var p = BudgetGenerator.Propose(history, categories, transactions, hasCardDebt, cardDebts, bills, contributions, plan, overrides);
         var partnerName = await Shared.SharedService.TrackedNamesAsync(db, householdId, ct);
         return (p, new GeneratorDto(p.MonthsUsed, history.OrderBy(m => m.Start).Select(m => new BudgetMonthDtoLite(m.Start, m.End)).ToList(),
             p.IncomeCents, p.IncomeExplanation, p.PartnerCents, partnerName, filed, p.Categories, p.AllocatedCents, p.UnallocatedCents, p.SpendsMoreThanIncome,
-            p.UncategorizedCount, hasCardDebt, needsSetup, contributions is not null), plan is not null);
+            p.UncategorizedCount, hasCardDebt, needsSetup, contributions is not null), true);
     }
 
     /// <summary>Confirming the proposal sets the usual limits and this month's expected income.</summary>

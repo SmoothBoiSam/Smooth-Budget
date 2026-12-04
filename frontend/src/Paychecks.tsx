@@ -143,7 +143,7 @@ export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
     ? 'Cards, loans and your payoff plan'
     : debt.debts.length === 0
       ? 'No cards or loans yet'
-      : `${formatCents(debt.owedCents)} owed${debt.plan?.debtFreeBy ? ` · debt-free by ${monthYear(debt.plan.debtFreeBy)}` : ''}`
+      : `${formatCents(debt.owedCents)} owed${debt.credit?.limitCents ? ` · ${Math.round((debt.credit.owedCents / debt.credit.limitCents) * 100)}% of credit used` : ''}`
   const savingsLine = !savings
     ? 'Goals and what you’ve saved'
     : `${formatCents(savings.totalSavedCents)} saved${savings.thisMonthCents > 0 ? ` · ${formatCents(savings.thisMonthCents)} moved in this month` : ''}`
@@ -156,11 +156,6 @@ export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
       <MenuRow icon={icons.search} label={<span className="font-semibold">Transactions</span>} hint="Every transaction, with search" href="#/transactions" />
     </>
   )
-}
-
-const monthYear = (iso: string) => {
-  const [y, m] = iso.split('-').map(Number)
-  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
 }
 
 function CheckCard({ c }: { c: PayCheck }) {

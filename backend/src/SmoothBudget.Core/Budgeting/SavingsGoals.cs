@@ -90,7 +90,9 @@ public static class SavingsGoals
 }
 
 /// <summary>
-/// How the month's money left after bills, spending and card minimums is shared (DECISIONS.md 321): this percent to the
-/// savings line, the rest to the cards as extra. The same split sends a closed month's leftover.
+/// Your cards, loans and savings accounts for this month's budget (DECISIONS.md 344): each one's monthly amount (typed or
+/// Auto) and percent of the extra money. See <see cref="MonthlyAmounts"/>.
 /// </summary>
-public sealed record SavingsPlan(int SavingsPercent);
+/// <param name="Month">The budget month's first day, for months left until a goal's or payoff's date.</param>
+/// <param name="AutoPercents">The extra money's percentages are on Auto.</param>
+public sealed record MoneyPlan(DateOnly Month, IReadOnlyList<MoneyAccount> Accounts, bool AutoPercents);

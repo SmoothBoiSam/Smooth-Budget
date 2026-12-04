@@ -39,7 +39,7 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
                 db.Transactions.AddRange(T(me.HouseholdId, checking, m, groceries, 400_00, "TEST MARKET"), T(me.HouseholdId, checking, m, null, -3_200_00, "PAYROLL", TransactionKind.Income));
             await db.SaveChangesAsync();
         }
-        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(SweepTarget.Debt, 50, AutoBudget: true), Json);
+        await c.PutAsJsonAsync("/api/settings/budget", new BudgetSettingsDto(AutoBudget: true), Json);
         return new Setup(c, me.HouseholdId, checking, card);
     }
 
@@ -158,7 +158,7 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(System.Net.HttpStatusCode.BadRequest,
             (await c.PostAsJsonAsync("/api/recurring/file-charge", new Bills.FileChargeAsBillRequest(newPrice.Id, CategoryId: filed.CategoryId), Json)).StatusCode);
 
-        // A new bill named by you, in a bill category you already have: it goes there, under its own name.
+        // A new bill can't share a line that already has a bill: one bill per line (DECISIONS.md 348).
         var water = new[] { new DateOnly(2026, 11, 3), new DateOnly(2026, 12, 3), new DateOnly(2027, 1, 3) }
             .Select(d => T(household, checking, d, null, 41_00, "CITY WATER UTIL")).ToList();
         using (var scope = app.Services.CreateScope())
@@ -167,10 +167,8 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
             db.Transactions.AddRange(water);
             await db.SaveChangesAsync();
         }
-        var inLine = (await (await c.PostAsJsonAsync("/api/recurring/file-charge", new Bills.FileChargeAsBillRequest(water[^1].Id, CategoryId: filed.CategoryId, Name: "Water"), Json))
-            .Content.ReadFromJsonAsync<Bills.FiledAsBillDto>(Json))!;
-        Assert.Equal((filed.CategoryId, 2), (inLine.CategoryId, inLine.Moved));
-        Assert.Contains((await c.GetFromJsonAsync<Bills.RecurringSummaryDto>("/api/recurring", Json))!.Items, i => i.Name == "Water" && i.CategoryId == filed.CategoryId);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound,
+            (await c.PostAsJsonAsync("/api/recurring/file-charge", new Bills.FileChargeAsBillRequest(water[^1].Id, CategoryId: filed.CategoryId, Name: "Water"), Json)).StatusCode);
     }
 
     [Fact]
