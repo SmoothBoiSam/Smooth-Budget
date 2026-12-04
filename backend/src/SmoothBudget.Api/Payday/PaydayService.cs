@@ -96,6 +96,13 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
 {
     /// <summary>A checklist row with this before a plan item's key means you skipped that item for that check.</summary>
     public const string SkipPrefix = "skip:";
+    /// <summary>A row with this before a move's key holds the amount (and why) that move had when its paid check's tasks first
+    /// showed: it keeps them for the whole pay period (DECISIONS.md 357).</summary>
+    public const string LockPrefix = "lock:";
+    /// <summary>A row with this before a move's key means it was seen done for that check, and stays done (DECISIONS.md 357).</summary>
+    public const string DonePrefix = "done:";
+    /// <summary>The moves a paid check's amounts are kept for: card payments, paying off what you charged, the leftover, savings.</summary>
+    private static bool IsMove(string kind) => kind is "debt" or "cardspend" or "savings" or "sweep";
 
     /// <summary>A card payment or a transfer: what went to the cards and to savings over some days.</summary>
     private sealed record Move(DateOnly Date, long AmountCents, TransactionKind Kind, AccountType Type, Guid? CategoryId, Guid AccountId,
@@ -560,7 +567,16 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         var arrangements = await db.PartnerArrangements.AsNoTracking().Where(a => a.HouseholdId == householdId).Include(a => a.Friend).ToListAsync(ct);
         var allSenders = arrangements.Select(a => a.Friend.Name).Distinct().ToList();
         var everyoneSends = $"{Shared.SharedService.JoinNames(allSenders) ?? "your friend"} {(allSenders.Count > 1 ? "send" : "sends")}";
-        var done = await db.PaydayChecklistItems.AsNoTracking().Where(x => x.HouseholdId == householdId).Select(x => new { x.PayDate, x.Key, x.CreatedUtc }).ToListAsync(ct);
+        var done = await db.PaydayChecklistItems.AsNoTracking().Where(x => x.HouseholdId == householdId).Select(x => new { x.PayDate, x.Key, x.CreatedUtc, x.Cents, x.Note }).ToListAsync(ct);
+        // Each paid check's moves as they first showed, and the ones seen done (DECISIONS.md 357); new ones are saved below.
+        var locked = done.Where(x => x.Cents is not null && x.Key.StartsWith(LockPrefix, StringComparison.Ordinal))
+            .ToDictionary(x => (x.PayDate, Key: x.Key[LockPrefix.Length..]), x => (Cents: x.Cents!.Value, Why: x.Note));
+        var seenDone = done.Where(x => x.Key.StartsWith(DonePrefix, StringComparison.Ordinal))
+            .ToDictionary(x => (x.PayDate, Key: x.Key[DonePrefix.Length..]), x => x.Note);
+        var newRows = new List<PaydayChecklistItem>();
+        var nowUtc = clock.GetUtcNow().UtcDateTime;
+        PaydayChecklistItem Row(DateOnly pay, string key, long? cents, string? note) =>
+            new() { Id = Guid.NewGuid(), HouseholdId = householdId, PayDate = pay, Key = key, Cents = cents, Note = note, CreatedUtc = nowUtc };
         // What you put on each card lately (purchases less refunds, not payments): it already counts in its spending or bill
         // category, so the plan pays it off from the spending money left in checking, or the card would grow (DECISIONS.md 179).
         var cardAccounts = accounts.Where(a => a.Type == AccountType.CreditCard).ToList();
@@ -817,6 +833,23 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 plan = plan with { Items = withHold };
             }
 
+            // A paid check's moves keep the amount and why they had when its tasks first showed (DECISIONS.md 357). A budget
+            // line changed mid-period, a minimum that moved or a bigger share of the money left over waits for the next
+            // payday, so a task you're working on doesn't change under you and one you finished doesn't reopen.
+            if (current)
+                plan = plan with
+                {
+                    Items = plan.Items.Select(x =>
+                    {
+                        if (!IsMove(x.Kind) || LockPrefix.Length + x.Key.Length > 200) return x;
+                        if (locked.TryGetValue((pay, x.Key), out var was))
+                            return x with { Cents = was.Cents, Why = was.Why ?? x.Why, FromOthersCents = Math.Min(x.FromOthersCents, was.Cents) };
+                        locked[(pay, x.Key)] = (x.Cents, x.Why);
+                        newRows.Add(Row(pay, LockPrefix + x.Key, x.Cents, x.Why));
+                        return x;
+                    }).ToList(),
+                };
+
             // What happened since payday, for the check you're on now.
             var paidOn = Since(pay);
             var moves = current ? await MovesAsync(paidOn, next) : [];
@@ -935,7 +968,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                             // payment that grew after you paid doesn't look like the minimum went missing.
                             var minimum = Math.Min(x.Cents, Minimum(x.Key));
                             if (paid > 0 && minimum > 0 && paid >= minimum)
-                                return (false, $"Minimum paid ({PayEngine.Dollars(paid)}). The other {PayEngine.Dollars(x.Cents - paid)} is this card's share of the money your budget doesn't plan (Extra money).");
+                                return (false, $"Minimum paid ({PayEngine.Dollars(paid)}). The other {PayEngine.Dollars(x.Cents - paid)} is " + (card.MonthlyCents is not null
+                                    ? "the extra you set for this card, plus any share of the money your budget doesn't plan."
+                                    : "this card's share of the money your budget doesn't plan (Extra money)."));
                             return (false, paid > 0 ? $"Paid {PayEngine.Dollars(paid)} of {PayEngine.Dollars(x.Cents)} so far." : "No payment to this card seen since payday yet.");
                         }
                         return cardPaid >= allDebtLines ? (true, $"Sent {PayEngine.Dollars(cardPaid)} to your cards since payday.")
@@ -996,10 +1031,26 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             // A card payment's minimum: this check's share of the card's (or every card's) minimum this month.
             long Minimum(string key) => (key == "debt" ? debts : debts.Where(d => key == $"debt:{d.Id}")).Sum(d => MinimumShare(d, pay));
 
+            // What your accounts show done right now, before a move seen done earlier is kept done (DECISIONS.md 357, 360): the
+            // money checks (what checking can spare, whether the check is short) go by this, so a payment that was reversed
+            // or refiled counts as still to go out even though its task stays checked.
+            var doneNow = new HashSet<string>();
             var tasks = Affordable(plan.Items.Select(x =>
             {
-                // Done is only what your accounts show (DECISIONS.md 313): nothing is ticked off by hand.
+                // Done is only what your accounts show (DECISIONS.md 313): nothing is ticked off by hand. A move seen done
+                // stays done for that check (357), even if what showed it moves later (a payment matched elsewhere, say).
                 var (auto, status) = Status(x);
+                if (auto) doneNow.Add(x.Key);
+                if (current && IsMove(x.Kind) && DonePrefix.Length + x.Key.Length <= 200)
+                {
+                    if (auto && !seenDone.ContainsKey((pay, x.Key)))
+                    {
+                        seenDone[(pay, x.Key)] = status;
+                        newRows.Add(Row(pay, DonePrefix + x.Key, null, status));
+                    }
+                    else if (!auto && seenDone.TryGetValue((pay, x.Key), out var doneSaid))
+                        (auto, status) = (true, doneSaid ?? "Done earlier this pay period.");
+                }
                 // Skipping "Pay off what you charged" leaves those charges on the card as debt (DECISIONS.md 195).
                 var skippable = x.Kind == "cardspend" && current;
                 var skipped = skippable && !auto && done.Any(d => d.PayDate == pay && d.Key == SkipPrefix + x.Key);
@@ -1029,7 +1080,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 var lumped = cardPaid; // with no card's own side seen, the checking side pays the card lines in order
                 long Left(PlanItemDto t)
                 {
-                    if (t.Done || t.Skipped) return 0;
+                    if (doneNow.Contains(t.Key) || t.Skipped) return 0;
                     switch (t.Kind)
                     {
                         case "debt" when t.Key.StartsWith("debt:", StringComparison.Ordinal):
@@ -1067,7 +1118,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 return list.Select(t =>
                 {
                     var wait = left[t.Key] - now[t.Key];
-                    if (wait <= 0) return t;
+                    if (wait <= 0 || t.Done) return t; // a move kept done says nothing more, though its money still counts above
                     var progress = t.Status is { } s && !s.StartsWith("No ", StringComparison.Ordinal) ? s + " " : "";
                     var room = now[t.Key] > 0
                         ? $"Checking can spare {PayEngine.Dollars(now[t.Key])} of this now{afterBills}; the other {PayEngine.Dollars(wait)} once {waitFor}."
@@ -1088,7 +1139,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 if (paidFrom.Count > 0 && paidFrom.All(a => a?.PlaidAccountId is not null))
                 {
                     var stillOut = keeps.Sum(x => x.Cents - (x.FromOthersCents - (x.Bills ?? []).Sum(b => b.ArrivedCents)))
-                                   + tasks.Where(t => t.Kind is "debt" or "savings" or "sweep" && !t.Done).Sum(t => t.Cents);
+                                   + tasks.Where(t => t.Kind is "debt" or "savings" or "sweep" && !doneNow.Contains(t.Key)).Sum(t => t.Cents);
                     // A bonus still coming before the next payday will be there too (DECISIONS.md 263).
                     shortCents = Math.Min(shortCents, Math.Max(0, stillOut - paidFrom.Sum(a => Balance(a!)) - bonusCents));
                 }
@@ -1119,7 +1170,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 // The extra card payment and savings a bonus still to come pays for (DECISIONS.md 263) wait for it: they
                 // don't come out of checking before it lands, and neither does the bonus count until then (274).
                 var waitForBonus = Math.Min(bonusFunded, toCards + toSavings);
-                var sweeps = all.Where(x => x.Kind == "sweep" && !x.Done).Sum(x => x.Cents);
+                var sweeps = all.Where(x => x.Kind == "sweep" && !doneNow.Contains(x.Key)).Sum(x => x.Cents);
                 var arrivedForLater = after is { } an ? an.Plan.Items.Where(y => y.Kind == "keep").SelectMany(y => y.Bills ?? []).Sum(b => b.ArrivedCents) : 0;
                 var chargedSince = Math.Max(0, charged.Where(t => t.Date >= paidOn && t.Date <= c.Today).Sum(t => t.AmountCents));
                 var landing = coming.Where(x => x.ExpectedDate < next).Select(x => (Date: x.ExpectedDate, Cents: x.AmountCents))
@@ -1135,6 +1186,13 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 return landing.Select(x => Before(x.Date)).Append(atPayday).Min();
             }
         }
+        // Saved once: a row another look at the plan saved first stays as it was.
+        foreach (var r in newRows)
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "PaydayChecklistItems" ("Id", "HouseholdId", "PayDate", "Key", "CreatedUtc", "Cents", "Note")
+                VALUES ({r.Id}, {r.HouseholdId}, {r.PayDate}, {r.Key}, {r.CreatedUtc}, {r.Cents}, {r.Note})
+                ON CONFLICT ("HouseholdId", "PayDate", "Key") DO NOTHING
+                """, ct);
         return result;
     }
 

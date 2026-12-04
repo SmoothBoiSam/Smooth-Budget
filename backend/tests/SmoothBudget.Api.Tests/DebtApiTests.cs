@@ -61,18 +61,35 @@ public class DebtApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal([5_000_00L], credit.Projection[0].ByAccount);
         Assert.Equal(new DateOnly(2030, 10, 1), card.PaidOffBy);
 
-        // A monthly amount you type: $250 pays it off sooner.
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(250_00), Json)).StatusCode);
+        // An extra you set on top of the minimum (DECISIONS.md 355): $100 more pays it off sooner.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(100_00), Json)).StatusCode);
         s = await Summary(c);
-        Assert.Equal((250_00L, 250_00L), (s.Debts.Single().PlannedCents, s.Debts.Single().MonthlyCents!.Value));
+        Assert.Equal((250_00L, 100_00L), (s.Debts.Single().PlannedCents, s.Debts.Single().MonthlyCents!.Value));
+        Assert.Equal("The $150.00 minimum and the $100.00 extra you set.", s.Debts.Single().AmountWhy);
         Assert.True(s.Credit!.Projection.Count < 48);
 
-        // Below the minimum, the minimum is planned; back on Auto, the minimum (no budget here: nothing is left over).
-        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(20_00), Json);
+        // No extra: just the minimum. Back on Auto, the minimum too (no budget here: nothing is left over).
+        await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(0), Json);
         Assert.Equal(150_00, (await Summary(c)).Debts.Single().PlannedCents);
         await c.PutAsJsonAsync($"/api/debt/{card.Id}/amount", new DebtAmountRequest(null), Json);
         card = (await Summary(c)).Debts.Single();
         Assert.Equal((150_00L, (long?)null, "The $150.00 minimum."), (card.PlannedCents, card.MonthlyCents, card.AmountWhy));
+    }
+
+    [Fact]
+    public async Task A_card_added_by_hand_can_start_with_its_credit_limit()
+    {
+        // DECISIONS.md 356.
+        var (c, _) = await NewUserAsync();
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/accounts", new { name = "Test Checking", type = "Checking", balanceCents = 100_00, creditLimitCents = 1_000_00 }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/accounts", new { name = "Test Store", type = "CreditCard", owedCents = 0, creditLimitCents = 0 }, Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/accounts", new { name = "Test Store", type = "CreditCard", owedCents = 0, aprBps = 20_000 }, Json)).StatusCode);
+        Assert.True((await c.PostAsJsonAsync("/api/accounts", new { name = "Test Store", type = "CreditCard", owedCents = 600_00, creditLimitCents = 3_000_00, aprBps = 2199 }, Json)).IsSuccessStatusCode);
+
+        // DECISIONS.md 358: and its APR.
+        var s = await Summary(c);
+        Assert.Equal((600_00L, 3_000_00L, 2199), (s.Debts.Single().BalanceCents, s.Debts.Single().CreditLimitCents!.Value, s.Debts.Single().AprBps!.Value));
+        Assert.Equal(3_000_00, s.Credit!.LimitCents);
     }
 
     [Fact]

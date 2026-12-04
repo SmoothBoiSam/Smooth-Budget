@@ -90,8 +90,10 @@ export const icons = {
         </>,
       )}
       <ellipse cx="16" cy="21.6" rx="3.4" ry="2.4" fill={C.blush} />
+      <circle cx="6.8" cy="14.6" r="1.1" fill={C.blush} />
       <circle cx="12" cy="8.6" r="1.1" fill={C.blush} />
       <circle cx="20" cy="8.6" r="1.1" fill={C.blush} />
+      <circle cx="25.2" cy="14.6" r="1.1" fill={C.blush} />
     </>,
   ),
   /** A cat's head, like the logo's: a cat on Pets. */

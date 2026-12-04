@@ -15,7 +15,7 @@ public class MonthlyAmountsTests
     [Fact]
     public void Typed_amounts_are_always_planned_even_beyond_the_months_money()
     {
-        var visa = Card("Visa", 2_000_00, 2499, 60_00, typed: 500_00);
+        var visa = Card("Visa", 2_000_00, 2499, 60_00, typed: 440_00); // $440 extra on the $60 minimum
         var saving = Savings("Savings", typed: 300_00);
         var r = MonthlyAmounts.Plan(600_00, [visa, saving], autoPercents: true);
         Assert.Equal((500_00L, 300_00L), (r.Accounts[0].PlannedCents, r.Accounts[1].PlannedCents));
@@ -24,11 +24,32 @@ public class MonthlyAmountsTests
     }
 
     [Fact]
-    public void A_typed_amount_below_the_minimum_plans_the_minimum()
+    public void A_card_amount_you_set_is_the_extra_on_top_of_its_minimum()
     {
-        var r = MonthlyAmounts.Plan(1_000_00, [Card("Visa", 2_000_00, 2499, 60_00, typed: 10_00)], true);
-        Assert.Equal(60_00, r.Accounts[0].PlannedCents);
-        Assert.Equal("You typed $10.00; the minimum is $60.00, so that's planned, plus $940.00 of the money left over.", r.Accounts[0].Why);
+        // DECISIONS.md 355: the minimum is fixed; what you set is the extra.
+        // With nothing else on Auto, the money left over still goes to it.
+        var r = MonthlyAmounts.Plan(100_00, [Card("Visa", 2_000_00, 2499, 60_00, typed: 10_00)], true);
+        Assert.Equal(70_00, r.Accounts[0].PlannedCents);
+        Assert.Equal("The $60.00 minimum and the $10.00 extra you set, plus $30.00 of the money left over.", r.Accounts[0].Why);
+
+        // Otherwise it gets exactly what you set, and the money left over goes to the next card on Auto.
+        var visa = Card("Visa", 2_000_00, 2499, 60_00, typed: 10_00);
+        var store = Card("Store", 500_00, 1999, 25_00);
+        var both = MonthlyAmounts.Plan(200_00, [visa, store], true);
+        Assert.Equal((70_00L, 0L), (both.Accounts[0].PlannedCents, both.Accounts[0].ExtraCents));
+        Assert.Equal("The $60.00 minimum and the $10.00 extra you set.", both.Accounts[0].Why);
+        Assert.Equal((25_00L, 105_00L), (both.Accounts[1].PlannedCents, both.Accounts[1].ExtraCents));
+
+        var none = MonthlyAmounts.Plan(60_00, [Card("Visa", 2_000_00, 2499, 60_00, typed: 0)], true);
+        Assert.Equal((60_00L, "The $60.00 minimum, with no extra set."), (none.Accounts[0].PlannedCents, none.Accounts[0].Why));
+
+        // The minimum follows the statement; the extra stays what you set. Never more than it owes.
+        var later = MonthlyAmounts.Plan(0, [Card("Visa", 2_000_00, 2499, 75_00, typed: 10_00)], true);
+        Assert.Equal(85_00, later.Accounts[0].PlannedCents);
+        Assert.Equal(50_00, MonthlyAmounts.Plan(0, [Card("Visa", 50_00, 2499, 40_00, typed: 100_00)], true).Accounts[0].PlannedCents);
+
+        var loan = new MoneyAccount(Guid.NewGuid(), "Car", MoneyKind.Loan, 8_000_00, 649, 285_00, 50_00);
+        Assert.Equal("Its $285.00 payment and the $50.00 extra you set.", MonthlyAmounts.Plan(335_00, [loan], true).Accounts[0].Why);
     }
 
     [Fact]

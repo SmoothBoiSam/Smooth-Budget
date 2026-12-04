@@ -68,7 +68,8 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
 
   async function saveAmount(d: Debt, typed: number | null) {
     await debtApi.setAmount(d.id, typed)
-    setNotice(typed !== null ? `${d.name}: ${formatCents(typed)} each month.` : `${d.name} is on Auto.`)
+    const fixedName = d.isCard ? 'minimum' : 'payment'
+    setNotice(typed !== null ? `${d.name}: its ${fixedName} plus ${formatCents(typed)} extra each month.` : `${d.name} is on Auto.`)
     await load()
   }
 
@@ -86,6 +87,7 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
               extraCents={d.extraCents}
               why={d.amountWhy}
               note={d.amountNote}
+              fixed={{ label: d.isCard ? 'Minimum' : 'Payment', cents: Math.min(d.minimumCents ?? 0, Math.max(0, d.balanceCents)) }}
               onSave={(typed) => saveAmount(d, typed)}
             />
           )}

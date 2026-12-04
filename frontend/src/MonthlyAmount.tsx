@@ -3,8 +3,9 @@ import { centsToInput, formatCents, parseDollars } from './format'
 
 /**
  * A card's, loan's or savings account's monthly amount (DECISIONS.md 344, 349): Auto (the default: a card's minimum or a
- * loan's payment, plus its share of the money left over) or an amount you type, which the budget always plans. Under it,
- * this month's amount and why.
+ * loan's payment, plus its share of the money left over) or an amount you type, which the budget always plans. For a card
+ * or loan you set only the extra: its minimum or payment shows, fixed, beside it (DECISIONS.md 355). Under it, this
+ * month's amount and why.
  */
 export function MonthlyAmount({
   name,
@@ -13,6 +14,7 @@ export function MonthlyAmount({
   extraCents,
   why,
   note,
+  fixed,
   onSave,
 }: {
   name: string
@@ -23,6 +25,8 @@ export function MonthlyAmount({
   extraCents: number
   why: string | null
   note: string | null
+  /** A card's minimum or a loan's payment: shown, not changed. What you type is the extra on top. */
+  fixed?: { label: string; cents: number }
   onSave: (typedCents: number | null) => Promise<void>
 }) {
   const [mode, setMode] = useState<'auto' | 'set'>(typedCents === null ? 'auto' : 'set')
@@ -47,7 +51,8 @@ export function MonthlyAmount({
     if (next === mode) return
     setMode(next)
     if (next === 'auto') void save(null)
-    else if (!dollars) setDollars(centsToInput(own))
+    // Starts at this month's amount: a card's or loan's extra as Auto has it now, or savings' whole amount.
+    else if (!dollars) setDollars(centsToInput(fixed ? extraCents : own))
   }
 
   function submit(e: FormEvent) {
@@ -72,12 +77,19 @@ export function MonthlyAmount({
         </span>
       </div>
 
+      {mode === 'set' && fixed && (
+        <p className="mt-2 flex items-center justify-between gap-3 px-1 text-xs">
+          <span className="text-ink-soft">{fixed.label}</span>
+          <span className="font-semibold tabular-nums">{formatCents(fixed.cents)}</span>
+        </p>
+      )}
       {mode === 'set' && (
         <form onSubmit={submit} className="mt-2 flex items-center gap-2">
+          {fixed && <span className="w-16 shrink-0 px-1 text-xs text-ink-soft">+ Extra</span>}
           <span className="flex min-w-0 flex-1 items-center rounded-xl neu px-3 py-1.5">
             <span className="text-sm text-ink-soft">$</span>
             <input
-              aria-label={`${name}'s amount each month`}
+              aria-label={fixed ? `${name}'s extra each month, on top of the ${fixed.label.toLowerCase()}` : `${name}'s amount each month`}
               value={dollars}
               onChange={(e) => setDollars(e.target.value)}
               inputMode="decimal"

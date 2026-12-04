@@ -101,6 +101,10 @@ public static class PaydayEndpoints
                 if (payDate > today && !(await PaydayService.LandedOnAsync(db, householdId, today, ct)).ContainsKey(payDate))
                     return Results.Problem($"These open on payday, {payDate:MMM d}.", statusCode: StatusCodes.Status409Conflict);
             }
+            // Locks and what was seen done are the app's own (DECISIONS.md 357), not something to set from here.
+            if (key.StartsWith(PaydayService.LockPrefix, StringComparison.Ordinal) || key.StartsWith(PaydayService.DonePrefix, StringComparison.Ordinal)
+                || key.StartsWith(PaydayService.SkipPrefix, StringComparison.Ordinal))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["key"] = ["That isn't a task."] });
             if (req.Skipped is { } skip)
             {
                 if (!key.StartsWith("cardspend:", StringComparison.Ordinal))

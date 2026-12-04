@@ -413,8 +413,8 @@ public class DebtAccount
     public bool FromBank { get; set; }
     /// <summary>Left out of the plan (e.g. a card you pay in full every month).</summary>
     public bool IsHidden { get; set; }
-    /// <summary>The monthly amount you typed (DECISIONS.md 344). Null: Auto (a card's minimum or a loan's payment, plus its
-    /// share of the money left over). Never below the minimum.</summary>
+    /// <summary>The extra you set on top of its minimum or payment, which you can't change (DECISIONS.md 344, 355). Null: Auto
+    /// (the minimum or payment, plus its share of the money left over).</summary>
     public long? MonthlyCents { get; set; }
     /// <summary>Unused since Auto stopped taking dates (DECISIONS.md 349); kept so nothing typed is lost.</summary>
     public DateOnly? PayoffBy { get; set; }
@@ -606,6 +606,10 @@ public class PaydayChecklistItem
     public DateOnly PayDate { get; set; }
     public required string Key { get; set; }
     public DateTime CreatedUtc { get; set; }
+    /// <summary>For a move's lock (DECISIONS.md 357): its amount when the check's tasks first showed. Null otherwise.</summary>
+    public long? Cents { get; set; }
+    /// <summary>For a lock, the why it showed with; for a move seen done, what showed it was done.</summary>
+    public string? Note { get; set; }
 }
 
 /// <summary>A phone or browser that asked for notifications (DECISIONS.md 151). Only the push service's address and keys.</summary>

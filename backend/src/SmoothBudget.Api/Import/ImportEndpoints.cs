@@ -10,7 +10,10 @@ namespace SmoothBudget.Api.Import;
 public record AccountDto(Guid Id, string Name, string Type, string? Mask, string Source, bool IncludedInBudget, bool BankSynced = false, DateOnly? ClosedOn = null);
 /// <param name="BalanceCents">For an account you track yourself (DECISIONS.md 319): its balance today. It's then yours to update.</param>
 /// <param name="OwedCents">For a card: what it owes today, as if typed on Debt (DECISIONS.md 324). The add form asks for it.</param>
-public record CreateAccountRequest(string Name, AccountType Type, string? Mask, long? BalanceCents = null, long? OwedCents = null);
+/// <param name="CreditLimitCents">A card's credit limit, if you know it (DECISIONS.md 356): kept on its Debt details.</param>
+/// <param name="AprBps">A card's APR in basis points (2499 = 24.99%), if you know it (DECISIONS.md 358): kept on its Debt details.</param>
+public record CreateAccountRequest(string Name, AccountType Type, string? Mask, long? BalanceCents = null, long? OwedCents = null, long? CreditLimitCents = null,
+    int? AprBps = null);
 public record ImportBatchDto(Guid Id, Guid AccountId, string AccountName, string FileName, string Format, DateTime ImportedUtc,
     int RowCount, int ImportedCount, int DuplicateCount, int ErrorCount);
 
@@ -44,6 +47,12 @@ public static partial class ImportEndpoints
             if (req.OwedCents is { } o && (req.Type != AccountType.CreditCard || o < 0 || o > Accounts.AccountManagement.MaxCents))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["owedCents"] =
                     [req.Type != AccountType.CreditCard ? "Only a card owes." : "Enter what it owes in dollars, like 1250.00."] });
+            if (req.CreditLimitCents is { } lim && (req.Type != AccountType.CreditCard || lim <= 0 || lim > Accounts.AccountManagement.MaxCents))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["creditLimitCents"] =
+                    [req.Type != AccountType.CreditCard ? "Only a card has a credit limit." : "Enter the credit limit in dollars, like 5000."] });
+            if (req.AprBps is { } apr && (req.Type != AccountType.CreditCard || apr is < 0 or > 10_000))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["aprBps"] =
+                    [req.Type != AccountType.CreditCard ? "Only a card has an APR here." : "Enter the APR as a percentage, like 24.99."] });
             var account = new Account
             {
                 Id = Guid.NewGuid(), HouseholdId = ctx.User.HouseholdId(), Name = name, Type = req.Type, Mask = mask,
@@ -65,6 +74,7 @@ public static partial class ImportEndpoints
                 {
                     Id = Guid.NewGuid(), HouseholdId = account.HouseholdId, AccountId = account.Id, Name = name, BalanceCents = owed,
                     StartingBalanceCents = owed, StartedOn = today, TypedBalanceCents = owed, TypedOn = today, CreatedUtc = account.CreatedUtc,
+                    CreditLimitCents = req.CreditLimitCents, AprBps = req.AprBps,
                 });
             }
             await db.SaveChangesAsync(ct);

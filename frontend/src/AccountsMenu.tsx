@@ -118,8 +118,9 @@ export function AccountsList({ back }: { back: { href: string; label: string } }
         {adding === 'loan' ? (
           <DebtForm debt={null} onCancel={() => setAdding(null)} onSaved={(_, id) => (window.location.hash = `#/more/accounts/loan/${id}`)} />
         ) : adding ? (
-          <div className="px-5 pb-4">
+          <div className="p-4">
             <AddAccountForm
+              className=""
               withBalance={adding === 'manual'}
               onDone={(a) => {
                 setAdding(null)
@@ -775,13 +776,16 @@ function BalanceField({ account: a, onSaved }: { account: ManagedAccount; onSave
 
 /**
  * A new account the bank doesn't sync: a name, its kind, optionally its last four digits (never the full number), for
- * one you track yourself its balance today, and for a card what it owes today (DECISIONS.md 324), required.
+ * one you track yourself its balance today, and for a card what it owes today (DECISIONS.md 324), required, and its
+ * credit limit and APR if you know them (DECISIONS.md 356, 358).
  */
-export function AddAccountForm({ onDone, withBalance = false }: { onDone: (a: Account | null) => void; withBalance?: boolean }) {
+export function AddAccountForm({ onDone, withBalance = false, className = 'mt-4' }: { onDone: (a: Account | null) => void; withBalance?: boolean; className?: string }) {
   const [name, setName] = useState('')
   const [type, setType] = useState<Account['type']>('Checking')
   const [mask, setMask] = useState('')
   const [balance, setBalance] = useState('')
+  const [limit, setLimit] = useState('')
+  const [apr, setApr] = useState('')
   const [error, setError] = useState<string | null>(null)
   const card = type === 'CreditCard'
   const asksBalance = withBalance || card
@@ -791,18 +795,22 @@ export function AddAccountForm({ onDone, withBalance = false }: { onDone: (a: Ac
     const cents = asksBalance ? centsFrom(balance) : null
     if (asksBalance && cents === null) return setError(card ? 'Enter what it owes in dollars, like 1250.00 (0 if nothing).' : 'Enter its balance in dollars, like 1250.00.')
     if (card && cents! < 0) return setError('Enter what it owes as a positive amount.')
+    const limitCents = card && limit.trim() ? centsFrom(limit) : null
+    if (card && limit.trim() && (limitCents === null || limitCents <= 0)) return setError('Enter the credit limit in dollars, like 5000, or leave it empty.')
+    const aprNum = card && apr.trim() ? Number(apr.replace('%', '').trim()) : null
+    if (aprNum !== null && (!Number.isFinite(aprNum) || aprNum < 0 || aprNum > 100)) return setError('Enter the APR as a percentage, like 24.99, or leave it empty.')
     try {
-      onDone(await budgetApi.createAccount(name, type, mask || null, card ? null : cents, card ? cents : null))
+      onDone(await budgetApi.createAccount(name, type, mask || null, card ? null : cents, card ? cents : null, limitCents, aprNum === null ? null : Math.round(aprNum * 100)))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add account.')
     }
   }
 
   const note: ReactNode = card ? (
-    <p className="text-xs text-ink-soft">From the card’s app or statement. Its charges and payments count from here, and you can change it on Debt.</p>
+    <p className="text-xs text-ink-soft">From the card’s app or statement; the limit and APR are optional. Its charges and payments count from here, and you can change all of it on Debt.</p>
   ) : null
   return (
-    <form onSubmit={submit} className="mt-4 space-y-3 rounded-xl neu-inset p-3">
+    <form onSubmit={submit} className={`${className} space-y-3 rounded-xl neu-inset p-3`}>
       <input
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -836,6 +844,26 @@ export function AddAccountForm({ onDone, withBalance = false }: { onDone: (a: Ac
           aria-label={card ? 'What it owes now' : 'Balance today'}
           className="block w-full rounded-xl neu-inset px-3 py-2"
         />
+      )}
+      {card && (
+        <div className="flex gap-2">
+          <input
+            value={limit}
+            onChange={(e) => setLimit(e.target.value)}
+            inputMode="decimal"
+            placeholder="Limit, e.g. 5000"
+            aria-label="Credit limit (optional)"
+            className="min-w-0 flex-1 rounded-xl neu-inset px-3 py-2"
+          />
+          <input
+            value={apr}
+            onChange={(e) => setApr(e.target.value)}
+            inputMode="decimal"
+            placeholder="APR %"
+            aria-label="APR, as a percentage (optional)"
+            className="w-24 rounded-xl neu-inset px-3 py-2"
+          />
+        </div>
       )}
       {note}
       {error && <p className="text-sm text-danger">{error}</p>}

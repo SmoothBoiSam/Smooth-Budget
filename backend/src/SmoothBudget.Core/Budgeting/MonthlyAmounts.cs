@@ -10,7 +10,8 @@ public sealed record GoalNeed(string Name, long RemainingCents);
 /// <summary>A card, loan or savings account that gets money each month (DECISIONS.md 344, 349).</summary>
 /// <param name="BalanceCents">Owed, for a card or loan (positive); saved, for a savings account.</param>
 /// <param name="MinimumCents">A card's minimum payment, or a loan's scheduled payment. Zero for savings.</param>
-/// <param name="TypedCents">The monthly amount you typed, or null for Auto.</param>
+/// <param name="TypedCents">Null for Auto. For a card or loan, the extra you set on top of its minimum or payment, which you
+/// can't change (DECISIONS.md 355); for a savings account, the whole amount you typed.</param>
 /// <param name="Percent">Its percent of the money left over, as you set it (used when the percentages aren't on Auto).</param>
 public sealed record MoneyAccount(
     Guid Id, string Name, MoneyKind Kind, long BalanceCents, int AprBps = 0, long MinimumCents = 0,
@@ -19,7 +20,7 @@ public sealed record MoneyAccount(
     public bool IsDebt => Kind != MoneyKind.Savings;
 }
 
-/// <param name="PlannedCents">What you typed, or a card's minimum or a loan's payment (nothing, for savings on Auto).</param>
+/// <param name="PlannedCents">A card's minimum or a loan's payment, plus the extra you set; or what you typed for savings (nothing, for savings on Auto).</param>
 /// <param name="ExtraCents">Its share of the money left over, by the percentages.</param>
 /// <param name="Why">This month's amount in words: "The $115 minimum, plus $152 of the money left over."</param>
 /// <param name="Note">Short: "Waits for your cards". Null when there's nothing to say.</param>
@@ -65,9 +66,9 @@ public static class MonthlyAmounts
         foreach (var a in accounts)
         {
             var minimum = a.IsDebt ? Math.Min(Math.Max(0, a.MinimumCents), Math.Max(0, a.BalanceCents)) : 0;
-            planned[a.Id] = a.TypedCents is { } typed
-                ? a.IsDebt ? Math.Min(Math.Max(typed, minimum), Math.Max(0, a.BalanceCents)) : Math.Max(0, typed)
-                : minimum;
+            planned[a.Id] = a.IsDebt
+                ? Math.Min(minimum + Math.Max(0, a.TypedCents ?? 0), Math.Max(0, a.BalanceCents))
+                : Math.Max(0, a.TypedCents ?? 0);
         }
         var mandatory = planned.Values.Sum();
         var over = Math.Max(0, mandatory - available);
@@ -87,18 +88,24 @@ public static class MonthlyAmounts
     }
 
     /// <summary>This month's amount in words, and a short note when savings waits for the cards.</summary>
-    /// <param name="planned">What's planned for it before the money left over: typed, or its minimum or payment.</param>
+    /// <param name="planned">What's planned for it before the money left over: its minimum or payment plus the extra you set, or what you typed.</param>
     /// <param name="extra">Its share of the money left over.</param>
     /// <param name="left">The money left over, all of it.</param>
     public static (string Why, string? Note) Explain(MoneyAccount a, long planned, long extra, long left, bool cardsOwe)
     {
-        long? typedBelow = a.IsDebt && a.TypedCents is { } t && t < planned ? t : null;
         var plus = extra > 0 ? $", plus {Money(extra)} of the money left over" : "";
-        if (a.TypedCents is not null)
-            return (typedBelow is { } typed
-                ? $"You typed {Money(typed)}; the minimum is {Money(planned)}, so that's planned{plus}."
-                : extra > 0 ? $"The {Money(planned)} you typed{plus}." : "The amount you typed.", null);
         if (a.IsDebt && a.BalanceCents <= 0) return ("Paid off.", null);
+        if (a.TypedCents is not null && a.IsDebt)
+        {
+            // The minimum (or payment) is fixed; the extra is yours (DECISIONS.md 355).
+            var minimum = Math.Min(Math.Max(0, a.MinimumCents), a.BalanceCents);
+            var own = Math.Max(0, planned - minimum);
+            var fixedPart = a.Kind == MoneyKind.Loan ? $"Its {Money(minimum)} payment" : $"The {Money(minimum)} minimum";
+            if (minimum == 0) return ($"The {Money(own)} extra you set{plus}.", null);
+            return (own > 0 ? $"{fixedPart} and the {Money(own)} extra you set{plus}." : $"{fixedPart}, with no extra set{plus}.", null);
+        }
+        if (a.TypedCents is not null)
+            return (extra > 0 ? $"The {Money(planned)} you typed{plus}." : "The amount you typed.", null);
         return a.Kind switch
         {
             MoneyKind.Card => (planned > 0 ? $"The {Money(planned)} minimum{plus}." : extra > 0 ? $"{Money(extra)} of the money left over." : "Add its minimum payment.", null),
@@ -153,7 +160,8 @@ public static class MonthlyAmounts
     /// The percentages the set-aside money is shared by, adding up to 100. Yours, when set (cards and loans paid off drop
     /// out and the rest share their percent in proportion); otherwise Auto: the highest-APR card while any card carries a
     /// balance, then savings by how much their goals still need (the first savings account when none does), then the
-    /// highest-APR loan.
+    /// highest-APR loan. Auto shares only among accounts on Auto: one with an amount you set gets exactly that (DECISIONS.md
+    /// 355), unless every account has one.
     /// </summary>
     public static IReadOnlyList<AccountPercent> Percents(IReadOnlyList<MoneyAccount> accounts, bool auto)
     {
@@ -167,7 +175,8 @@ public static class MonthlyAmounts
                 return set.Select((a, i) => new AccountPercent(a.Id, (int)whole[i])).ToList();
             }
         }
-        return AutoPercents(candidates);
+        var onAuto = AutoPercents(candidates.Where(a => a.TypedCents is null).ToList());
+        return onAuto.Count > 0 ? onAuto : AutoPercents(candidates);
     }
 
     public static IReadOnlyList<AccountPercent> AutoPercents(IReadOnlyList<MoneyAccount> accounts)

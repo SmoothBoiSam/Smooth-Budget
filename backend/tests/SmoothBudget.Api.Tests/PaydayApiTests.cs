@@ -50,6 +50,17 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
 
     private static async Task<PaydayDto> Payday(HttpClient c) => (await c.GetFromJsonAsync<PaydayDto>("/api/payday", Json))!;
 
+    /// <summary>
+    /// Forgets the amounts a paid check's moves were locked at (DECISIONS.md 357), as if its tasks were first opened now:
+    /// for tests of how the amounts are worked out when something changes.
+    /// </summary>
+    private async Task Unlock(Guid householdId)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.PaydayChecklistItems.Where(x => x.HouseholdId == householdId && x.Key.StartsWith(PaydayService.LockPrefix)).ExecuteDeleteAsync();
+    }
+
     [Fact]
     public async Task A_schedule_is_previewed_then_saved_and_each_check_is_forecast_by_day()
     {
@@ -387,6 +398,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
                 PeriodEnd = new DateOnly(2027, 1, 31), ActualNetCents = 1_000_00, ActualSource = "stub" });
             await db.SaveChangesAsync();
         }
+        await Unlock(h);
         (debt, save) = await Moves();
         Assert.Equal((180_00L, 20_00L, 80_00L), (debt.Cents, debt.MinimumCents, save.Cents));
         Assert.Equal("What's left of the month's $200.00 card payment. Your Feb 8 check sent $20.00 toward it.", debt.Why);
@@ -394,6 +406,92 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         // The next month starts over: half each.
         var march = (await Payday(c)).Checks.First(x => x.PayDate == new DateOnly(2027, 3, 8)).Plan!.AllParts().ToList();
         Assert.Equal((100_00L, 50_00L), (march.Single(i => i.Kind == "debt").Cents, march.Single(i => i.Kind == "savings").Cents));
+    }
+
+    [Fact]
+    public async Task A_paid_checks_moves_keep_their_amounts_and_stay_done_for_the_pay_period()
+    {
+        // DECISIONS.md 357. Feb 24, 2027, on the Feb 22 check: savings is half the month's $100.
+        var c = await NewUserAsync(new DateTimeOffset(2027, 2, 24, 19, 0, 0, TimeSpan.Zero));
+        await Schedule(c, PayFixtures.Text, "schedule.txt", confirm: true);
+        var me = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!;
+        var checking = new Account { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = "Test Checking", Mask = "1111", Type = AccountType.Checking, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow };
+        var line = new Category { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = "Savings", Type = SmoothBudget.Core.Budgeting.CategoryType.SavingsTransfer, MonthlyLimitCents = 100_00 };
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AddRange(checking, line);
+            await db.SaveChangesAsync();
+        }
+        async Task<PlanItemDto> SavingsTask() => (await Payday(c)).Checks[0].Plan!.AllParts().Single(i => i.Kind == "savings");
+        Assert.Equal((50_00L, false), ((await SavingsTask()).Cents, (await SavingsTask()).Done));
+
+        // The budget's savings doubles mid-period: this check's task stays at $50, with the same why; the next check gets the rest.
+        var transfer = new Transaction { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, AccountId = checking.Id, Date = new DateOnly(2027, 2, 23), AmountCents = 50_00,
+            Merchant = "TEST", Description = "TEST", Kind = TransactionKind.Transfer, IsTransfer = true, CategoryId = line.Id, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow };
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Categories.Where(x => x.Id == line.Id).ExecuteUpdateAsync(x => x.SetProperty(y => y.MonthlyLimitCents, 200_00));
+            db.Transactions.Add(transfer); // and $50 goes to savings
+            await db.SaveChangesAsync();
+        }
+        var s = await SavingsTask();
+        Assert.Equal((50_00L, "Half of the month's $100.00 savings in your budget.", true), (s.Cents, s.Why, s.Done));
+
+        // Once done, it stays done for this check, even if what showed it goes away (refiled, say).
+        using (var scope = app.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Transactions.Where(t => t.Id == transfer.Id).ExecuteDeleteAsync();
+        s = await SavingsTask();
+        Assert.True(s.Done);
+        Assert.Equal("Moved $50.00 to savings since payday.", s.Status); // what showed it done, kept
+
+        // The app's own rows can't be set from outside.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/payday/plan/2027-02-22/{PaydayService.LockPrefix}savings", new { done = true }, Json)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_move_kept_done_after_its_transfer_is_undone_still_counts_as_money_to_go_out()
+    {
+        // DECISIONS.md 360. Feb 24, 2027, on the Feb 22 check: savings is half the month's $100; checking has $1,000.
+        var c = await NewUserAsync(new DateTimeOffset(2027, 2, 24, 19, 0, 0, TimeSpan.Zero));
+        await Schedule(c, PayFixtures.Text, "schedule.txt", confirm: true);
+        var me = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!;
+        var checking = new Account { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = "Test Checking", Mask = "1111", Type = AccountType.Checking, Source = DataSource.Plaid,
+            PlaidAccountId = $"test-chk-{Guid.NewGuid():N}", CurrentBalanceCents = 1_000_00, CreatedUtc = DateTime.UtcNow };
+        var line = new Category { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, Name = "Savings", Type = SmoothBudget.Core.Budgeting.CategoryType.SavingsTransfer, MonthlyLimitCents = 100_00 };
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.AddRange(checking, line);
+            await db.SaveChangesAsync();
+        }
+        async Task<(PlanItemDto Task, long? Spare)> Read()
+        {
+            var plan = (await Payday(c)).Checks[0].Plan!;
+            return (plan.AllParts().Single(i => i.Kind == "savings"), plan.SpareCents);
+        }
+        var (open, spareBefore) = await Read();
+        Assert.False(open.Done);
+
+        // $50 goes to savings: done.
+        var transfer = new Transaction { Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, AccountId = checking.Id, Date = new DateOnly(2027, 2, 23), AmountCents = 50_00,
+            Merchant = "TEST", Description = "TEST", Kind = TransactionKind.Transfer, IsTransfer = true, CategoryId = line.Id, Source = DataSource.Plaid, CreatedUtc = DateTime.UtcNow };
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Transactions.Add(transfer);
+            await db.SaveChangesAsync();
+        }
+        Assert.True((await Read()).Task.Done);
+
+        // The transfer is undone (refiled, say): the task stays checked and says nothing more, but checking still has to
+        // send the $50, so what it can spare is what it was before the transfer.
+        using (var scope = app.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Transactions.Where(t => t.Id == transfer.Id).ExecuteDeleteAsync();
+        var (kept, spareAfter) = await Read();
+        Assert.Equal((true, 0L), (kept.Done, kept.WaitCents));
+        Assert.Equal(spareBefore, spareAfter);
     }
 
     [Fact]
@@ -420,6 +518,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
 
         // A bonus expected Feb 26 pays for the month's savings (263): the whole $100 is this check's, and the rest waits for it.
         (await c.PostAsJsonAsync("/api/payday/expected", new { name = "Test bonus", amountCents = 1_000_00, expectedDate = "2027-02-26" }, Json)).EnsureSuccessStatusCode();
+        await Unlock(me.HouseholdId);
         s = await SavingsTask();
         Assert.Equal((100_00L, 70_00L, 30_00L, "Test bonus lands Feb 26"), (s.Cents, s.WaitCents, s.NowCents, s.WaitFor));
         // The task's waiting line names the day and the money (DECISIONS.md 313); nothing has gone to savings yet.
@@ -730,6 +829,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         // (DECISIONS.md 293). After it, the $1,000 less the $400 of savings is in, and the hold comes off; that's the lower
         // of the two only when the hold is more than $600.
         (await c.PostAsJsonAsync("/api/payday/expected", new { name = "Test bonus", amountCents = 1_000_00, expectedDate = "2027-02-26" }, Json)).EnsureSuccessStatusCode();
+        await Unlock(me.HouseholdId);
         p = await Payday(c);
         Assert.Equal(400_00L, Of(p, "savings"));
         // The note says so (DECISIONS.md 305), rather than "half of the month's" next to all of it.
