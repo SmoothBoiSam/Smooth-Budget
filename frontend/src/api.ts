@@ -1979,3 +1979,34 @@ export const petsApi = {
   /** Replaces the whole guide. */
   importGuide: (petId: string, file: File) => upload<PetsOverview>(`/pets/pets/${petId}/guide/import`, fileForm(file)),
 }
+
+// ---- Smooth Days (DECISIONS.md 370) ----
+
+/** How an event repeats, counted from its first day. */
+export type EventRepeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'
+
+/** An event you add in Days. Times are local, with no offset; an all-day one ends on its last day's midnight. */
+export type DayEvent = {
+  id: string
+  title: string
+  start: string
+  end: string
+  allDay: boolean
+  place: string | null
+  notes: string | null
+  repeat: EventRepeat
+  repeatUntil: string | null
+  /** You're away: pet care plans around it, like a trip. */
+  away: boolean
+  /** Never shared, even with someone who sees your calendar. */
+  private: boolean
+}
+export type EventInput = Omit<DayEvent, 'id'>
+
+/** Your own events. Everything else Days shows comes from the timeline (lifeApi.timeline). */
+export const daysApi = {
+  event: (id: string) => request<DayEvent>('GET', `/days/events/${id}`),
+  add: (e: EventInput) => request<DayEvent>('POST', '/days/events', e),
+  update: (id: string, e: EventInput) => request<DayEvent>('PUT', `/days/events/${id}`, e),
+  remove: (id: string) => request<void>('DELETE', `/days/events/${id}`),
+}

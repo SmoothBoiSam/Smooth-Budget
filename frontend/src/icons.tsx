@@ -132,6 +132,24 @@ export const icons = {
       <path d="M16 24.2s-5.2-3-5.2-6.4a2.7 2.7 0 0 1 5.2-1 2.7 2.7 0 0 1 5.2 1c0 3.4-5.2 6.4-5.2 6.4z" fill={C.blush} />
     </>,
   ),
+  /** A calendar page with today marked in gold: the Days app. */
+  days: art(
+    <>
+      {outlined(
+        <>
+          <rect x="4.5" y="6" width="23" height="21.5" rx="3.5" fill={C.body} />
+          <rect x="9" y="3.5" width="3" height="5.5" rx="1.5" fill={C.ring} />
+          <rect x="20" y="3.5" width="3" height="5.5" rx="1.5" fill={C.ring} />
+        </>,
+      )}
+      <rect x="6.5" y="10.5" width="19" height="2" rx="1" fill={C.ring} />
+      <rect x="8.5" y="15.5" width="3.5" height="3" rx="1" fill={C.ring} />
+      <rect x="14.25" y="15.5" width="3.5" height="3" rx="1" fill={C.ring} />
+      <rect x="20" y="15.5" width="3.5" height="3" rx="1" fill={C.ring} />
+      <rect x="8.5" y="21" width="3.5" height="3" rx="1" fill={C.ring} />
+      <rect x="14.25" y="21" width="3.5" height="3" rx="1" fill={C.coin} />
+    </>,
+  ),
   /** An open notebook: the care log on Pets. */
   log: art(
     <>

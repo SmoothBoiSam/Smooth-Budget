@@ -40,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CareLog> CareLogs => Set<CareLog>();
     public DbSet<FeedingGuideRow> FeedingGuideRows => Set<FeedingGuideRow>();
     public DbSet<CareAssignment> CareAssignments => Set<CareAssignment>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -228,6 +229,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Name).HasMaxLength(60);
             e.Property(x => x.Template).HasMaxLength(20);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<CalendarEvent>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Title).HasMaxLength(80);
+            // Local times, like the timeline's: no offset.
+            e.Property(x => x.Start).HasColumnType("timestamp without time zone");
+            e.Property(x => x.End).HasColumnType("timestamp without time zone");
+            e.Property(x => x.Place).HasMaxLength(120);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.Repeat).HasMaxLength(16);
             e.HasIndex(x => x.HouseholdId);
         });
 

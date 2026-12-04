@@ -331,7 +331,9 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         var trips = inputs.SelectMany(i => i.Flown).Select(p => new AwayTrip(p.Start, p.End));
         var reserve = inputs.Where(i => i.Reserve).SelectMany(i => i.Schedule.Entries)
             .SelectMany(e => Days(DateOnly.FromDateTime(e.Start), DateOnly.FromDateTime(e.End)));
-        return HomeDays.From(trips, reserve, null, Cutoffs(household));
+        // Days events marked Away count as away, like trips (DECISIONS.md 372).
+        var away = await SmoothBudget.Api.Days.DaysService.AwayDaysAsync(db, household.Id, first, last, ct);
+        return HomeDays.From(trips, reserve, away, Cutoffs(household));
     }
 
     private static IEnumerable<DateOnly> Days(DateOnly from, DateOnly to)

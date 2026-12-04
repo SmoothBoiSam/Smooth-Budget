@@ -15,6 +15,7 @@ namespace SmoothBudget.Api.Seeding;
 /// Pets (DECISIONS.md 367-369): the visitor's cats are shared with Jordan as Can care, so care that falls on a trip can be
 /// assigned to Jordan; Jordan shares a dog as Can see; and Riley asks to share a cat as Can care.
 /// </para>
+/// <para>Days (DECISIONS.md 370): Jordan shares their calendar (<see cref="DemoDays.SeedPerson"/>).</para>
 /// </summary>
 public static class DemoPeople
 {
@@ -50,6 +51,7 @@ public static class DemoPeople
                 CreatedUtc = now, AnsweredUtc = status == ShareStatus.Accepted ? now : null,
             });
             SharePets(db, visitor, person, link, name, today, now);
+            DemoDays.SeedPerson(db, visitor, person, link, name, today, now);
         }
         await db.SaveChangesAsync(ct);
     }

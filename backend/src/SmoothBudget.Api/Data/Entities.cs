@@ -852,3 +852,31 @@ public class CareAssignment
     public Guid ToHouseholdId { get; set; }
     public DateTime CreatedUtc { get; set; }
 }
+
+/// <summary>
+/// An event you add in Smooth Days (Smooth Life plan 5.2, DECISIONS.md 370). Times are the household's local time, like
+/// the timeline's. It can repeat from its first day; marked <see cref="Away"/>, pet care plans around it as it does
+/// around a trip.
+/// </summary>
+public class CalendarEvent
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public required string Title { get; set; }
+    public DateTime Start { get; set; }
+    /// <summary>When it ends. For an all-day event: the last day's midnight (a one-day event ends the day it starts).</summary>
+    public DateTime End { get; set; }
+    public bool AllDay { get; set; }
+    public string? Place { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>"none", "daily", "weekly", "biweekly", "monthly" or "yearly", counted from the first day.</summary>
+    public string Repeat { get; set; } = "none";
+    /// <summary>The last day a repeat may start. Null: it keeps going.</summary>
+    public DateOnly? RepeatUntil { get; set; }
+    /// <summary>You're away: pet care plans around it, like a trip.</summary>
+    public bool Away { get; set; }
+    /// <summary>Never shared, even with someone who sees your calendar.</summary>
+    public bool Private { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}

@@ -62,7 +62,7 @@ public class SharingApiTests(TestApp app) : IClassFixture<TestApp>
     private static Task<HttpResponseMessage> AnswerAsync(HttpClient c, Guid friendId, bool accept, string app = "flights") =>
         c.PostAsJsonAsync($"/api/shared/friends/{friendId}/sharing/{app}/answer", new ShareAnswerRequest(accept), Json);
     private static async Task<SharingRowDto> RowAsync(HttpClient c, Guid friendId) =>
-        Assert.Single((await c.GetFromJsonAsync<PersonSharingDto>($"/api/shared/friends/{friendId}/sharing", Json))!.Apps);
+        (await c.GetFromJsonAsync<PersonSharingDto>($"/api/shared/friends/{friendId}/sharing", Json))!.Apps.Single(a => a.App == "flights");
 
     [Fact]
     public async Task Nothing_crosses_until_its_shared_and_accepted_and_then_only_the_trips()

@@ -11,7 +11,7 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 
 The app shows the name **Smooth Life** (the first step toward the apps in "What's next") and opens on **Home**:
 - **Tasks:** everything that needs you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, someone asking to share with you, and pet care that's due or overdue. Done things drop off.
-- **Apps:** a widget per app, two to a row, each showing the one thing that app is about; tap it to open the app. Budget's shows Left to Spend in a small ring, and Pets' shows the care that's next. Each has a count of its tasks.
+- **Apps:** a widget per app, two to a row and all the same size, each showing the one thing that app is about; tap it to open the app. Budget's shows Left to Spend in a small ring, Pets' shows the care that's next, and Days' shows what's next today or tomorrow. Each has a count of its tasks.
 - Inside an app, a round tasks button at the top right of its home page shows how many of that app's tasks are waiting; it opens them in a sheet, each a tap from where it's done.
 - A gear at the top opens **Settings** for the whole app.
 
@@ -57,6 +57,13 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - **Log:** everything done, refused, skipped or noted, newest first. Tap an entry to remove it.
 - **Settings** (the gear): when a trip's first and last days count as home (report at or after noon, released by 6 PM, by default).
 
+**Days** (Smooth Days), with its own pages under `#/days`:
+- **Agenda:** everything with a date from every app, day by day from today, four weeks at a time: trips (on each of their days), paydays, bills, card due dates, pet care and birthdays, your own events, and what linked people share with you. Tap anything to open it where it lives.
+- **Filters:** show or hide Events, Trips, Money, Pets and People. Kept on this device.
+- **Events:** **Add** one, or tap Add on a day. A name, a time or whole days, a place (with Directions), notes, and a repeat (daily, weekly, every 2 weeks, monthly, yearly, with an optional last day). A change or delete is to every repeat.
+  - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before your trips".
+  - **Private:** never shared, even with people who see your calendar.
+
 Opened from Home's Tasks:
 - **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
 - **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings.
@@ -67,7 +74,7 @@ Opened from Home's Tasks:
 
 **Settings** (the gear on Home), for the whole app:
 - **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
-  - With a linked person, a **Sharing** card turns on what you share (your trips, for now: days with report and release times, never pay, crew or notes). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share will show in the Days app's timeline once it's built.
+  - With a linked person, a **Sharing** card turns on what you share: your trips (days with report and release times, never pay, crew or notes) and your calendar (your Days events, never the private ones). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share shows in Days with their name.
 - Appearance (System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime, and a weekly nudge to add a newer file for an account you upload CSVs for once its last one is two weeks old).
 - Your account, and Sign out.
 
@@ -75,7 +82,7 @@ Also:
 - It installs to a phone's home screen.
 - When offline, Budget and Home's Budget widget show the last known numbers, and Home says its tasks will show once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
-- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips, and Riley is asking to. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue. Its pay got a raise this month and it's spending at a lighter pace, so Left to Spend has room and the money left over goes to the highest-APR card.
+- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips and a calendar, and Riley is asking to share trips. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue, and a few made-up events, one weekly and one a weekend away. Its pay got a raise this month and it's spending at a lighter pace, so Left to Spend has room and the money left over goes to the highest-APR card.
 
 ## What's next
 
@@ -87,7 +94,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, and Pets with its history import, growth charts, feeding guide, handling window, and sharing a pet with care handed off before a trip.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, Pets with its history import, growth charts, feeding guide, handling window, and sharing a pet with care handed off before a trip, and Days with its agenda and your own events. Days' week and month views, trip bars and calendar feed come next.
 
 ## Stack
 
@@ -236,7 +243,8 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
-| Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, pet care and birthdays, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests, pet care), each merged from every sub app's sources; shared items carry `sharedBy` |
+| Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, pet care and birthdays, Days events, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests, pet care), each merged from every sub app's sources; shared items carry `sharedBy` |
+| Days | `Days/` | `GET`/`PUT`/`DELETE /api/days/events/{id}` and `POST /api/days/events` (title, start, end, all day, place, notes, repeat, repeat until, away, private; times are local); the agenda reads `GET /api/timeline` |
 | Pets | `Pets/` | `GET /api/pets` (pets, routines with their next planned day, the latest 100 log entries, settings and templates); `POST`/`PUT`/`DELETE` on `/api/pets/pets`, `/api/pets/routines` and `/api/pets/log`, `PUT /api/pets/settings`, and the feeding guide (`POST /api/pets/pets/{id}/guide`, `PUT`/`DELETE /api/pets/guide/{id}`, `PUT /api/pets/pets/{id}/guide/pick`, `POST /api/pets/pets/{id}/guide/import` with a CSV), sharing (`PUT /api/pets/pets/{id}/share`, `POST /api/pets/shared/{shareId}/answer`) and assigning care (`POST /api/pets/assign`, `DELETE /api/pets/assign/{id}`), each answering with the whole overview, which includes pets shared with you; `POST /api/pets/pets/{id}/import` (CSV files or a zip, `confirm=true` to save) answers with the preview |
 
 ## Hosting

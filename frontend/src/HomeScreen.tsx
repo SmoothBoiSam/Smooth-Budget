@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, lifeApi, petsApi, type HomeSummary, type LifeTask, type Me, type PetsOverview } from './api'
+import { ApiError, api, lifeApi, petsApi, type HomeSummary, type LifeTask, type Me, type PetsOverview, type Timeline } from './api'
+import { addDays, dayLabel, isoDay, lastDay, timeText } from './days'
 import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
 import { icons, taskIcon } from './icons'
@@ -18,14 +19,16 @@ const longToday = () => new Date().toLocaleDateString('en-US', { weekday: 'long'
 /**
  * Home (Smooth Life plan 3, DECISIONS.md 334, 337): the app's front door, at the bare address. Tasks first (everything
  * from every app that needs you), then a widget for each app, half the screen wide, with the one thing that app is
- * about; tapping it opens the app: Budget, and Pets (DECISIONS.md 340). The gear opens Settings for the whole app. Today's and
- * tomorrow's timeline waits for the Days app.
+ * about; tapping it opens the app: Budget, Pets (DECISIONS.md 340) and Days (DECISIONS.md 370), which shows what's next
+ * today and tomorrow. The gear opens Settings for the whole app.
  */
 export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
   const [home, setHome] = useState<HomeSummary | null>(() => saved.home(me.householdId)?.summary ?? null)
   const [error, setError] = useState<string | null>(null)
   const [pets, setPets] = useState<PetsOverview | null>(null)
+  const [soon, setSoon] = useState<Timeline | null>(null)
+  const [stamp, setStamp] = useState('') // when it loaded, as "2026-12-04T15:30", for what's still to come
   const [again, setAgain] = useState(0)
   const online = useOnline()
   useResume(useCallback(() => setAgain((n) => n + 1), []))
@@ -52,12 +55,24 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       .overview()
       .then(setPets)
       .catch(() => undefined) // the widget shows its plain line
+    const from = isoDay(new Date())
+    lifeApi
+      .timeline(from, addDays(from, 1))
+      .then((t) => {
+        const now = new Date()
+        setStamp(`${isoDay(now)}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`)
+        setSoon(t)
+      })
+      .catch(() => undefined) // the widget shows its plain line
   }, [me.householdId, onSignedOut, again])
 
   const todo = tasks?.filter((t) => t.status === 'todo') ?? []
   const budgetCount = todo.filter((t) => t.source === 'budget').reduce((n, t) => n + Math.max(t.count, 1), 0)
   const petsCount = todo.filter((t) => t.source === 'pets').length
   const nextCare = pets ? myCare(pets)[0] : undefined
+  // Days: what's on today and tomorrow, from now on; something already going (a trip) counts until it ends.
+  const upcoming = soon?.items.filter((i) => (i.allDay ? lastDay(i) >= soon.today : (i.end ?? i.start) >= stamp)) ?? []
+  const nextUp = upcoming.find((i) => !i.allDay) ?? upcoming[0]
 
   return (
     <Page>
@@ -85,12 +100,12 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
         </Card>
       )}
 
-      {/* A widget per app, two to a row (DECISIONS.md 337). Each shows the app's main thing and opens it. */}
+      {/* A widget per app, two to a row, all the same size (DECISIONS.md 337, 373). Each shows the app's main thing and opens it. */}
       <section aria-labelledby="apps-h" className="mt-6">
         <h2 id="apps-h" className="mb-2 px-2 text-sm font-semibold text-ink-soft">
           Apps
         </h2>
-        <ul className="grid grid-cols-2 gap-4">
+        <ul className="grid auto-rows-fr grid-cols-2 gap-4">
           <li>
             <a
               href="#/home"
@@ -130,6 +145,33 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                   </>
                 ) : (
                   <span className="block py-4 text-center text-xs text-ink-soft">{pets && pets.pets.length ? 'Add their care' : 'Your pets and their care'}</span>
+                )}
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              href="#/days"
+              aria-label={`Days${nextUp && soon ? `, next: ${nextUp.title}, ${dayLabel(nextUp.start.slice(0, 10) < soon.today ? soon.today : nextUp.start.slice(0, 10), soon.today)}` : ''}`}
+              className="neu flex h-full flex-col rounded-3xl p-4"
+            >
+              <span className="flex items-center gap-2">
+                <span className="w-7 shrink-0">{icons.days}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Days</span>
+              </span>
+              {/* What's next today or tomorrow (plan 5.2), and how much else. */}
+              <span className="mt-3 block min-w-0">
+                {nextUp && soon ? (
+                  <>
+                    <span className="block truncate text-sm font-semibold">{nextUp.title}</span>
+                    <span className="block truncate text-xs text-ink-soft">
+                      {dayLabel(nextUp.start.slice(0, 10) < soon.today ? soon.today : nextUp.start.slice(0, 10), soon.today)}
+                      {nextUp.allDay || nextUp.start.slice(0, 10) < soon.today ? '' : ` · ${timeText(nextUp.start)}`}
+                    </span>
+                    {upcoming.length > 1 && <span className="mt-1 block text-xs font-semibold text-ink-soft">{upcoming.length - 1} more today and tomorrow</span>}
+                  </>
+                ) : (
+                  <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing today or tomorrow' : 'Your calendar, with everything in it'}</span>
                 )}
               </span>
             </a>
