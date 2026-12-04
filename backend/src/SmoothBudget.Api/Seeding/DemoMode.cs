@@ -104,6 +104,7 @@ public static class DemoMode
         await db.ConnectionShares.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareAssignments.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarEvents.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.CalendarFeeds.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareLogs.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareRoutines.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.FeedingGuideRows.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

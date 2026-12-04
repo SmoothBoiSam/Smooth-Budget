@@ -474,6 +474,42 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("CalendarEvents");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.CalendarFeed", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastReadUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId")
+                        .IsUnique();
+
+                    b.ToTable("CalendarFeeds");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.CareAssignment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1936,6 +1972,15 @@ namespace SmoothBudget.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.CalendarEvent", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.CalendarFeed", b =>
                 {
                     b.HasOne("SmoothBudget.Api.Data.Household", null)
                         .WithMany()

@@ -2020,4 +2020,11 @@ export const daysApi = {
   add: (e: EventInput) => request<DayEvent>('POST', '/days/events', e),
   update: (id: string, e: EventInput) => request<DayEvent>('PUT', `/days/events/${id}`, e),
   remove: (id: string) => request<void>('DELETE', `/days/events/${id}`),
+  /** The private calendar feed (DECISIONS.md 376). */
+  feed: () => request<FeedStatus>('GET', '/days/feed'),
+  /** A new link, replacing the old one. Shown once: only its hash is kept. */
+  newFeed: () => request<FeedLink>('POST', '/days/feed'),
+  feedOff: () => request<void>('DELETE', '/days/feed'),
 }
+export type FeedStatus = { on: boolean; createdUtc: string | null; lastReadUtc: string | null }
+export type FeedLink = { url: string; createdUtc: string }

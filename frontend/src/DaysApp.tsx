@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ApiError, daysApi, lifeApi, type EventInput, type EventRepeat, type TimelineItem } from './api'
+import { ApiError, daysApi, lifeApi, type EventInput, type EventRepeat, type FeedLink, type FeedStatus, type TimelineItem } from './api'
 import { ask } from './confirm'
 import { addDays, dateOf, DAYS_BACK, type CalendarView, dayLabel, dotOf, groupOf, groups, isoDay, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
 import { HOME_BACK } from './nav'
@@ -7,7 +7,7 @@ import { useResume } from './offline'
 import { Calendar, FlightList } from './DaysViews'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
-import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
 
 /** A time box beside a day: as tall as the day's, a fixed width so the day keeps the rest of the row. */
 const timeCls = 'block min-h-11 w-32 shrink-0 rounded-xl neu-inset px-3 py-2 text-base'
@@ -31,6 +31,7 @@ export default function DaysApp({ onSignedOut }: { onSignedOut: () => void }) {
   }, [])
   const [path, query] = hash.replace(/^#\/days\/?/, '').split('?')
   const [page, id] = path.split('/')
+  if (page === 'settings') return <DaysSettings onSignedOut={onSignedOut} />
   if (page === 'event' && id) return <EventScreen key={id} id={id} day={new URLSearchParams(query).get('day')} onSignedOut={onSignedOut} />
   return <DaysHome onSignedOut={onSignedOut} />
 }
@@ -71,9 +72,12 @@ function DaysHome({ onSignedOut }: { onSignedOut: () => void }) {
         title="Days"
         back={HOME_BACK}
         action={
-          <a href={addHref} className={smallBtnOn}>
-            Add
-          </a>
+          <span className="flex items-center gap-3">
+            <a href={addHref} className={smallBtnOn}>
+              Add
+            </a>
+            <GearLink href="#/days/settings" label="Days settings" />
+          </span>
         }
       />
       <Chips label="View" value={view} onChange={pick} options={views} />
@@ -438,6 +442,127 @@ function EventScreen({ id, day, onSignedOut }: { id: string; day: string | null;
             )}
           </div>
         </form>
+      )}
+    </Page>
+  )
+}
+
+// ---- Settings: the calendar feed ----
+
+const when = (utc: string) => new Date(utc).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+
+/**
+ * Subscribe in your phone's calendar (plan 5.2, DECISIONS.md 376): a private link Apple or Google Calendar reads, shown
+ * once when it's made. A new one stops the old one.
+ */
+function DaysSettings({ onSignedOut }: { onSignedOut: () => void }) {
+  const [status, setStatus] = useState<FeedStatus | null>(null)
+  const [link, setLink] = useState<FeedLink | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) return onSignedOut()
+      setError(message(e))
+    },
+    [onSignedOut],
+  )
+  const load = useCallback(() => {
+    daysApi.feed().then(setStatus).catch(fail)
+  }, [fail])
+  useEffect(load, [load])
+
+  async function make() {
+    if (status?.on && !(await ask('Make a new link? The one your calendar uses now stops working, so you’ll add the new one there.', { yes: 'New link' }))) return
+    setBusy(true)
+    try {
+      const l = await daysApi.newFeed()
+      setLink(l)
+      setCopied(false)
+      setStatus({ on: true, createdUtc: l.createdUtc, lastReadUtc: null })
+      setError(null)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function off() {
+    if (!(await ask('Turn off the calendar feed? Smooth Life’s dates leave your phone’s calendar the next time it checks.', { yes: 'Turn off', danger: true }))) return
+    setBusy(true)
+    try {
+      await daysApi.feedOff()
+      setLink(null)
+      setStatus({ on: false, createdUtc: null, lastReadUtc: null })
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copy() {
+    if (!link) return
+    try {
+      await navigator.clipboard.writeText(link.url)
+      setCopied(true)
+    } catch {
+      setError('Couldn’t copy. Press and hold the link to copy it.')
+    }
+  }
+
+  const webcal = link?.url.replace(/^https?:/, 'webcal:')
+  return (
+    <Page>
+      <PageHeader title="Days settings" back={DAYS_BACK} />
+      {error && <ErrorNotice message={error} />}
+      {!status && !error && <Loading shape="list" />}
+      {status && (
+        <Card title="Subscribe in your calendar">
+          <div className="p-5 text-sm">
+            <p className="text-ink-soft">
+              Your trips with their flights, your events, paydays, bills, card due dates and pet care, from a month back to six months ahead, in Apple or Google Calendar. It
+              updates on its own. What others share with you stays here.
+            </p>
+            {link ? (
+              <>
+                <p className="mt-4 font-semibold">Your private link</p>
+                <p className="mt-1 break-all rounded-xl neu-inset px-3 py-2.5 font-mono text-xs select-all">{link.url}</p>
+                <p className="mt-2 text-xs text-gold-ink">It’s shown only now. Anyone with it can see these dates, so keep it to your calendar.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" className={smallBtnOn} onClick={() => void copy()}>
+                    {copied ? 'Copied' : 'Copy link'}
+                  </button>
+                  <a href={webcal} className={smallBtn}>
+                    Add to Apple Calendar
+                  </a>
+                  <a href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal!)}`} target="_blank" rel="noreferrer" className={smallBtn}>
+                    Add to Google Calendar
+                  </a>
+                </div>
+              </>
+            ) : status.on ? (
+              <p className="mt-4">
+                On since {when(status.createdUtc!)}
+                {status.lastReadUtc ? `; your calendar last checked ${when(status.lastReadUtc)}` : '; your calendar hasn’t checked yet'}. The link was shown when it was made. Need it
+                again? Make a new one.
+              </p>
+            ) : null}
+            <div className="mt-5 space-y-3">
+              <Button kind={link ? 'secondary' : 'primary'} onClick={() => void make()} disabled={busy}>
+                {status.on ? 'Make a new link' : 'Make my link'}
+              </Button>
+              {status.on && (
+                <Button kind="secondary" onClick={() => void off()} disabled={busy}>
+                  <span className="text-danger">Turn off</span>
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
       )}
     </Page>
   )

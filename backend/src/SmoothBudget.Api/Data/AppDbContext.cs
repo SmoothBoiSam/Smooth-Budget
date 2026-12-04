@@ -41,6 +41,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<FeedingGuideRow> FeedingGuideRows => Set<FeedingGuideRow>();
     public DbSet<CareAssignment> CareAssignments => Set<CareAssignment>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
+    public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -230,6 +231,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Name).HasMaxLength(60);
             e.Property(x => x.Template).HasMaxLength(20);
             e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<CalendarFeed>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.UserId).IsUnique();
         });
 
         b.Entity<CalendarEvent>(e =>

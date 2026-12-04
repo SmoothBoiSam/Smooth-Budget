@@ -202,4 +202,71 @@ public class DaysApiTests(TestApp app) : IClassFixture<TestApp>
         // A trip someone shares with you has its days, never its flights.
         Assert.All(items.Where(i => i.Kind == "trip" && i.Source == "people"), t => Assert.Null(t.Parts));
     }
+
+    [Fact]
+    public async Task The_calendar_feed_is_a_private_link_that_a_new_one_replaces()
+    {
+        var (alex, _) = await UserAsync("Alex");
+        await AddAsync(alex, At("Pottery class", new(2026, 11, 24, 18, 30, 0), new(2026, 11, 24, 20, 0, 0), "weekly", new DateOnly(2026, 12, 8), place: "Arts center, room 2"));
+        await AddAsync(alex, At("Doctor", new(2026, 11, 26, 9, 0, 0), new(2026, 11, 26, 9, 30, 0), isPrivate: true));
+        await AddAsync(alex, AllDay("Long weekend", new(2026, 11, 27), new(2026, 11, 29)));
+        Assert.False((await alex.GetFromJsonAsync<FeedStatusDto>("/api/days/feed", Json))!.On);
+
+        var link = (await (await alex.PostAsync("/api/days/feed", null)).Content.ReadFromJsonAsync<FeedLinkDto>(Json))!;
+        var path = new Uri(link.Url).AbsolutePath;
+        Assert.EndsWith(".ics", path);
+
+        // A calendar app reads it with no sign-in.
+        var reader = app.CreateClient();
+        var res = await reader.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Equal("text/calendar", res.Content.Headers.ContentType!.MediaType);
+        var ics = await res.Content.ReadAsStringAsync();
+        Assert.StartsWith("BEGIN:VCALENDAR\r\n", ics);
+        Assert.EndsWith("END:VCALENDAR\r\n", ics);
+        // Every line ends in CRLF and fits in 75 bytes.
+        Assert.All(ics.Split("\r\n"), l => Assert.True(System.Text.Encoding.UTF8.GetByteCount(l) <= 75, l));
+        var unfolded = ics.Replace("\r\n ", "");
+        // Times in UTC: 6:30 PM in Denver on Nov 24 is 01:30 on Nov 25; each repeat is its own event.
+        Assert.Contains("DTSTART:20261125T013000Z", unfolded);
+        Assert.Contains("DTSTART:20261209T013000Z", unfolded);
+        Assert.Equal(3, unfolded.Split("SUMMARY:Pottery class").Length - 1);
+        Assert.Contains(@"LOCATION:Arts center\, room 2", unfolded);
+        // Whole days as dates, ending the day after the last.
+        Assert.Contains("DTSTART;VALUE=DATE:20261127\r\nDTEND;VALUE=DATE:20261130", unfolded);
+        Assert.Contains("SUMMARY:Doctor", unfolded); // your own calendar has your private events
+        var status = (await alex.GetFromJsonAsync<FeedStatusDto>("/api/days/feed", Json))!;
+        Assert.True(status.On && status.LastReadUtc is not null);
+
+        // A new link stops the old one at once; turning it off stops both.
+        var next = (await (await alex.PostAsync("/api/days/feed", null)).Content.ReadFromJsonAsync<FeedLinkDto>(Json))!;
+        Assert.NotEqual(link.Url, next.Url);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await reader.GetAsync(new Uri(next.Url).AbsolutePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await alex.DeleteAsync("/api/days/feed")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync(new Uri(next.Url).AbsolutePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await reader.GetAsync("/api/days/feed/not-a-real-link.ics")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_feed_leaves_out_what_others_share_and_is_off_in_the_demo()
+    {
+        var (alex, _) = await UserAsync("Alex");
+        await AddAsync(alex, At("Book club", new(2026, 11, 25, 19, 0, 0), new(2026, 11, 25, 20, 30, 0)));
+        var friend = (await (await alex.PostAsJsonAsync("/api/shared/friends", new SetNameRequest("Blair"), Json)).Content.ReadFromJsonAsync<FriendDto>(Json))!;
+        var invite = (await (await alex.PostAsJsonAsync($"/api/shared/friends/{friend.Id}/invite", new { }, Json)).Content.ReadFromJsonAsync<InviteCreatedDto>(Json))!;
+        var blair = app.CreateClient();
+        await blair.PostAsJsonAsync("/api/auth/register", new RegisterRequest($"{Guid.NewGuid():N}@example.test", "Test-password-1", invite.Token, "Blair"), Json);
+        var alexForBlair = (await blair.GetFromJsonAsync<SharedOverviewDto>("/api/shared", Json))!.Friends.Single(f => f.Name == "Alex").Id;
+        await alex.PutAsJsonAsync($"/api/shared/friends/{friend.Id}/sharing/days", new ShareOnRequest(true), Json);
+        await blair.PostAsJsonAsync($"/api/shared/friends/{alexForBlair}/sharing/days/answer", new ShareAnswerRequest(true), Json);
+        Assert.Contains(await TimelineAsync(blair), i => i.Title == "Book club"); // in Smooth Life, yes
+
+        var link = (await (await blair.PostAsync("/api/days/feed", null)).Content.ReadFromJsonAsync<FeedLinkDto>(Json))!;
+        Assert.DoesNotContain("Book club", await app.CreateClient().GetStringAsync(new Uri(link.Url).AbsolutePath)); // in Blair's phone calendar, no
+
+        var demo = app.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await demo.PostAsync("/api/auth/demo", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await demo.PostAsync("/api/days/feed", null)).StatusCode);
+    }
 }

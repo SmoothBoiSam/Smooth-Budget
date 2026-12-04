@@ -114,6 +114,7 @@ builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.L
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Pets.PetCareTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Pets.PetsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Days.DaysService>();
+builder.Services.AddScoped<SmoothBudget.Api.Days.CalendarFeedService>();
 builder.Services.AddScoped<SmoothBudget.Api.Shared.SharingService>();
 builder.Services.AddSingleton<BudgetRefreshTracker>();
 builder.Services.AddScoped<AutoBudgetService>();
@@ -216,6 +217,7 @@ SmoothBudget.Api.Notifications.NotificationEndpoints.MapNotificationEndpoints(ap
 SmoothBudget.Api.Life.LifeEndpoints.MapLifeEndpoints(app);
 SmoothBudget.Api.Pets.PetsEndpoints.MapPetsEndpoints(app);
 SmoothBudget.Api.Days.DaysEndpoints.MapDaysEndpoints(app);
+SmoothBudget.Api.Days.CalendarFeedEndpoints.MapCalendarFeedEndpoints(app);
 app.MapGet("/api/home/summary", (HttpContext ctx, HomeSummaryService svc, CancellationToken ct) => svc.GetAsync(ctx.User.HouseholdId(), ct))
     .RequireAuthorization();
 

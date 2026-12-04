@@ -880,3 +880,18 @@ public class CalendarEvent
     public bool Private { get; set; }
     public DateTime CreatedUtc { get; set; }
 }
+
+/// <summary>
+/// A person's private calendar feed (Smooth Life plan 5.2, DECISIONS.md 376): the link a phone's calendar subscribes to.
+/// Only a hash of its token is kept, like an invite's, so the link is shown once; a new one replaces it.
+/// </summary>
+public class CalendarFeed
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid UserId { get; set; }
+    public required string TokenHash { get; set; }
+    public DateTime CreatedUtc { get; set; }
+    /// <summary>When a calendar app last read it.</summary>
+    public DateTime? LastReadUtc { get; set; }
+}
