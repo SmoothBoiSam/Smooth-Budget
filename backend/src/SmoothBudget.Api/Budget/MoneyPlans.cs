@@ -148,6 +148,26 @@ public class MoneyPlanService(AppDbContext db, Debt.DebtService debts, BudgetMon
         return MoneyPlans.Fitted(plan, debt, savings);
     }
 
+    /// <summary>
+    /// Why the pay tasks hold the month's card payment or savings lines (DECISIONS.md 362), for the Debt and Savings pages:
+    /// what's already sent, or a change that starts next month. Null for a side held to nothing different.
+    /// </summary>
+    public async Task<(string? Debt, string? Savings)> HeldNotesAsync(Guid householdId, CancellationToken ct)
+    {
+        var current = await months.EnsureCurrentAsync(householdId, ct);
+        if (BudgetMonthService.Holds(current) is not { } holds) return (null, null);
+        var monthOnly = await BudgetMonthService.MonthOnlyLimitsAsync(db, householdId, current.StartDate, ct, withHolds: false);
+        var lines = await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId && !c.IsHidden)
+            .Select(c => new BudgetMonthService.HeldLine(c.Id, c.Name, c.Type, c.MonthlyLimitCents, c.SortOrder)).ToListAsync(ct);
+        lines = lines.Select(l => monthOnly.TryGetValue(l.Id, out var o) ? l with { LimitCents = o } : l).ToList();
+        var (_, _, calendar) = await months.ContextAsync(householdId, ct);
+        var held = BudgetMonthService.Held(lines, await BudgetMonthService.OwedAsync(db, householdId, ct), holds,
+            $"in {calendar.MonthContaining(current.StartDate).Label.AddMonths(1):MMMM}");
+        string? Note(bool savings) => held.Where(h => lines.First(l => l.Id == h.Key).Type == CategoryType.SavingsTransfer == savings)
+            .Select(h => h.Value.Note).FirstOrDefault();
+        return (Note(false), Note(true));
+    }
+
     /// <summary>The month's card lines plus Card interest (while anything is owed), and its savings lines.</summary>
     public async Task<(long Debt, long Savings)> LinesAsync(Guid householdId, CancellationToken ct)
     {

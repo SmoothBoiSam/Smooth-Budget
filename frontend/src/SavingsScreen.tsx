@@ -78,6 +78,8 @@ export default function SavingsScreen({ onSignedOut }: { onSignedOut: () => void
                   Extra money ›
                 </a>
               </p>
+              {/* This month's savings, held to what the pay tasks are sending (DECISIONS.md 362). */}
+              {s.heldNote && <p className="mt-2 rounded-2xl neu-inset px-3 py-2 text-xs text-ink-soft">{s.heldNote}</p>}
               <ul className="mt-2 divide-y divide-ink/[0.07]">
                 {s.accounts.map((a) => {
                   const goals = s.goals.filter((g) => g.accountId === a.id).map((g) => g.name)

@@ -61,8 +61,7 @@ public class AutoBudgetService(AppDbContext db, BudgetMonthService months, Budge
     {
         var current = await months.EnsureCurrentAsync(householdId, ct);
         var categories = await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId && !c.IsHidden).ToListAsync(ct);
-        var monthOnly = await db.BudgetMonthCategories.AsNoTracking()
-            .Where(x => x.BudgetMonthId == current.Id && x.LimitOverrideCents != null).ToDictionaryAsync(x => x.CategoryId, x => x.LimitOverrideCents!.Value, ct);
+        var monthOnly = await BudgetMonthService.MonthOnlyLimitsAsync(db, householdId, current.StartDate, ct, withHolds: false);
 
         // Yours: limits you set from now on, and this month's "this month only" changes.
         var locked = categories.Where(c => c.LimitSetByUser).ToDictionary(c => c.Id, c => c.MonthlyLimitCents);
@@ -80,6 +79,19 @@ public class AutoBudgetService(AppDbContext db, BudgetMonthService months, Budge
         var txns = await BudgetMonthService.TransactionsAsync(db, householdId, current.StartDate, current.EndDate, ct);
         var spent = CategoryBreakdownCalculator.Calculate(range, categories.Select(c => new BudgetCategory(c.Id, c.Type, 0)).ToList(), txns)
             .ToDictionary(l => l.CategoryId, l => l.SpentCents);
+
+        // The card payment and savings lines the pay tasks hold (DECISIONS.md 362): one held to exactly what the month's
+        // last check is sending is yours this month, and one held to at least what's gone or on its way doesn't go below it.
+        if (BudgetMonthService.Holds(current) is { } holds)
+        {
+            var lines = categories.Select(c => new BudgetMonthService.HeldLine(c.Id, c.Name, c.Type, locked.TryGetValue(c.Id, out var l) ? l : c.MonthlyLimitCents, c.SortOrder)).ToList();
+            foreach (var (id, h) in BudgetMonthService.Held(lines, await BudgetMonthService.OwedAsync(db, householdId, ct), holds))
+            {
+                var type = categories.First(c => c.Id == id).Type;
+                if ((type == CategoryType.SavingsTransfer ? holds.Savings : holds.Debt) is { Fixed: true }) locked[id] = h.Cents;
+                else spent[id] = Math.Max(spent.GetValueOrDefault(id), h.Cents);
+            }
+        }
 
         var fitted = BudgetFitter.Fit(proposal, spent, locked.Keys.ToHashSet(), savingsFromGoals, holdBackCents);
         var p = fitted.Proposal;

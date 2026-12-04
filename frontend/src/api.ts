@@ -386,6 +386,8 @@ export interface BudgetCategoryLine {
   health: Health
   /** For Card interest: each card's expected interest this month (DECISIONS.md 285). */
   expectedInterest?: { card: string; cents: number; aprBps: number }[] | null
+  /** Why the pay tasks hold this line this month (DECISIONS.md 362): what's already sent, or a change that starts next month. */
+  heldNote?: string | null
   transactionCount: number
   /** What the partner's fixed contribution covers of this line (Rent: the $800). */
   partnerOffsetCents: number
@@ -844,6 +846,8 @@ export interface DebtSummary {
   debts: Debt[]
   credit: DebtGroup | null
   loans: DebtGroup | null
+  /** Why the pay tasks hold this month's card payments (DECISIONS.md 362), when they do. */
+  heldNote?: string | null
 }
 
 export interface DebtFields {
@@ -1158,6 +1162,8 @@ export interface SavingsSummary {
   transfers: { date: string; cents: number; account: string; description: string }[] | null
   thisMonthCents: number
   plannedCents: number
+  /** Why the pay tasks hold this month's savings (DECISIONS.md 362), when they do. */
+  heldNote?: string | null
 }
 
 /** A savings account with its monthly amount (DECISIONS.md 344). */

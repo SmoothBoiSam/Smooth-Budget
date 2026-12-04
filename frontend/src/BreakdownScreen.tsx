@@ -505,6 +505,7 @@ function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; 
           A friend covers {formatCents(c.partnerOffsetCents)} · your share <span className="font-medium text-ink-soft">{formatCents(c.limitCents - c.partnerOffsetCents)}</span>
         </p>
       )}
+      {c.heldNote && <p className="mt-0.5 text-xs text-ink-soft">{c.heldNote}</p>}
     </>
   )
 }

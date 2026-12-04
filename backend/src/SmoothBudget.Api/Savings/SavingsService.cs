@@ -24,7 +24,9 @@ public record SavingsGoalDto(
 public record SavingsSummaryDto(
     long TotalSavedCents, IReadOnlyList<SavingsAccountDto> Accounts, IReadOnlyList<SavingsGoalDto> Goals,
     IReadOnlyList<BalancePoint> History,
-    IReadOnlyList<SavingsTransferDto>? Transfers = null, long ThisMonthCents = 0, long PlannedCents = 0);
+    IReadOnlyList<SavingsTransferDto>? Transfers = null, long ThisMonthCents = 0, long PlannedCents = 0,
+    // Why the pay tasks hold this month's savings (DECISIONS.md 362), when they do.
+    string? HeldNote = null);
 
 public record SavingsTransferDto(DateOnly Date, long Cents, string Account, string Description);
 
@@ -185,7 +187,8 @@ public static class SavingsEndpoints
         {
             await auto.EnsureFreshAsync(ctx.User.HouseholdId(), ct); // "planned this month" is the budget's savings lines (DECISIONS.md 251)
             var amounts = await money.ThisMonthAsync(ctx.User.HouseholdId(), ct);
-            return await svc.SummaryAsync(ctx.User.HouseholdId(), amounts.Accounts.Where(a => a.Kind == MoneyKind.Savings).ToDictionary(a => a.Id), ct);
+            var summary = await svc.SummaryAsync(ctx.User.HouseholdId(), amounts.Accounts.Where(a => a.Kind == MoneyKind.Savings).ToDictionary(a => a.Id), ct);
+            return summary with { HeldNote = (await money.HeldNotesAsync(ctx.User.HouseholdId(), ct)).Savings };
         });
 
         // Every past savings transaction, newest first (DECISIONS.md 239): money into and out of your savings accounts, or,

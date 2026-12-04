@@ -7,7 +7,9 @@ using SmoothBudget.Core.Transactions;
 namespace SmoothBudget.Api.Budget;
 
 /// <summary>A category with the limit that applies in one particular budget month.</summary>
-public sealed record MonthCategory(Guid Id, string Name, CategoryType Type, long LimitCents, CategoryPriority Priority, int SortOrder, bool HasMonthOverride)
+/// <param name="HeldNote">Why the pay tasks hold this line this month, when they do (DECISIONS.md 362).</param>
+public sealed record MonthCategory(Guid Id, string Name, CategoryType Type, long LimitCents, CategoryPriority Priority, int SortOrder, bool HasMonthOverride,
+    string? HeldNote = null)
 {
     public BudgetCategory ForCalculator => new(Id, Type, LimitCents, Core.Transactions.CardInterest.IsInterestCategory(Name, Type));
 }
@@ -167,6 +169,14 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
                 var o = perMonth.SingleOrDefault(p => p.CategoryId == c.Id)?.LimitOverrideCents;
                 return new MonthCategory(c.Id, c.Name, c.Type, o ?? c.MonthlyLimitCents, c.Priority, c.SortOrder, o is not null);
             }).ToList();
+            // The card payment and savings lines the pay tasks have started sending (DECISIONS.md 362).
+            if (Holds(row) is { } holds)
+            {
+                var owed = await OwedAsync(db, householdId, ct);
+                var held = Held(categories.Select(c => new HeldLine(c.Id, c.Name, c.Type, c.LimitCents, c.SortOrder)).ToList(), owed, holds,
+                    $"in {range.Label.AddMonths(1):MMMM}");
+                categories = categories.Select(c => held.TryGetValue(c.Id, out var h) ? c with { LimitCents = h.Cents, HeldNote = h.Note } : c).ToList();
+            }
         }
         categories = categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToList();
 
@@ -202,15 +212,79 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
             .ToListAsync(ct);
 
     /// <summary>
-    /// "This month only" limits for the budget month starting on <paramref name="monthStart"/>, by category. Debt, Savings
-    /// and the payday plan read a line's limit through this (DECISIONS.md 251), so a one-month change shows everywhere the
-    /// Budget tab's does.
+    /// "This month only" limits for the budget month starting on <paramref name="monthStart"/>, by category, and the card
+    /// payment and savings lines as the pay tasks hold them (DECISIONS.md 362). Debt, Savings and the payday plan read a
+    /// line's limit through this (DECISIONS.md 251), so a one-month change shows everywhere the Budget tab's does.
     /// </summary>
-    public static Task<Dictionary<Guid, long>> MonthOnlyLimitsAsync(AppDbContext db, Guid householdId, DateOnly monthStart, CancellationToken ct) =>
-        db.BudgetMonthCategories.AsNoTracking()
-            .Where(x => x.LimitOverrideCents != null
-                        && db.BudgetMonths.Any(m => m.Id == x.BudgetMonthId && m.HouseholdId == householdId && m.StartDate == monthStart))
+    /// <param name="withHolds">False for the lines as set, before any hold.</param>
+    public static async Task<Dictionary<Guid, long>> MonthOnlyLimitsAsync(AppDbContext db, Guid householdId, DateOnly monthStart, CancellationToken ct, bool withHolds = true)
+    {
+        var month = await db.BudgetMonths.AsNoTracking().SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.StartDate == monthStart, ct);
+        if (month is null) return [];
+        var limits = await db.BudgetMonthCategories.AsNoTracking().Where(x => x.BudgetMonthId == month.Id && x.LimitOverrideCents != null)
             .ToDictionaryAsync(x => x.CategoryId, x => x.LimitOverrideCents!.Value, ct);
+        if (!withHolds || Holds(month) is not { } holds) return limits;
+        var lines = await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId && !c.IsHidden)
+            .Select(c => new HeldLine(c.Id, c.Name, c.Type, c.MonthlyLimitCents, c.SortOrder)).ToListAsync(ct);
+        lines = lines.Select(l => limits.TryGetValue(l.Id, out var o) ? l with { LimitCents = o } : l).ToList();
+        foreach (var (id, h) in Held(lines, await OwedAsync(db, householdId, ct), holds)) limits[id] = h.Cents;
+        return limits;
+    }
+
+    /// <summary>A line as <see cref="Held"/> needs it: its limit this month before any hold.</summary>
+    public sealed record HeldLine(Guid Id, string Name, CategoryType Type, long LimitCents, int SortOrder);
+
+    /// <summary>
+    /// One side's hold (DECISIONS.md 362): its lines come to at least <paramref name="Cents"/>, what the month's checks have
+    /// sent and started sending, while a later check can still carry a change; or exactly that once the month's last check
+    /// is paying them (<paramref name="Fixed"/>), so a change starts next month.
+    /// </summary>
+    public sealed record LineHold(long Cents, bool Fixed)
+    {
+        public long Lines(long asSet) => Fixed ? Cents : Math.Max(asSet, Cents);
+    }
+
+    /// <summary>A month's holds on its card payment and savings lines, if any.</summary>
+    public static (LineHold? Debt, LineHold? Savings)? Holds(BudgetMonth m) =>
+        m.DebtHeldCents is null && m.SavingsHeldCents is null ? null
+            : (m.DebtHeldCents is { } d ? new LineHold(d, m.DebtHeldFixed) : null, m.SavingsHeldCents is { } s ? new LineHold(s, m.SavingsHeldFixed) : null);
+
+    /// <summary>Whether a card or loan is owed: Card interest counts with the card payment lines only then (DECISIONS.md 172).</summary>
+    public static Task<bool> OwedAsync(AppDbContext db, Guid householdId, CancellationToken ct) =>
+        db.DebtAccounts.AnyAsync(d => d.HouseholdId == householdId && !d.IsHidden && d.BalanceCents > 0, ct);
+
+    /// <summary>
+    /// The lines a hold changes, with their held limits and why (DECISIONS.md 362). A side held above its lines adds the
+    /// difference to its first line (the card payment line before Card interest); one held below takes it off its lines in
+    /// order, none below zero.
+    /// </summary>
+    /// <param name="nextMonth">When a change starts, for the note: "next month", "in January".</param>
+    public static Dictionary<Guid, (long Cents, string Note)> Held(IReadOnlyList<HeldLine> lines, bool owed, (LineHold? Debt, LineHold? Savings) holds,
+        string nextMonth = "next month")
+    {
+        var result = new Dictionary<Guid, (long, string)>();
+        void Side(List<HeldLine> side, LineHold? hold, string to, string payments)
+        {
+            if (hold is null || side.Count == 0) return;
+            var asSet = side.Sum(l => l.LimitCents);
+            var delta = hold.Lines(asSet) - asSet;
+            if (delta == 0) return;
+            var note = hold.Fixed
+                ? $"Stays at {Core.Pay.PayEngine.Dollars(hold.Cents)} this month: this month's {payments} are already underway, so your change starts {nextMonth}."
+                : $"Held at {Core.Pay.PayEngine.Dollars(hold.Cents)} this month: what's already sent or on its way to your {to}.";
+            foreach (var l in side)
+            {
+                if (delta == 0) break;
+                var cents = Math.Max(0, l.LimitCents + delta);
+                delta -= cents - l.LimitCents;
+                result[l.Id] = (cents, note);
+            }
+        }
+        Side(lines.Where(l => l.Type == CategoryType.DebtPayment || owed && Core.Transactions.CardInterest.IsInterestCategory(l.Name, l.Type))
+            .OrderBy(l => l.Type == CategoryType.DebtPayment ? 0 : 1).ThenBy(l => l.SortOrder).ThenBy(l => l.Name).ToList(), holds.Debt, "cards", "card payments");
+        Side(lines.Where(l => l.Type == CategoryType.SavingsTransfer).OrderBy(l => l.SortOrder).ThenBy(l => l.Name).ToList(), holds.Savings, "savings", "moves to savings");
+        return result;
+    }
 
     /// <summary>The deficit carried into <paramref name="row"/>: the previous month's, frozen or provisional.</summary>
     public async Task<long> CarriedInAsync(Guid householdId, BudgetMonth row, CancellationToken ct, int depth = 0)

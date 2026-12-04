@@ -92,7 +92,7 @@ public sealed record PayContext(
 /// The Payday tab (SPEC 4.6, 5): the next checks with a range, the payday plan for each, and predicted vs actual once
 /// a deposit lands or a stub arrives. All the math is in SmoothBudget.Core.Pay; this gathers inputs and keeps history.
 /// </summary>
-public class PaydayService(AppDbContext db, BudgetMonthService months, RecurringService recurring, TimeProvider clock)
+public class PaydayService(AppDbContext db, BudgetMonthService months, RecurringService recurring, TimeProvider clock, Budget.BudgetRefreshTracker tracker)
 {
     /// <summary>A checklist row with this before a plan item's key means you skipped that item for that check.</summary>
     public const string SkipPrefix = "skip:";
@@ -473,8 +473,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
     /// still to come, the card payment and savings from the transfers seen since payday, and the sweep from whether it's
     /// marked sent. You can still check anything off yourself.
     /// </summary>
+    /// <param name="again">Whether a change to the month's holds (DECISIONS.md 362) works the plan out once more, with them.</param>
     private async Task<List<PlanDto?>> PlansAsync(Guid householdId, PayContext c, List<ForecastCheck> checks, IReadOnlyDictionary<DateOnly, long> landed,
-        IReadOnlyDictionary<DateOnly, DateOnly> landedOn, CancellationToken ct)
+        IReadOnlyDictionary<DateOnly, DateOnly> landedOn, CancellationToken ct, bool again = true)
     {
         // A check is paid on its payday, or on the day it landed when that was earlier (DECISIONS.md 270). Its pay period
         // starts on the day it landed once it has (303). "Since payday", for the tasks, counts from then or from payday,
@@ -516,6 +517,10 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         // A "this month only" limit applies to the checks paid in this budget month (DECISIONS.md 251); later ones use the usual.
         var thisMonth = c.Calendar.MonthContaining(c.Today).Start;
         var monthOnly = await BudgetMonthService.MonthOnlyLimitsAsync(db, householdId, thisMonth, ct);
+        // The month's card payment and savings lines as its pay tasks hold them (DECISIONS.md 362); the limits above count them.
+        var monthRow = await db.BudgetMonths.AsNoTracking().SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.StartDate == thisMonth, ct);
+        var holdsWere = (monthRow is null ? null : BudgetMonthService.Holds(monthRow)) ?? (null, null);
+        var holds = holdsWere;
         long Limit(Category x, DateOnly monthStart) => monthStart == thisMonth && monthOnly.TryGetValue(x.Id, out var o) ? o : x.MonthlyLimitCents;
         long DebtMonthly(DateOnly monthStart) => categories.Where(x => x.Type == CategoryType.DebtPayment).Sum(x => Limit(x, monthStart))
                           + (debts.Count > 0 ? categories.Where(x => CardInterest.IsInterestCategory(x.Name, x.Type)).Sum(x => Limit(x, monthStart)) : 0);
@@ -649,6 +654,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             return PaydayPlan.Share(Math.Max(0, Math.Min(d.MinimumPaymentCents ?? 0, d.BalanceCents) - sent), inMonth.Count - settled, Math.Max(0, inMonth.IndexOf(pay)) - settled);
         }
 
+        // What the check you're on sends toward each month's lines once its locks are in (DECISIONS.md 362), for the checks after it.
+        var sendingByMonth = new Dictionary<DateOnly, (DateOnly Pay, long Debt, long Savings)>();
+
         // One check's plan before anything is carried between checks. It reads nothing from the database, so the loop
         // below can ask for the checks either side of the one it's on (DECISIONS.md 253).
         (PaydayPlanResult Plan, long NetCents, bool Current, DateOnly Pay, DateOnly Next, List<ExpectedIncome> Bonuses, long BonusFunded, List<ComingDto> FriendsComing)? Draft(int i)
@@ -668,8 +676,13 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             var (debtMonthly, savingsMonthly) = (DebtMonthly(month.Start), SavingsMonthly(month.Start));
             // The month's checks gone by (DECISIONS.md 316): what they sent comes off, and this check and the ones after it
             // split the rest.
-            var settled = Settled(month.Start, inMonth, pay);
-            var (debtBefore, saveBefore) = settled > 0 ? (cardAccounts.Sum(a => lineBefore.GetValueOrDefault(a.Id)), savedBefore) : (0L, 0L);
+            var goneHere = Settled(month.Start, inMonth, pay);
+            var (debtGone, saveGone) = goneHere > 0 ? (cardAccounts.Sum(a => lineBefore.GetValueOrDefault(a.Id)), savedBefore) : (0L, 0L);
+            // The check you're on, earlier in the same month: what its tasks send counts as gone too (DECISIONS.md 362), so a
+            // later check carries a change made after it started paying, and the month's checks add up to its lines.
+            var sending = !current && sendingByMonth.TryGetValue(month.Start, out var on) && on.Pay < pay && inMonth.IndexOf(on.Pay) == goneHere ? on : default((DateOnly Pay, long Debt, long Savings)?);
+            var settled = goneHere + (sending is null ? 0 : 1);
+            var (debtBefore, saveBefore) = (debtGone + (sending?.Debt ?? 0), saveGone + (sending?.Savings ?? 0));
             var left = inMonth.Count - settled;
 
             // The budget gives a month's leftover to extra card payments and savings, and a bonus is part of that month's
@@ -694,16 +707,22 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 ? PaydayPlan.Share(Math.Max(0, line - extra * funded / flex - before), left, index - settled) + BonusPart(extra)
                 : PaydayPlan.Share(Math.Max(0, line - before), left, index - settled);
             // What the checks gone by sent toward a line, for its note.
-            string Gone(long before, string toward = "it") => settled == 0 ? ""
-                : $" Your {string.Join(" and ", gone.Select(g => $"{g:MMM d}"))} check{(settled > 1 ? "s" : "")} sent {(before > 0 ? PayEngine.Dollars(before) : "nothing")} toward {toward}.";
+            string Gone(bool savings, string toward = "it")
+            {
+                var (before, now) = savings ? (saveGone, sending?.Savings ?? 0) : (debtGone, sending?.Debt ?? 0);
+                return (goneHere == 0 ? "" : GoneBy(before, toward))
+                       + (sending is { } s ? $" Your {s.Pay:MMM d} check is sending {(now > 0 ? PayEngine.Dollars(now) : "nothing")} toward {toward}." : "");
+            }
+            string GoneBy(long before, string toward) => goneHere == 0 ? ""
+                : $" Your {string.Join(" and ", gone.Select(g => $"{g:MMM d}"))} check{(goneHere > 1 ? "s" : "")} sent {(before > 0 ? PayEngine.Dollars(before) : "nothing")} toward {toward}.";
             // What the card payment and savings lines say (DECISIONS.md 305): how much is this check's share, and how much a
             // bonus pays for, so the note matches the amount.
-            string Why(string what, long line, long extra, long before)
+            string Why(string what, long line, long extra, long before, bool savings)
             {
                 var whole = PayEngine.Dollars(line);
                 if (!BySplit())
                     return settled > 0
-                        ? $"{(left > 1 ? $"{(left == 2 ? "Half" : $"1/{left}")} of what's left" : "What's left")} of the month's {whole} {what}.{Gone(before)}"
+                        ? $"{(left > 1 ? $"{(left == 2 ? "Half" : $"1/{left}")} of what's left" : "What's left")} of the month's {whole} {what}.{Gone(savings)}"
                         : inMonth.Count > 1 ? $"{share} {whole} {what} in your budget." : $"Your budget's {whole} {what}.";
                 var bonus = BonusPart(extra);
                 var own = Split(line, extra, before) - bonus;
@@ -751,13 +770,13 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 transfers.AddRange(split.Select((s, k) => new PlanTransfer(s.Card.Key, s.ExtraCents > 0 ? "Minimum + extra" : "Minimum payment", s.Cents, s.Card.Destination,
                     (s.ExtraCents > 0
                         ? $"The {PayEngine.Dollars(s.Card.MinimumCents)} minimum{checkShare}, plus {PayEngine.Dollars(s.ExtraCents)} more: its part of this month's amounts for your cards and loans."
-                        : $"The minimum{checkShare}.") + (k == 0 ? Gone(debtBefore, "the month's card payments") : ""))));
+                        : $"The minimum{checkShare}.") + (k == 0 ? Gone(false, "the month's card payments") : ""))));
             }
             else
             {
                 var only = paying.FirstOrDefault() ?? debts.OrderByDescending(Beyond).FirstOrDefault();
                 transfers.Add(new("debt", only is { AccountId: null } ? "Loan payment" : "Card payment", debtShare, only is null ? "your card" : DebtLabel(only),
-                    Why("card payment", debtMonthly, debtExtra, debtBefore)));
+                    Why("card payment", debtMonthly, debtExtra, debtBefore, false)));
             }
 
             // The check you're on pays off what you charged between the last payday and this one. The next check shows
@@ -784,7 +803,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 transfers.AddRange(sweeps.Where(s => s.DoneUtc == null || (current && s.DoneUtc >= Since(pay).ToDateTime(TimeOnly.MinValue)))
                     .Select(s => new PlanTransfer($"sweep:{s.Id}", "Last month's leftover", s.AmountCents, AccountNames.Current(everyAccount, s.Destination), "Left over from last month.")));
             var toSave = Split(savingsMonthly, savingsMonthly, saveBefore);
-            var saveWhy = Why("savings", savingsMonthly, savingsMonthly, saveBefore);
+            var saveWhy = Why("savings", savingsMonthly, savingsMonthly, saveBefore, true);
             // Split between accounts (DECISIONS.md 314, 344): a move to each, in proportion to its part of the month's savings.
             var receiving = savingsPlan.Where(a => parts.GetValueOrDefault(a.Id) > 0).ToList();
             if (receiving.Count <= 1)
@@ -891,18 +910,25 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 _ => null,
             };
             var sentToward = SentToward();
+            var payMonth = c.Calendar.MonthContaining(pay);
+            var monthPays = PayCalendar.From(payMonth.Start, c.Rules).TakeWhile(p => p.PayDate <= payMonth.End).Select(p => p.PayDate).ToList();
+            var lastInMonth = monthPays.Contains(pay) && !monthPays.Any(p => p > pay);
+            bool Started(PlanItem x) => sentToward.GetValueOrDefault(x.Key) > 0 || seenDone.ContainsKey((pay, x.Key));
 
             // A move you've started paying keeps the amount and why it had then for the rest of the pay period (DECISIONS.md
             // 357, 361): a budget line changed after that, a minimum that moved or a bigger share of the money left over waits
             // for the next check, so a task you're partway through doesn't change under you and one you finished doesn't
-            // reopen. One with nothing sent toward it yet follows your changes.
+            // reopen. One with nothing sent toward it yet follows your changes. On the month's last check, the card payments
+            // keep theirs together once one has started, and so do the moves to savings (DECISIONS.md 362): the month's line
+            // is what they send, so none of them moves while the others can't.
             if (current)
             {
                 var changed = false;
+                var sidesStarted = lastInMonth ? plan.Items.Where(x => x.Kind is "debt" or "savings" && Started(x)).Select(x => x.Kind).ToHashSet() : [];
                 var keptItems = plan.Items.Select(x =>
                 {
                     if (!IsMove(x.Kind) || LockPrefix.Length + x.Key.Length > 200) return x;
-                    if (sentToward.GetValueOrDefault(x.Key) <= 0 && !seenDone.ContainsKey((pay, x.Key)))
+                    if (!Started(x) && !sidesStarted.Contains(x.Kind))
                     {
                         if (locked.Remove((pay, x.Key))) unlocked.Add((pay, LockPrefix + x.Key));
                         return x;
@@ -924,6 +950,29 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                     savingsGot = SavingsGot();
                     sentToward = SentToward();
                 }
+            }
+
+            // The month's card payment and savings lines, held to what its checks have sent and started sending (DECISIONS.md
+            // 362), so the budget, Left to Spend, the Debt and Savings pages and these tasks count the same money: at least the
+            // checks gone by plus the moves started on this one while a later check can still carry a change; exactly what
+            // this check sends once it's the month's last and has started paying that side, so a change starts next month.
+            // Only once every check gone by this month has landed: otherwise the app can't tell what they sent.
+            var indexInMonth = monthPays.IndexOf(pay);
+            if (current && payMonth.Start == thisMonth && indexInMonth >= 0 && Settled(payMonth.Start, monthPays, pay) == indexInMonth)
+            {
+                var hadEarlier = indexInMonth > 0;
+                BudgetMonthService.LineHold? Hold(string kind, long before, BudgetMonthService.LineHold? was)
+                {
+                    var side = plan.Items.Where(x => x.Kind == kind).ToList();
+                    var started = side.Where(x => locked.ContainsKey((pay, x.Key))).ToList();
+                    if (lastInMonth && started.Count > 0)
+                        return was is { Fixed: true } ? was : new(before + side.Sum(x => x.Cents), true);
+                    var floor = before + started.Sum(x => x.Cents);
+                    return floor > 0 ? new(floor, false) : null;
+                }
+                sendingByMonth[payMonth.Start] = (pay, plan.Items.Where(x => x.Kind == "debt").Sum(x => x.Cents), plan.Items.Where(x => x.Kind == "savings").Sum(x => x.Cents));
+                holds = (Hold("debt", hadEarlier ? cardAccounts.Sum(a => lineBefore.GetValueOrDefault(a.Id)) : 0, holdsWere.Debt),
+                    Hold("savings", hadEarlier ? savedBefore : 0, holdsWere.Savings));
             }
 
             // How much has gone toward each move since payday (DECISIONS.md 313), for its progress bar: a card's payments go to
@@ -1216,7 +1265,14 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                 VALUES ({r.Id}, {r.HouseholdId}, {r.PayDate}, {r.Key}, {r.CreatedUtc}, {r.Cents}, {r.Note})
                 ON CONFLICT ("HouseholdId", "PayDate", "Key") DO NOTHING
                 """, ct);
-        return result;
+        if (holds == holdsWere || monthRow is null) return result;
+        var (debtHeld, debtFixed) = (holds.Debt?.Cents, holds.Debt?.Fixed ?? false);
+        var (savingsHeld, savingsFixed) = (holds.Savings?.Cents, holds.Savings?.Fixed ?? false);
+        await db.BudgetMonths.Where(m => m.Id == monthRow.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(m => m.DebtHeldCents, debtHeld).SetProperty(m => m.DebtHeldFixed, debtFixed)
+            .SetProperty(m => m.SavingsHeldCents, savingsHeld).SetProperty(m => m.SavingsHeldFixed, savingsFixed), ct);
+        tracker.MarkChanged(householdId); // the automatic budget fits the month around them
+        return again ? await PlansAsync(householdId, c, checks, landed, landedOn, ct, again: false) : result;
     }
 
     /// <summary>

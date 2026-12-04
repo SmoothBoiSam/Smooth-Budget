@@ -32,7 +32,8 @@ public static class DebtEndpoints
             // The projection uses this month's amounts as the budget plans them (DECISIONS.md 344): refresh it first, so a
             // debt you just edited doesn't show against the plan from before the edit.
             await auto.EnsureFreshAsync(ctx.User.HouseholdId(), ct);
-            return Results.Ok(await debts.SummaryAsync(ctx.User.HouseholdId(), await money.ThisMonthAsync(ctx.User.HouseholdId(), ct), ct));
+            var summary = await debts.SummaryAsync(ctx.User.HouseholdId(), await money.ThisMonthAsync(ctx.User.HouseholdId(), ct), ct);
+            return Results.Ok(summary with { HeldNote = (await money.HeldNotesAsync(ctx.User.HouseholdId(), ct)).Debt });
         });
 
         // Its monthly amount (DECISIONS.md 344): one you type, never below the minimum, or Auto (null).

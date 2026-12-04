@@ -347,6 +347,17 @@ public class BudgetMonth
     /// <summary>When the month was closed (frozen). Null while it's open or still in its grace period.</summary>
     public DateTime? ClosedUtc { get; set; }
 
+    /// <summary>
+    /// What this month's card payments (the card lines plus Card interest) are held to once the pay tasks have started
+    /// sending them (DECISIONS.md 362): at least this much while a check later in the month can still carry a change, or
+    /// exactly this much (<see cref="DebtHeldFixed"/>) once the month's last check is paying them. Null: the lines as set.
+    /// </summary>
+    public long? DebtHeldCents { get; set; }
+    public bool DebtHeldFixed { get; set; }
+    /// <summary>The same for the savings lines.</summary>
+    public long? SavingsHeldCents { get; set; }
+    public bool SavingsHeldFixed { get; set; }
+
     public List<BudgetMonthCategory> Categories { get; set; } = [];
 }
 

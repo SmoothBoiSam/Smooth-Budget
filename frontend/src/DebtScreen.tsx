@@ -106,6 +106,8 @@ export default function DebtScreen({ onSignedOut }: { onSignedOut: () => void })
         </p>
       )}
       {error && <Alert text={error} />}
+      {/* This month's card payments, held to what the pay tasks are sending (DECISIONS.md 362). */}
+      {s.heldNote && <p className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">{s.heldNote}</p>}
 
       <GroupCard title="Credit" group={s.credit} empty="No cards yet. Credit cards show up here once they’re connected or imported." />
       {s.loans && <GroupCard title="Loans" group={s.loans} />}

@@ -31,7 +31,9 @@ public record BudgetCategoryLineDto(
     // For Card interest: what each card is expected to charge this month from its balance and APR (DECISIONS.md 285).
     // The line's own limit can be squeezed to nothing when money is short, since the card payment's minimums include the
     // interest, so this is what's shown.
-    IReadOnlyList<CardInterestDto>? ExpectedInterest = null);
+    IReadOnlyList<CardInterestDto>? ExpectedInterest = null,
+    // Why the pay tasks hold this line this month (DECISIONS.md 362): what's already sent, or a change that starts next month.
+    string? HeldNote = null);
 
 /// <summary>One card's expected interest this month (DECISIONS.md 285): its balance at its APR ÷ 12.</summary>
 public record CardInterestDto(string Card, long Cents, int AprBps);
@@ -208,7 +210,8 @@ public class BudgetSummaryService(CurrentMonthLoader loader, BudgetMonthService 
                         spent, status.RemainingCents, HealthName(status.Health), l.TransactionCount,
                         (data.Contributions ?? []).Where(s => s.CategoryId == c.Id).Sum(s => s.ExpectedCents),
                         included, card is not null && c == interest,
-                        Core.Transactions.CardInterest.IsInterestCategory(c.Name, c.Type) ? expectedInterest : null);
+                        Core.Transactions.CardInterest.IsInterestCategory(c.Name, c.Type) ? expectedInterest : null,
+                        c.HeldNote ?? (c == card ? interest!.HeldNote : null));
                 }).ToList();
                 var counted = items.Where(i => !i.PartOfCardPayments).ToList();
                 return new BudgetGroupDto(g.Type.ToString(), g.Label, g.Type == CategoryType.Variable,

@@ -347,6 +347,12 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<long?>("ClosingNetCents")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("DebtHeldCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("DebtHeldFixed")
+                        .HasColumnType("boolean");
+
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
 
@@ -361,6 +367,12 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<long>("PartnerExpectedCents")
                         .HasColumnType("bigint");
+
+                    b.Property<long?>("SavingsHeldCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("SavingsHeldFixed")
+                        .HasColumnType("boolean");
 
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");

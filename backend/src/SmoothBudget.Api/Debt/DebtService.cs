@@ -41,7 +41,8 @@ public record DebtGroupDto(long OwedCents, long? LimitCents, IReadOnlyList<DebtS
     IReadOnlyList<DebtPointDto> Projection, DateOnly? PaidOffBy, bool NeverPaysOff, long MonthlyCents);
 
 /// <param name="OwedCents">Cards and loans together.</param>
-public record DebtSummaryDto(long OwedCents, int NeedsDetailsCount, IReadOnlyList<DebtDto> Debts, DebtGroupDto? Credit, DebtGroupDto? Loans);
+/// <param name="HeldNote">Why the pay tasks hold this month's card payments (DECISIONS.md 362), when they do.</param>
+public record DebtSummaryDto(long OwedCents, int NeedsDetailsCount, IReadOnlyList<DebtDto> Debts, DebtGroupDto? Credit, DebtGroupDto? Loans, string? HeldNote = null);
 
 public record DebtRequest(string Name, long? BalanceCents, int? AprBps, long? MinimumCents, int? DueDay, long? CreditLimitCents, long? StartingBalanceCents, bool IsHidden = false);
 public record DebtAmountRequest(long? MonthlyCents);
