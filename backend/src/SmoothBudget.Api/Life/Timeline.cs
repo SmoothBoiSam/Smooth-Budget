@@ -26,9 +26,13 @@ namespace SmoothBudget.Api.Life;
 /// <param name="SharedBy">For something a linked person shares with you (DECISIONS.md 335): their name as you know them.
 /// Null: it's yours.</param>
 /// <param name="Private">Never shared, whatever the sharing settings (crew notes, later).</param>
+/// <param name="Parts">For your own trip (DECISIONS.md 374): its flights, in order, so Days can draw them inside the trip's bar.</param>
 public sealed record TimelineItem(
     string Source, string SourceId, string Kind, string Title, DateTime Start, DateTime? End, bool AllDay, string? Detail, string Link, string Color,
-    string? SharedBy = null, bool Private = false);
+    string? SharedBy = null, bool Private = false, IReadOnlyList<TimelinePart>? Parts = null);
+
+/// <summary>One flight inside a trip: its number, where from and to, and its local departure and arrival.</summary>
+public sealed record TimelinePart(DateTime Start, DateTime End, string Label, string From, string To, bool Deadhead);
 
 /// <summary>A sub app's dated things, for the timeline (plan 4.2).</summary>
 public interface ITimelineSource
@@ -69,9 +73,11 @@ public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
             var days = p.Days.Count;
             var route = string.Join("–", p.Days.SelectMany(d => d.Legs).Select(l => l.Origin)
                 .Append(p.Days.LastOrDefault()?.Legs.LastOrDefault()?.Destination ?? "").Where(s => s.Length > 0));
-            items.Add(new TimelineItem("budget", $"trip:{p.Key}", "trip", $"Trip {p.Code}", p.Start, p.End, false,
+            // The bar runs from report to the last flight's arrival (plan 5.2); release stays on the trip's page.
+            var flights = Flights(p);
+            items.Add(new TimelineItem("budget", $"trip:{p.Key}", "trip", $"Trip {p.Code}", p.Start, flights.Count > 0 ? flights[^1].End : p.End, false,
                 $"{days} {(days == 1 ? "day" : "days")} · {legs} {(legs == 1 ? "leg" : "legs")}{(route.Length > 0 ? " · " + route : "")}",
-                "#/income/schedules", "trip"));
+                "#/income/schedules", "trip", Parts: flights));
         }
         // Read through the one sharing filter (plan 4.4): only accepted shares, only on links still active.
         foreach (var sharer in await SharingService.SharedWithAsync(db, householdId, "flights", ct))
@@ -83,6 +89,19 @@ public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
             }
         return items;
     }
+
+    /// <summary>
+    /// A trip's flights with their local times: each leg on its duty day, and an arrival earlier than its departure is the
+    /// next morning.
+    /// </summary>
+    public static List<TimelinePart> Flights(Pairing p) =>
+        p.Days.SelectMany(d => d.Legs.Select(l =>
+        {
+            var start = d.Date.ToDateTime(l.Departure);
+            var end = d.Date.ToDateTime(l.Arrival);
+            if (end < start) end = end.AddDays(1);
+            return new TimelinePart(start, end, l.Flight, l.Origin, l.Destination, l.Deadhead);
+        })).OrderBy(f => f.Start).ToList();
 
     /// <summary>One household's trips that touch the range (a trip can start in the month before it).</summary>
     private static async Task<List<Pairing>> PairingsAsync(AppDbContext db, Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)

@@ -95,8 +95,12 @@ public class SharingApiTests(TestApp app) : IClassFixture<TestApp>
             Assert.Equal(("people", "trip", "Alex", "Alex’s trip"), (i.Source, i.Kind, i.SharedBy, i.Title));
             Assert.StartsWith("Away ", i.Detail);
             Assert.DoesNotContain("–", i.Detail); // no route
+            Assert.Null(i.Parts); // and no flights (DECISIONS.md 374)
         });
-        Assert.Equal(alexOwn.Where(i => i.Kind == "trip").Select(i => (i.Start, i.End)), shared.Select(i => (i.Start, i.End)));
+        // The same days, report to release; Alex's own bar ends at the last arrival instead (DECISIONS.md 374), before release.
+        var own = alexOwn.Where(i => i.Kind == "trip").ToList();
+        Assert.Equal(own.Select(i => i.Start), shared.Select(i => i.Start));
+        Assert.All(own.Zip(shared), x => Assert.True(x.First.End <= x.Second.End && DateOnly.FromDateTime(x.First.End!.Value) == DateOnly.FromDateTime(x.Second.End!.Value)));
         Assert.DoesNotContain(await blair.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json) ?? [], t => t.Source == "people");
 
         // It only goes one way: Blair shares nothing, so Alex's timeline is unchanged.

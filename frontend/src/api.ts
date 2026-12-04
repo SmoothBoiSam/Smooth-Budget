@@ -1713,6 +1713,17 @@ export interface TimelineItem {
   color: string
   /** Who shared it with you, as you know them (DECISIONS.md 335). Null: yours. */
   sharedBy: string | null
+  /** Your own trip's flights, in order (DECISIONS.md 374). */
+  parts?: TimelinePart[] | null
+}
+/** One flight inside a trip: local departure and arrival. */
+export interface TimelinePart {
+  start: string
+  end: string
+  label: string
+  from: string
+  to: string
+  deadhead: boolean
 }
 export interface Timeline {
   from: string

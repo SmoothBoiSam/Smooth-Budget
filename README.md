@@ -58,7 +58,8 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - **Settings** (the gear): when a trip's first and last days count as home (report at or after noon, released by 6 PM, by default).
 
 **Days** (Smooth Days), with its own pages under `#/days`:
-- **Agenda:** everything with a date from every app, day by day from today, four weeks at a time: trips (on each of their days), paydays, bills, card due dates, pet care and birthdays, your own events, and what linked people share with you. Tap anything to open it where it lives.
+- **Agenda:** everything with a date from every app, day by day from today, four weeks at a time: trips (on each of their days, with that day's flights and where you overnight), paydays, bills, card due dates, pet care and birthdays, your own events, and what linked people share with you. Tap anything to open it where it lives.
+- **Day, Week and Month:** a day or a week to scale on a time grid, with each trip as one bar from report to its last arrival and its flights inside at their own times (deadheads lighter, marked DH). Month shades your duty days and shows each trip's legs per day; tap a day to open it. Days remembers the view you picked.
 - **Filters:** show or hide Events, Trips, Money, Pets and People. Kept on this device.
 - **Events:** **Add** one, or tap Add on a day. A name, a time or whole days, a place (with Directions), notes, and a repeat (daily, weekly, every 2 weeks, monthly, yearly, with an optional last day). A change or delete is to every repeat.
   - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before your trips".
@@ -94,7 +95,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, Pets with its history import, growth charts, feeding guide, handling window, and sharing a pet with care handed off before a trip, and Days with its agenda and your own events. Days' week and month views, trip bars and calendar feed come next.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, Pets with its history import, growth charts, feeding guide, handling window, and sharing a pet with care handed off before a trip, and Days with its agenda, day, week and month views, trip bars with their flights, and your own events. Days' calendar feed comes next.
 
 ## Stack
 
@@ -244,7 +245,7 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
 | Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, pet care and birthdays, Days events, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests, pet care), each merged from every sub app's sources; shared items carry `sharedBy` |
-| Days | `Days/` | `GET`/`PUT`/`DELETE /api/days/events/{id}` and `POST /api/days/events` (title, start, end, all day, place, notes, repeat, repeat until, away, private; times are local); the agenda reads `GET /api/timeline` |
+| Days | `Days/` | `GET`/`PUT`/`DELETE /api/days/events/{id}` and `POST /api/days/events` (title, start, end, all day, place, notes, repeat, repeat until, away, private; times are local); the views read `GET /api/timeline`, where your own trips carry their flights (`parts`) |
 | Pets | `Pets/` | `GET /api/pets` (pets, routines with their next planned day, the latest 100 log entries, settings and templates); `POST`/`PUT`/`DELETE` on `/api/pets/pets`, `/api/pets/routines` and `/api/pets/log`, `PUT /api/pets/settings`, and the feeding guide (`POST /api/pets/pets/{id}/guide`, `PUT`/`DELETE /api/pets/guide/{id}`, `PUT /api/pets/pets/{id}/guide/pick`, `POST /api/pets/pets/{id}/guide/import` with a CSV), sharing (`PUT /api/pets/pets/{id}/share`, `POST /api/pets/shared/{shareId}/answer`) and assigning care (`POST /api/pets/assign`, `DELETE /api/pets/assign/{id}`), each answering with the whole overview, which includes pets shared with you; `POST /api/pets/pets/{id}/import` (CSV files or a zip, `confirm=true` to save) answers with the preview |
 
 ## Hosting

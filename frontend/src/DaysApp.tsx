@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, daysApi, lifeApi, type EventInput, type EventRepeat, type TimelineItem } from './api'
 import { ask } from './confirm'
-import { addDays, dateOf, DAYS_BACK, dayLabel, dotOf, groupOf, groups, isoDay, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
+import { addDays, dateOf, DAYS_BACK, type CalendarView, dayLabel, dotOf, groupOf, groups, isoDay, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
 import { HOME_BACK } from './nav'
 import { useResume } from './offline'
+import { Calendar, FlightList } from './DaysViews'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
 import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
@@ -17,8 +18,8 @@ const CHUNK = 28
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
 /**
- * Smooth Days (Smooth Life plan 5.2, DECISIONS.md 370): the shared timeline as an agenda, day by day, with your own
- * events. Everything else on it comes from the other apps, worked out fresh each time.
+ * Smooth Days (Smooth Life plan 5.2, DECISIONS.md 370, 374): the shared timeline as an agenda, a day, a week or a month,
+ * with your own events. Everything else on it comes from the other apps, worked out fresh each time.
  */
 export default function DaysApp({ onSignedOut }: { onSignedOut: () => void }) {
   // The app's route stays 'days' from page to page, so this follows the address itself.
@@ -31,18 +32,90 @@ export default function DaysApp({ onSignedOut }: { onSignedOut: () => void }) {
   const [path, query] = hash.replace(/^#\/days\/?/, '').split('?')
   const [page, id] = path.split('/')
   if (page === 'event' && id) return <EventScreen key={id} id={id} day={new URLSearchParams(query).get('day')} onSignedOut={onSignedOut} />
-  return <Agenda onSignedOut={onSignedOut} />
+  return <DaysHome onSignedOut={onSignedOut} />
+}
+
+// ---- Days' home ----
+
+type View = 'agenda' | CalendarView
+const views: { value: View; label: string }[] = [
+  { value: 'agenda', label: 'Agenda' },
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+]
+// The view is kept on this device, like the filters.
+const VIEW = 'days.view'
+const loadView = (): View => views.find((v) => v.value === localStorage.getItem(VIEW))?.value ?? 'agenda'
+
+/** The views (DECISIONS.md 374): the agenda (the default), a day or a week to scale, or a month. Filters apply to all. */
+function DaysHome({ onSignedOut }: { onSignedOut: () => void }) {
+  const [view, setView] = useState<View>(loadView)
+  const [focus, setFocus] = useState(() => isoDay(new Date()))
+  const [hidden, setHidden] = useState<Group[]>(loadHidden)
+
+  function pick(v: View) {
+    setView(v)
+    localStorage.setItem(VIEW, v)
+  }
+  function toggle(g: Group) {
+    const next = hidden.includes(g) ? hidden.filter((x) => x !== g) : [...hidden, g]
+    setHidden(next)
+    saveHidden(next)
+  }
+  const addHref = view === 'agenda' ? '#/days/event/new' : `#/days/event/new?day=${focus}`
+
+  return (
+    <Page>
+      <PageHeader
+        title="Days"
+        back={HOME_BACK}
+        action={
+          <a href={addHref} className={smallBtnOn}>
+            Add
+          </a>
+        }
+      />
+      <Chips label="View" value={view} onChange={pick} options={views} />
+      {/* Filters (plan 5.2): show or hide each app's things. Kept on this device. */}
+      <div role="group" aria-label="Show on Days" className="mt-3 flex flex-wrap gap-2">
+        {groups.map((g) => {
+          const on = !hidden.includes(g.key)
+          return (
+            <button key={g.key} type="button" aria-pressed={on} onClick={() => toggle(g.key)} className={`${smallBtn} ${on ? '' : 'opacity-60'}`}>
+              <span aria-hidden className={`size-2 rounded-full ${on ? g.dot : 'bg-ink-faint'}`} />
+              <span className={on ? '' : 'line-through'}>{g.label}</span>
+            </button>
+          )
+        })}
+      </div>
+      {view === 'agenda' ? (
+        <Agenda hidden={hidden} onSignedOut={onSignedOut} />
+      ) : (
+        <Calendar
+          view={view}
+          focus={focus}
+          onFocus={setFocus}
+          onOpenDay={(d) => {
+            setFocus(d)
+            pick('day')
+          }}
+          hidden={hidden}
+          onSignedOut={onSignedOut}
+        />
+      )}
+    </Page>
+  )
 }
 
 // ---- The agenda ----
 
-function Agenda({ onSignedOut }: { onSignedOut: () => void }) {
+function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => void }) {
   const [items, setItems] = useState<TimelineItem[] | null>(null)
   const [today, setToday] = useState(() => isoDay(new Date()))
   const [until, setUntil] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [hidden, setHidden] = useState<Group[]>(loadHidden)
 
   const fail = useCallback(
     (e: unknown) => {
@@ -83,12 +156,6 @@ function Agenda({ onSignedOut }: { onSignedOut: () => void }) {
     }
   }
 
-  function toggle(g: Group) {
-    const next = hidden.includes(g) ? hidden.filter((x) => x !== g) : [...hidden, g]
-    setHidden(next)
-    saveHidden(next)
-  }
-
   // Each item on every day it covers, from today on: a trip shows on each of its days.
   const byDay = new Map<string, TimelineItem[]>()
   if (items && until)
@@ -102,28 +169,7 @@ function Agenda({ onSignedOut }: { onSignedOut: () => void }) {
   const order = (i: TimelineItem, d: string) => (i.allDay || (dateOf(i.start) < d && lastDay(i) > d) ? '' : dateOf(i.start) < d ? '00:00' : i.start.slice(11, 16))
 
   return (
-    <Page>
-      <PageHeader
-        title="Days"
-        back={HOME_BACK}
-        action={
-          <a href={`#/days/event/new`} className={smallBtnOn}>
-            Add
-          </a>
-        }
-      />
-      {/* Filters (plan 5.2): show or hide each app's things. Kept on this device. */}
-      <div role="group" aria-label="Show on Days" className="mt-4 flex flex-wrap gap-2">
-        {groups.map((g) => {
-          const on = !hidden.includes(g.key)
-          return (
-            <button key={g.key} type="button" aria-pressed={on} onClick={() => toggle(g.key)} className={`${smallBtn} ${on ? '' : 'opacity-60'}`}>
-              <span aria-hidden className={`size-2 rounded-full ${on ? g.dot : 'bg-ink-faint'}`} />
-              <span className={on ? '' : 'line-through'}>{g.label}</span>
-            </button>
-          )
-        })}
-      </div>
+    <>
       {error && <ErrorNotice message={error} onRetry={items ? undefined : load} />}
       {!items && !error && <Loading shape="list" />}
       {items &&
@@ -157,6 +203,8 @@ function Agenda({ onSignedOut }: { onSignedOut: () => void }) {
                               .filter(Boolean)
                               .join(' · ')}
                           </span>
+                          {/* A trip's flights that day, stacked in order (plan 5.2). */}
+                          <FlightList i={i} day={d} />
                         </span>
                       </a>
                     </li>
@@ -172,7 +220,7 @@ function Agenda({ onSignedOut }: { onSignedOut: () => void }) {
           </Button>
         </div>
       )}
-    </Page>
+    </>
   )
 }
 

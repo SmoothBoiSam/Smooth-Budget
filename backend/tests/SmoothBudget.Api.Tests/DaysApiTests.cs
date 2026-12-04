@@ -181,4 +181,25 @@ public class DaysApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains(items, i => i.Title == "Housewarming" && i.SharedBy == "Jordan");
         Assert.DoesNotContain(items, i => i.Title == "Checkup");
     }
+
+    [Fact]
+    public async Task A_trip_carries_its_flights_in_order_and_ends_at_the_last_arrival()
+    {
+        app.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 20, 19, 0, 0, TimeSpan.Zero));
+        var c = app.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/auth/demo", null)).StatusCode);
+        var items = await TimelineAsync(c, "2026-11-20", "2026-12-20");
+        var trips = items.Where(i => i.Kind == "trip" && i.Source == "budget").ToList();
+        Assert.NotEmpty(trips);
+        Assert.All(trips, t =>
+        {
+            Assert.NotEmpty(t.Parts!);
+            Assert.Equal(t.Parts!.OrderBy(p => p.Start).Select(p => p.Start), t.Parts!.Select(p => p.Start));
+            Assert.All(t.Parts!, p => Assert.True(p.End > p.Start && p.Start >= t.Start));
+            // The bar ends at the last flight's arrival, not release (plan 5.2).
+            Assert.Equal(t.Parts![^1].End, t.End);
+        });
+        // A trip someone shares with you has its days, never its flights.
+        Assert.All(items.Where(i => i.Kind == "trip" && i.Source == "people"), t => Assert.Null(t.Parts));
+    }
 }

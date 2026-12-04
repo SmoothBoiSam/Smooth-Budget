@@ -83,3 +83,40 @@ export function loadHidden(): Group[] {
   }
 }
 export const saveHidden = (hidden: Group[]) => localStorage.setItem(HIDDEN, JSON.stringify(hidden))
+
+// ---- The calendar views' ranges (DECISIONS.md 374) ----
+
+export type CalendarView = 'day' | 'week' | 'month'
+
+/** The Sunday a week starts on. */
+export function weekStart(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number)
+  return addDays(iso, -new Date(y, m - 1, d).getDay())
+}
+
+export function addMonths(iso: string, n: number) {
+  const [y, m] = iso.split('-').map(Number)
+  const t = new Date(y, m - 1 + n, 1)
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-01`
+}
+
+/** The days a view shows, and what its header says. */
+export function rangeOf(view: CalendarView, focus: string) {
+  if (view === 'day') {
+    const [y, m, d] = focus.split('-').map(Number)
+    return { from: focus, to: focus, label: new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) }
+  }
+  if (view === 'week') {
+    const from = weekStart(focus)
+    const to = addDays(from, 6)
+    const short = (iso: string) => shortDay(iso).replace(/^\w+, /, '')
+    return { from, to, label: `${short(from)} – ${short(to)}` }
+  }
+  const first = addMonths(focus, 0)
+  const [y, m] = first.split('-').map(Number)
+  const last = addDays(addMonths(focus, 1), -1)
+  return { from: weekStart(first), to: addDays(weekStart(last), 6), label: new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) }
+}
+
+/** The focus day one step back or ahead. */
+export const step = (view: CalendarView, focus: string, n: number) => (view === 'day' ? addDays(focus, n) : view === 'week' ? addDays(focus, 7 * n) : addMonths(focus, n))
