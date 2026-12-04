@@ -416,11 +416,50 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("BudgetMonthCategories");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.CareAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("From")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RoutineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("To")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("ToHouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoutineId");
+
+                    b.HasIndex("ToHouseholdId");
+
+                    b.HasIndex("HouseholdId", "RoutineId");
+
+                    b.ToTable("CareAssignments");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.CareLog", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("ByName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
 
                     b.Property<Guid?>("ByUserId")
                         .HasColumnType("uuid");
@@ -1836,6 +1875,21 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Category");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.CareAssignment", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmoothBudget.Api.Data.CareRoutine", null)
+                        .WithMany()
+                        .HasForeignKey("RoutineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.CareLog", b =>

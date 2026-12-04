@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { petsApi, type CareRoutineInfo, type CareTemplate, type PetsOverview, type RepeatKind, type RoutineInput } from './api'
 import { ask } from './confirm'
 import { icons } from './icons'
-import { aroundTrips, day, fieldCls, go, labelCls, petNames, speciesIcon, type PetsProps } from './pets'
+import { aroundTrips, canCare, day, fieldCls, go, labelCls, petNames, speciesIcon, type PetsProps } from './pets'
 import { Chips, Field, LogRow } from './PetsParts'
 import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
 
@@ -133,7 +133,7 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
   const [prey, setPrey] = useState(lastPrey)
   const [editing, setEditing] = useState(false)
   const firstPet = o.pets.find((p) => p.id === r.petIds[0])
-  const note = aroundTrips(r.next)
+  const note = aroundTrips(r.next, false, !!r.owner)
   const history = o.log.filter((l) => l.routineId === r.id)
 
   const log = (outcome: 'done' | 'refused' | 'skipped') =>
@@ -147,7 +147,7 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
 
   return (
     <Page>
-      <PageHeader title={r.name} sub={petNames(o, r.petIds) || 'For the household'} back={CARE_BACK} />
+      <PageHeader title={r.name} sub={(r.owner ? `${r.owner.name}’s ` : '') + (petNames(o, r.petIds) || 'For the household')} back={CARE_BACK} />
       {error && (
         <div className="mt-6">
           <ErrorNotice message={error} />
@@ -168,20 +168,21 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
         </div>
       </Card>
 
-      <Card title="Log it">
-        <div className="p-5 pt-3 text-sm">
-          <div className="flex gap-3">
-            <div className="min-w-0 flex-1">
-              <span className={labelCls}>On</span>
-              <div className="mt-1 flex">
-                <DateField label="Date" placeholder="Today" value={on} max={o.today} onChange={(v) => setOn(v || o.today)} />
+      {canCare(r) && (
+        <Card title="Log it">
+          <div className="p-5 pt-3 text-sm">
+            <div className="flex gap-3">
+              <div className="min-w-0 flex-1">
+                <span className={labelCls}>On</span>
+                <div className="mt-1 flex">
+                  <DateField label="Date" placeholder="Today" value={on} max={o.today} onChange={(v) => setOn(v || o.today)} />
+                </div>
               </div>
-            </div>
-            {isFeed && (
-              <label className="min-w-0 flex-1">
-                <span className={labelCls}>Offered</span>
-                <input value={prey} onChange={(e) => setPrey(e.target.value)} maxLength={60} placeholder="small rat" className={fieldCls} />
-              </label>
+              {isFeed && (
+                <label className="min-w-0 flex-1">
+                  <span className={labelCls}>Offered</span>
+                  <input value={prey} onChange={(e) => setPrey(e.target.value)} maxLength={60} placeholder="small rat" className={fieldCls} />
+                </label>
             )}
           </div>
           <div className="mt-4 grid grid-cols-3 gap-2">
@@ -202,6 +203,7 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
           {isFeed && <p className="mt-3 text-xs text-ink-soft">A refusal doesn’t restart the count: the next try is planned a few days on.</p>}
         </div>
       </Card>
+      )}
 
       {history.length > 0 && (
         <Card title="History">
@@ -236,14 +238,16 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
               {flexText(r.flexEarly, r.flexLate)}
               {r.lastDone ? ` · last done ${day(r.lastDone)}` : ''}
             </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button type="button" onClick={() => setEditing(true)} className={smallBtn}>
-                Edit
-              </button>
-              <button type="button" disabled={busy} onClick={() => void remove()} className={`${smallBtn} text-danger`}>
-                Delete
-              </button>
-            </div>
+            {!r.owner && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setEditing(true)} className={smallBtn}>
+                  Edit
+                </button>
+                <button type="button" disabled={busy} onClick={() => void remove()} className={`${smallBtn} text-danger`}>
+                  Delete
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Card>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, petsApi, type CareLogEntry, type CarePlan, type PetInfo, type PetsOverview, type Species } from './api'
+import { ApiError, petsApi, type CareLogEntry, type CarePlan, type PetInfo, type PetOwner, type PetsOverview, type Species } from './api'
 import { icons } from './icons'
 import { useResume } from './offline'
 
@@ -89,16 +89,25 @@ export const petNames = (o: PetsOverview, ids: string[]) =>
     .filter(Boolean)
     .join(', ')
 
-/** Why the planned day isn't the ideal one (plan 4.1.1), or null when it is. Short: for a list row. */
-export function aroundTrips(n: CarePlan, short = false) {
+/** Your pet or routine, or one shared with you that you can log (DECISIONS.md 367). */
+export const canCare = (x: { owner: PetOwner | null }) => !x.owner || x.owner.level === 'care'
+
+/** The care that's yours to do: your own (unless a connection's covering it) and anything assigned to you. */
+export const myCare = (o: PetsOverview) => o.routines.filter((r) => (!r.owner && !r.next.assignedTo) || r.next.assignedToYou)
+
+/** Why the planned day isn't the ideal one (plan 4.1.1), or null when it is. Short: for a list row. Theirs: a shared pet's owner's trips. */
+export function aroundTrips(n: CarePlan, short = false, theirs = false) {
+  if (n.assignedToYou) return short ? 'Assigned to you' : 'Assigned to you while they’re away'
+  if (n.assignedTo) return short ? `${n.assignedTo}’s covering it` : `${n.assignedTo}’s covering it while you’re away`
+  const trip = theirs ? 'their trip' : 'your trip'
   if (n.fit === 'Outside') {
     const d = Math.abs(n.daysOutside)
     const off = `${d} ${d === 1 ? 'day' : 'days'} ${n.daysOutside > 0 ? 'late' : 'early'}`
-    return short ? `Trips: ${off}` : `Can’t fit around your trips: ${off}`
+    return short ? `Trips: ${off}` : `Can’t fit around ${trip}s: ${off}`
   }
   if (n.fit === 'NoHomeDay') return 'No home day nearby'
   if (n.fit === 'Maybe') return short ? 'Reserve day' : 'On a reserve day'
-  if (n.planned && n.planned !== n.ideal) return short ? 'Moved for a trip' : `Planned around your trip; ideally ${day(n.ideal)}`
+  if (n.planned && n.planned !== n.ideal) return short ? 'Moved for a trip' : `Planned around ${trip}; ideally ${day(n.ideal)}`
   return null
 }
 

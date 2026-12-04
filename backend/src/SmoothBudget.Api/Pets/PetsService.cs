@@ -20,11 +20,13 @@ public sealed record CareTemplate(string Key, string Name, string For, RepeatKin
 /// <param name="Weights">Every weight in grams, oldest first.</param>
 /// <param name="Guide">His feeding guide, smallest first (DECISIONS.md 365).</param>
 /// <param name="Feeding">The guide's row for him now, when there is one.</param>
+/// <param name="Owner">For a pet shared with you: who shares it, and how (DECISIONS.md 367). Null: yours.</param>
+/// <param name="Shares">For your pet: who you share it with.</param>
 public sealed record PetDto(
     Guid Id, string Name, string Species, DateOnly? Birthday, string? Notes, decimal? WeightGrams, DateOnly? WeighedOn, DateOnly? LastShed,
     int? NoHandleDays = null, int NoHandleDefault = 0, DateOnly? NoHandleUntil = null, DateOnly? LastFed = null, string? LastPrey = null,
     IReadOnlyList<PointDto>? Lengths = null, IReadOnlyList<DateOnly>? Sheds = null, IReadOnlyList<PointDto>? Weights = null,
-    IReadOnlyList<GuideRow>? Guide = null, FeedingNowDto? Feeding = null);
+    IReadOnlyList<GuideRow>? Guide = null, FeedingNowDto? Feeding = null, PetOwnerDto? Owner = null, IReadOnlyList<PetShareDto>? Shares = null);
 
 public sealed record PointDto(DateOnly On, decimal Value);
 
@@ -39,24 +41,36 @@ public sealed record FeedingNowDto(Guid RowId, bool ByHand, string Prey, string?
 /// <param name="DaysOutside">How far outside its flex window the plan had to go (negative: early).</param>
 /// <param name="Label">"Due today", "2 days overdue".</param>
 /// <param name="Retry">It was refused last time, so this is another try a few days on.</param>
+/// <param name="AssignedTo">A connection covering it while you're away (DECISIONS.md 369): it's theirs, on its ideal day.</param>
+/// <param name="AssignedToYou">On a pet shared with you: it's yours to do.</param>
 public sealed record CarePlan(
-    DateOnly Ideal, DateOnly? Planned, DateOnly WindowStart, DateOnly WindowEnd, PlanFit Fit, int DaysOutside, int DaysUntil, string Label, bool Retry);
+    DateOnly Ideal, DateOnly? Planned, DateOnly WindowStart, DateOnly WindowEnd, PlanFit Fit, int DaysOutside, int DaysUntil, string Label, bool Retry,
+    string? AssignedTo = null, bool AssignedToYou = false, Guid? AssignmentId = null);
 
 /// <param name="FromGuide">For a feed: how often the pet's feeding guide says, which is used instead of the schedule (DECISIONS.md 365).</param>
+/// <param name="Owner">For a routine of a pet shared with you: who shares it, and whether you can log it ("care").</param>
 public sealed record RoutineDto(
     Guid Id, string Name, string Template, RepeatKind Repeat, int Every, DateOnly? Anchor, IReadOnlyList<int> Weekdays, int Day, int Month,
-    int FlexEarly, int FlexLate, IReadOnlyList<Guid> PetIds, DateOnly? LastDone, DateOnly? LastRefused, CarePlan Next, string? FromGuide = null);
+    int FlexEarly, int FlexLate, IReadOnlyList<Guid> PetIds, DateOnly? LastDone, DateOnly? LastRefused, CarePlan Next, string? FromGuide = null, PetOwnerDto? Owner = null);
 
+/// <param name="By">Who logged it when it wasn't you or your household: a connection (DECISIONS.md 368).</param>
 public sealed record LogDto(
     Guid Id, Guid? RoutineId, Guid? PetId, string Kind, DateOnly On, string Outcome, bool ByYou, string? Prey, decimal? LengthInches, decimal? WeightGrams,
-    string? Notes);
+    string? Notes, string? By = null);
 
 /// <summary>When a trip's first and last days still count as home, as "HH:mm" (DECISIONS.md 340).</summary>
 public sealed record PetSettings(string ReportAfter, string ReleaseBefore);
 
-/// <summary>Everything the Pets app shows (GET /api/pets): small enough to send whole.</summary>
+/// <summary>
+/// Everything the Pets app shows (GET /api/pets): small enough to send whole. Pets shared with you come with yours, each
+/// with its <see cref="PetDto.Owner"/>, as do their routines and log.
+/// </summary>
+/// <param name="Requests">Pets people want to share with you.</param>
+/// <param name="Connections">Your linked people, to share a pet with.</param>
+/// <param name="Away">Before a trip: care that can't wait until you're back (DECISIONS.md 369).</param>
 public sealed record PetsOverview(
-    DateOnly Today, List<PetDto> Pets, List<RoutineDto> Routines, List<LogDto> Log, PetSettings Settings, IReadOnlyList<CareTemplate> Templates);
+    DateOnly Today, List<PetDto> Pets, List<RoutineDto> Routines, List<LogDto> Log, PetSettings Settings, IReadOnlyList<CareTemplate> Templates,
+    IReadOnlyList<PetShareRequestDto>? Requests = null, IReadOnlyList<ConnectionDto>? Connections = null, IReadOnlyList<AwayItemDto>? Away = null);
 
 /// <param name="NoHandleDays">Days not to handle after a feed; null for the default (DECISIONS.md 364).</param>
 public sealed record PetRequest(string? Name, string? Species, DateOnly? Birthday, string? Notes, int? NoHandleDays = null);
@@ -72,7 +86,8 @@ public sealed record LogRequest(
 public sealed record SettingsRequest(string? ReportAfter, string? ReleaseBefore);
 
 /// <summary>A routine planned for today's view, for the task list and the timeline.</summary>
-public sealed record PlannedRoutine(CareRoutine Routine, CarePlan Next, IReadOnlyList<string> PetNames);
+/// <param name="Owner">For a pet shared with you: who it belongs to.</param>
+public sealed record PlannedRoutine(CareRoutine Routine, CarePlan Next, IReadOnlyList<string> PetNames, string? Owner = null);
 
 /// <summary>
 /// Smooth Pets (Smooth Life plan 5.1, DECISIONS.md 340): pets, the care routines that keep them, and the care log. Each
@@ -112,17 +127,34 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         var household = await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct);
         var today = HomeSummaryService.TodayIn(household.TimeZoneId, clock);
         var routineRows = await RoutinesAsync(householdId, ct);
-        var petDtos = await PetDtosAsync(householdId, today, routineRows, ct);
+        var conns = await ConnectionsAsync(householdId, ct);
+        var shares = await OwnSharesAsync(householdId, conns, ct);
+        var petDtos = (await PetDtosAsync(householdId, today, routineRows, ct)).Select(p => p with { Shares = shares.GetValueOrDefault(p.Id) ?? [] }).ToList();
 
-        var planned = await PlanAsync(household, today, routineRows, petDtos, ct);
+        var care = await CareSharesAsync(householdId, ct);
+        var assigned = await AssignmentsAsync(householdId, routineRows, care, today, ct);
+        var home = await HomeDaysAsync(household, today, ct);
+        var planned = await PlanAsync(household, today, routineRows, petDtos, assigned, Carer(conns), home, ct);
         var routines = planned.Select(x => x.Dto).ToList();
+        var away = Away(planned, petDtos, today, home, conns, care, assigned);
 
         var log = await db.CareLogs.AsNoTracking().Where(l => l.HouseholdId == householdId)
             .OrderByDescending(l => l.On).ThenByDescending(l => l.CreatedUtc).Take(LogShown)
-            .Select(l => new LogDto(l.Id, l.RoutineId, l.PetId, l.Kind, l.On, l.Outcome, l.ByUserId == viewerUserId, l.Prey, l.LengthInches, l.WeightGrams, l.Notes))
+            .Select(l => new LogDto(l.Id, l.RoutineId, l.PetId, l.Kind, l.On, l.Outcome, l.ByUserId == viewerUserId, l.Prey, l.LengthInches, l.WeightGrams, l.Notes,
+                l.ByName))
             .ToListAsync(ct);
 
-        return new PetsOverview(today, petDtos, routines, log, Settings(household), Templates);
+        // What others share with you comes alongside: their pets, routines and log.
+        foreach (var block in await SharedAsync(householdId, viewerUserId, ct))
+        {
+            petDtos.AddRange(block.Pets);
+            routines.AddRange(block.Routines.Select(x => x.Dto));
+            log.AddRange(block.Log);
+        }
+        log = log.OrderByDescending(l => l.On).ToList();
+
+        return new PetsOverview(today, petDtos, routines, log, Settings(household), Templates, await PetRequestsAsync(householdId, ct),
+            conns.Select(c => new ConnectionDto(c.FriendId, c.Name)).ToList(), away);
     }
 
     /// <summary>Every routine with its next date, soonest first (for the task list and the timeline).</summary>
@@ -132,7 +164,9 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         var today = HomeSummaryService.TodayIn(household.TimeZoneId, clock);
         var names = await db.Pets.AsNoTracking().Where(p => p.HouseholdId == householdId).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
         var routines = await RoutinesAsync(householdId, ct);
-        return (await PlanAsync(household, today, routines, await PetDtosAsync(householdId, today, routines, ct), ct))
+        var assigned = await AssignmentsAsync(householdId, routines, await CareSharesAsync(householdId, ct), today, ct);
+        var carer = Carer(await ConnectionsAsync(householdId, ct));
+        return (await PlanAsync(household, today, routines, await PetDtosAsync(householdId, today, routines, ct), assigned, carer, null, ct))
             .Select(x => new PlannedRoutine(x.Routine, x.Dto.Next, x.Routine.PetIds.Where(names.ContainsKey).Select(id => names[id]).ToList()))
             .ToList();
     }
@@ -215,8 +249,15 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         }, $"{every} after a feed, from {pet.Name}’s feeding guide ({f.Prey}).");
     }
 
+    /// <summary>The name of whoever an assignment is to, as you know them.</summary>
+    private static Func<Guid, (string? Name, bool You)> Carer(List<Conn> conns) =>
+        to => (conns.FirstOrDefault(c => c.HouseholdId == to)?.Name ?? "a connection", false);
+
+    /// <param name="assigned">Assignments in effect: a routine falling due inside one is the connection's, on its ideal day.</param>
+    /// <param name="who">Who an assignment is to, for the plan's words.</param>
     private async Task<List<(CareRoutine Routine, RoutineDto Dto)>> PlanAsync(
-        Household household, DateOnly today, IReadOnlyList<CareRoutine> routines, IReadOnlyList<PetDto> pets, CancellationToken ct)
+        Household household, DateOnly today, IReadOnlyList<CareRoutine> routines, IReadOnlyList<PetDto> pets, IReadOnlyList<ActiveAssignment> assigned,
+        Func<Guid, (string? Name, bool You)> who, Func<DateOnly, DayStatus>? home, CancellationToken ct)
     {
         if (routines.Count == 0) return [];
         // The last time each was done (or skipped: either way that one's handled) and the last refusal.
@@ -230,13 +271,23 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
                 Refused = g.Where(l => l.Outcome == "refused").Max(l => (DateOnly?)l.On),
             })
             .ToDictionaryAsync(x => x.Id, ct);
-        var home = await HomeDaysAsync(household, today, ct);
+        home ??= await HomeDaysAsync(household, today, ct);
         return routines.Select(r =>
         {
             var done = marks.TryGetValue(r.Id, out var m) ? m.Done : null;
             var refused = m?.Refused is { } x && (done is null || x > done) ? m.Refused : null;
             var (rule, fromGuide) = WithGuide(r, pets);
             var next = Plan(rule, done, refused, today, home);
+            if (assigned.FirstOrDefault(a => a.RoutineId == r.Id && a.From <= next.Ideal && next.Ideal <= a.To) is { } a)
+            {
+                var (name, you) = who(a.ToHouseholdId);
+                var due = Repeat.Status(new PlannedDate(next.Ideal, next.WindowStart, next.WindowEnd, next.Ideal, PlanFit.Home), today);
+                next = next with
+                {
+                    Planned = next.Ideal, Fit = PlanFit.Home, DaysOutside = 0, DaysUntil = due.DaysUntil, Label = due.Label, AssignedTo = you ? null : name,
+                    AssignedToYou = you, AssignmentId = a.Id,
+                };
+            }
             return (r, new RoutineDto(r.Id, r.Name, r.Template, r.Repeat, r.Every, r.Anchor, r.Weekdays, r.Day, r.Month, r.FlexEarly, r.FlexLate,
                 r.PetIds, done, refused, next, fromGuide));
         }).OrderBy(x => x.Item2.Next.Planned ?? x.Item2.Next.Ideal).ToList();
@@ -340,6 +391,8 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
             if (r.PetIds.Count == 0) db.CareRoutines.Remove(r);
         }
         db.Pets.Remove(pet);
+        var item = id.ToString();
+        await db.ConnectionShares.Where(s => s.HouseholdId == householdId && s.App == PetsApp && s.ItemId == item).ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         return true;
     }
@@ -429,8 +482,34 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
 
     // ---- Care log ----
 
-    public async Task<(Guid? Id, string? Problem)> AddLogAsync(Guid householdId, Guid userId, LogRequest req, CancellationToken ct)
+    /// <summary>
+    /// Logs care, a shed or a weight. On a pet shared with you as Can care, it goes in its owner's log with your name
+    /// (DECISIONS.md 368).
+    /// </summary>
+    public async Task<(Guid? Id, string? Problem)> AddLogAsync(Guid viewer, Guid userId, LogRequest req, CancellationToken ct)
     {
+        var householdId = viewer;
+        string? byName = null;
+        // Whose pet or routine it is, and which pets it's about.
+        Guid? ownerId = null;
+        List<Guid> about = [];
+        if (req.RoutineId is { } r0)
+        {
+            if (await db.CareRoutines.AsNoTracking().Where(r => r.Id == r0).Select(r => new { r.HouseholdId, r.PetIds }).SingleOrDefaultAsync(ct) is { } found)
+                (ownerId, about) = (found.HouseholdId, req.PetId is { } one ? [one] : found.PetIds);
+        }
+        else if (req.PetId is { } p0)
+        {
+            ownerId = await db.Pets.AsNoTracking().Where(p => p.Id == p0).Select(p => (Guid?)p.HouseholdId).SingleOrDefaultAsync(ct);
+            about = [p0];
+        }
+        if (ownerId is { } o && o != viewer)
+        {
+            var (to, name, problem) = await CareForAsync(viewer, o, about.Count > 0 ? about : [Guid.Empty], ct);
+            if (problem is not null) return (null, problem);
+            householdId = to!.Value;
+            byName = name;
+        }
         var today = await TodayAsync(householdId, ct);
         var kind = req.Kind ?? "care";
         if (!Kinds.Contains(kind)) return (null, "Log care, a shed or a weight.");
@@ -466,7 +545,7 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         var log = new CareLog
         {
             Id = Guid.NewGuid(), HouseholdId = householdId, RoutineId = kind == "care" ? req.RoutineId : null, PetId = petId, Kind = kind, On = on,
-            Outcome = outcome, ByUserId = userId, Prey = Blank(req.Prey), LengthInches = req.LengthInches, WeightGrams = req.WeightGrams,
+            Outcome = outcome, ByUserId = userId, ByName = byName, Prey = Blank(req.Prey), LengthInches = req.LengthInches, WeightGrams = req.WeightGrams,
             Notes = Blank(req.Notes), CreatedUtc = clock.GetUtcNow().UtcDateTime,
         };
         db.CareLogs.Add(log);
@@ -474,8 +553,20 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         return (log.Id, null);
     }
 
-    public async Task<bool> DeleteLogAsync(Guid householdId, Guid id, CancellationToken ct) =>
-        await db.CareLogs.Where(l => l.Id == id && l.HouseholdId == householdId).ExecuteDeleteAsync(ct) > 0;
+    /// <summary>Removes a log entry: any in your log, or one you logged on a pet you can still care for.</summary>
+    public async Task<bool> DeleteLogAsync(Guid householdId, Guid userId, Guid id, CancellationToken ct)
+    {
+        var log = await db.CareLogs.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, ct);
+        if (log is null) return false;
+        if (log.HouseholdId != householdId)
+        {
+            if (log.ByUserId != userId) return false;
+            var pets = log.PetId is { } pet ? [pet]
+                : await db.CareRoutines.Where(r => r.Id == log.RoutineId).Select(r => r.PetIds).SingleOrDefaultAsync(ct) ?? [];
+            if ((await CareForAsync(householdId, log.HouseholdId, pets.Count > 0 ? pets : [Guid.Empty], ct)).Problem is not null) return false;
+        }
+        return await db.CareLogs.Where(l => l.Id == id).ExecuteDeleteAsync(ct) > 0;
+    }
 
     // ---- Settings ----
 

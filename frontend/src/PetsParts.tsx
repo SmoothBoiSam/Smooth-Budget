@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { petsApi, type CareLogEntry, type CareRoutineInfo, type PetsOverview } from './api'
 import { ask } from './confirm'
 import { icons } from './icons'
-import { aroundTrips, day, entryText, labelCls, petNames, speciesIcon, type PetsProps } from './pets'
+import { aroundTrips, canCare, day, entryText, labelCls, petNames, speciesIcon, type PetsProps } from './pets'
 import { Row, smallBtn, smallBtnOn } from './ui'
 
 const outcomeWord = { done: null, refused: 'Refused', skipped: 'Skipped' } as const
@@ -13,6 +13,8 @@ export function LogRow({ e, o, run, showPet = true }: { e: CareLogEntry; o: Pets
   const routine = o.routines.find((r) => r.id === e.routineId)
   const who = showPet ? pet?.name ?? (routine ? petNames(o, routine.petIds) : '') : ''
   const outcome = outcomeWord[e.outcome]
+  // On a pet shared with you, only what you logged is yours to remove (DECISIONS.md 368).
+  const theirs = !!(pet?.owner ?? routine?.owner)
   return (
     <Row
       icon={e.kind === 'care' ? icons.care : speciesIcon(pet?.species)}
@@ -22,11 +24,14 @@ export function LogRow({ e, o, run, showPet = true }: { e: CareLogEntry; o: Pets
           {outcome && <span className={`ml-2 text-xs font-semibold ${e.outcome === 'refused' ? 'text-danger' : 'text-ink-soft'}`}>{outcome}</span>}
         </span>
       }
-      hint={[day(e.on), who, e.notes].filter(Boolean).join(' · ')}
-      onClick={() =>
-        void ask(`Remove this entry (${entryText(e, o)}, ${day(e.on)}) from the log?`, { yes: 'Remove', danger: true }).then(
-          (ok) => ok && run(() => petsApi.deleteLog(e.id)),
-        )
+      hint={[day(e.on), who, e.by ? `by ${e.by}` : null, e.notes].filter(Boolean).join(' · ')}
+      onClick={
+        theirs && !e.byYou
+          ? undefined
+          : () =>
+              void ask(`Remove this entry (${entryText(e, o)}, ${day(e.on)}) from the log?`, { yes: 'Remove', danger: true }).then(
+                (ok) => ok && run(() => petsApi.deleteLog(e.id)),
+              )
       }
     />
   )
@@ -36,22 +41,23 @@ export function LogRow({ e, o, run, showPet = true }: { e: CareLogEntry; o: Pets
 export function CareItem({ r, o, run, busy }: { r: CareRoutineInfo; o: PetsOverview; run: PetsProps['run']; busy: boolean }) {
   const firstPet = o.pets.find((p) => p.id === r.petIds[0])
   const due = r.next.daysUntil <= 0
-  const note = aroundTrips(r.next, true)
+  const note = aroundTrips(r.next, true, !!r.owner)
   const when = r.next.planned ? day(r.next.planned) : 'No date'
+  const whose = r.owner ? `${r.owner.name}’s ${petNames(o, r.petIds)}` : petNames(o, r.petIds)
   return (
     <li className="flex items-center gap-3 px-5 py-3.5 text-sm">
       <a href={`#/pets/routine/${r.id}`} className="flex min-w-0 flex-1 items-center gap-3">
         <span className="w-7 shrink-0">{firstPet ? speciesIcon(firstPet.species) : icons.care}</span>
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{r.name}</span>
-          <span className="mt-0.5 block truncate text-xs text-ink-soft">{[petNames(o, r.petIds), r.next.retry ? 'Trying again' : null, note].filter(Boolean).join(' · ')}</span>
+          <span className="mt-0.5 block truncate text-xs text-ink-soft">{[whose, r.next.retry ? 'Trying again' : null, note].filter(Boolean).join(' · ')}</span>
         </span>
         <span className={`shrink-0 text-right text-xs font-semibold ${r.next.daysUntil < 0 ? 'text-danger' : due ? 'text-gold-ink' : 'text-ink-soft'}`}>
           <span className="block">{r.next.label}</span>
           {!due && <span className="block font-normal">{when}</span>}
         </span>
       </a>
-      {due && (
+      {due && canCare(r) && (
         <button
           type="button"
           disabled={busy}

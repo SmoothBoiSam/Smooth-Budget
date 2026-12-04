@@ -207,8 +207,9 @@ const every = (from: number, to: number) => (from === to ? `every ${from} days` 
 
 export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['run']; busy: boolean }) {
   const [editing, setEditing] = useState<GuideRowInfo | 'new' | null>(null)
-  if (pet.species !== 'snake' && pet.guide.length === 0) return null
+  if ((pet.species !== 'snake' || pet.owner) && pet.guide.length === 0) return null
   const f = pet.feeding
+  const mine = !pet.owner
   const pounds = usesPounds(pet.species)
   const weight = (g: number | null) => (g == null ? null : pounds ? Math.round((g / POUND) * 10) / 10 : g)
 
@@ -255,31 +256,37 @@ export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['ru
                 .join(' · ')
               return (
                 <li key={r.id} className="flex items-center gap-2 px-4 py-2.5">
-                  <button type="button" onClick={() => setEditing(r)} className="min-w-0 flex-1 text-left">
+                  <button type="button" onClick={() => mine && setEditing(r)} className="min-w-0 flex-1 text-left">
                     <span className="block font-semibold">
                       {r.prey}
                       {r.preyWeight ? <span className="font-normal text-ink-soft"> ({r.preyWeight})</span> : null}
                     </span>
                     <span className="block text-xs text-ink-soft">{[fits || 'Any size', every(r.everyFrom, r.everyTo)].join(' · ')}</span>
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy || (using && !!f?.byHand)}
-                    onClick={() => void run(() => petsApi.pickGuideRow(pet.id, r.id))}
-                    className={using ? smallBtnOn : smallBtn}
-                    aria-label={using ? `Using ${r.prey}` : `Use ${r.prey}`}
-                  >
-                    {using ? 'Using' : 'Use'}
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => void remove(r)} className={`${smallBtn} text-danger`} aria-label={`Delete the ${r.prey} row`}>
-                    ✕
-                  </button>
+                  {mine ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy || (using && !!f?.byHand)}
+                        onClick={() => void run(() => petsApi.pickGuideRow(pet.id, r.id))}
+                        className={using ? smallBtnOn : smallBtn}
+                        aria-label={using ? `Using ${r.prey}` : `Use ${r.prey}`}
+                      >
+                        {using ? 'Using' : 'Use'}
+                      </button>
+                      <button type="button" disabled={busy} onClick={() => void remove(r)} className={`${smallBtn} text-danger`} aria-label={`Delete the ${r.prey} row`}>
+                        ✕
+                      </button>
+                    </>
+                  ) : (
+                    using && <span className="text-xs font-semibold text-ink-soft">Now</span>
+                  )}
                 </li>
               )
             })}
           </ul>
         )}
-        {f?.byHand && (
+        {mine && f?.byHand && (
           <button type="button" disabled={busy} onClick={() => void run(() => petsApi.pickGuideRow(pet.id, null))} className={`${smallBtn} mt-3`}>
             Pick by age and size instead
           </button>
@@ -297,15 +304,17 @@ export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['ru
             }}
           />
         ) : (
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" onClick={() => setEditing('new')} className={smallBtn}>
-              Add a row
-            </button>
-            <label className={`${smallBtn} cursor-pointer`}>
-              Import a guide CSV
-              <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(e) => void importCsv(e)} />
-            </label>
-          </div>
+          mine && (
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={() => setEditing('new')} className={smallBtn}>
+                Add a row
+              </button>
+              <label className={`${smallBtn} cursor-pointer`}>
+                Import a guide CSV
+                <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(e) => void importCsv(e)} />
+              </label>
+            </div>
+          )
         )}
       </div>
     </Card>

@@ -3,12 +3,13 @@ import { petsApi, type PetInfo, type PetsOverview, type Species } from './api'
 import { ask } from './confirm'
 import { icons } from './icons'
 import { HOME_BACK } from './nav'
-import { age, day, entryText, fieldCls, go, handlingText, labelCls, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
+import { age, canCare, day, entryText, fieldCls, go, handlingText, labelCls, myCare, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
 import { CareItem, Chips, Field, LogRow } from './PetsParts'
 import { RoutineScreen } from './PetsRoutine'
 import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
 import { AppTasks } from './AppTasks'
 import { GrowthCard, GuideCard, HandlingNote, ImportScreen } from './PetsGrowth'
+import { AwayCard, ShareRequests, SharedByCard, SharingCard } from './PetsSharing'
 
 function Status({ error, data, onRetry }: { error: string | null; data: PetsOverview | null; onRetry: () => void }) {
   if (error) return <div className="mt-6">{<ErrorNotice message={error} onRetry={data ? undefined : onRetry} />}</div>
@@ -42,11 +43,14 @@ export default function PetsApp({ onSignedOut }: { onSignedOut: () => void }) {
 }
 
 function PetsHome({ data, error, busy, run, load }: PetsProps) {
-  const due = data?.routines.filter((r) => r.next.daysUntil <= 0) ?? []
+  // Yours to do: your own care (less what a connection's covering) and care assigned to you (DECISIONS.md 369).
+  const mine = data ? myCare(data) : []
+  const due = mine.filter((r) => r.next.daysUntil <= 0)
   const overdue = due.filter((r) => r.next.daysUntil < 0).length
   // What's due, then anything in the next three days; at least the next one.
-  const soon = data?.routines.filter((r) => r.next.daysUntil <= 3) ?? []
-  const upNext = soon.length > 0 ? soon.slice(0, 6) : (data?.routines.slice(0, 1) ?? [])
+  const soon = mine.filter((r) => r.next.daysUntil <= 3)
+  const upNext = soon.length > 0 ? soon.slice(0, 6) : mine.slice(0, 1)
+  const ownRoutines = data?.routines.filter((r) => !r.owner).length ?? 0
   const last = data?.log[0]
   return (
     <Page>
@@ -71,6 +75,7 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
           </div>
         </Card>
       )}
+      {data && <ShareRequests o={data} run={run} busy={busy} />}
       {data && upNext.length > 0 && (
         <Card title="Up next">
           <ul className="divide-y divide-ink/[0.07]">
@@ -80,6 +85,7 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
           </ul>
         </Card>
       )}
+      {data && <AwayCard o={data} run={run} busy={busy} />}
       {data && (
         <Card>
           <Rows>
@@ -89,9 +95,9 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
               badge={due.length}
               label={<span className="font-semibold">Care</span>}
               hint={
-                data.routines.length === 0
+                ownRoutines === 0 && data.routines.length === 0
                   ? 'Litter, nails, feeding, the vet'
-                  : `${data.routines.length} ${data.routines.length === 1 ? 'routine' : 'routines'}${overdue ? ` · ${overdue} overdue` : ''}`
+                  : `${ownRoutines} ${ownRoutines === 1 ? 'routine' : 'routines'}${overdue ? ` · ${overdue} overdue` : ''}`
               }
               href="#/pets/care"
             />
@@ -103,37 +109,51 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
   )
 }
 
+function PetRows({ pets, today }: { pets: PetInfo[]; today: string }) {
+  return (
+    <Rows>
+      {pets.map((p) => (
+        <Row
+          key={p.id}
+          icon={speciesIcon(p.species)}
+          label={<span className="font-semibold">{p.name}</span>}
+          hint={[
+            p.owner ? `${p.owner.name}’s` : null,
+            speciesName[p.species],
+            p.birthday ? age(p.birthday, today) : null,
+            p.weightGrams != null ? weightText(p.weightGrams, p.species) : null,
+            handlingText(p, today),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          href={`#/pets/pet/${p.id}`}
+        />
+      ))}
+    </Rows>
+  )
+}
+
 function PetList({ data, error, load }: PetsProps) {
+  const own = data?.pets.filter((p) => !p.owner) ?? []
+  const shared = data?.pets.filter((p) => p.owner) ?? []
   return (
     <Page>
       <PageHeader title="Your pets" back={PETS_BACK} />
       <Status error={error} data={data} onRetry={load} />
       {data && (
         <>
-          {data.pets.length > 0 && (
+          {own.length > 0 && (
             <Card>
-              <Rows>
-                {data.pets.map((p) => (
-                  <Row
-                    key={p.id}
-                    icon={speciesIcon(p.species)}
-                    label={<span className="font-semibold">{p.name}</span>}
-                    hint={[
-                      speciesName[p.species],
-                      p.birthday ? age(p.birthday, data.today) : null,
-                      p.weightGrams != null ? weightText(p.weightGrams, p.species) : null,
-                      handlingText(p, data.today),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    href={`#/pets/pet/${p.id}`}
-                  />
-                ))}
-              </Rows>
+              <PetRows pets={own} today={data.today} />
+            </Card>
+          )}
+          {shared.length > 0 && (
+            <Card title="Shared with you">
+              <PetRows pets={shared} today={data.today} />
             </Card>
           )}
           <a href="#/pets/pet/new" className="mt-6 block">
-            <Button kind={data.pets.length ? 'secondary' : 'primary'}>Add a pet</Button>
+            <Button kind={own.length ? 'secondary' : 'primary'}>Add a pet</Button>
           </a>
         </>
       )}
@@ -188,7 +208,11 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
   const entries = data && pet ? data.log.filter((l) => l.petId === pet.id).slice(0, 10) : []
   return (
     <Page>
-      <PageHeader title={isNew ? 'Add a pet' : (pet?.name ?? 'Pet')} sub={pet?.birthday && data ? age(pet.birthday, data.today) : undefined} back={{ href: '#/pets/list', label: 'Your pets' }} />
+      <PageHeader
+        title={isNew ? 'Add a pet' : (pet?.name ?? 'Pet')}
+        sub={[pet?.owner ? `${pet.owner.name}’s` : null, pet?.birthday && data ? age(pet.birthday, data.today) : null].filter(Boolean).join(' · ') || undefined}
+        back={{ href: '#/pets/list', label: 'Your pets' }}
+      />
       <Status error={error} data={data} onRetry={load} />
       {data && pet && (
         <>
@@ -203,7 +227,7 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
             </Card>
           )}
           <GuideCard pet={pet} run={run} busy={busy} />
-          <QuickLog pet={pet} today={data.today} run={run} busy={busy} />
+          {canCare(pet) && <QuickLog pet={pet} today={data.today} run={run} busy={busy} />}
           <GrowthCard pet={pet} />
           {entries.length > 0 && (
             <Card title="Recent">
@@ -216,7 +240,9 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
           )}
         </>
       )}
-      {(isNew || pet) && (
+      {data && pet && !pet.owner && <SharingCard pet={pet} o={data} run={run} busy={busy} />}
+      {pet?.owner && <SharedByCard pet={pet} run={run} busy={busy} />}
+      {(isNew || (pet && !pet.owner)) && (
         <Card title={isNew ? undefined : 'Details'}>
           <form onSubmit={(e) => void save(e)} className="p-5">
             <Field label="Name">
@@ -307,9 +333,11 @@ function QuickLog({ pet, today, run, busy }: { pet: PetInfo; today: string; run:
               Shed
             </button>
           )}
-          <a href={`#/pets/import/${pet.id}`} className={smallBtn}>
-            Import history
-          </a>
+          {!pet.owner && (
+            <a href={`#/pets/import/${pet.id}`} className={smallBtn}>
+              Import history
+            </a>
+          )}
         </div>
         {kind && (
           <form onSubmit={(e) => void save(e)} className="mt-3">
@@ -342,23 +370,34 @@ function QuickLog({ pet, today, run, busy }: { pet: PetInfo; today: string; run:
 }
 
 function CareList({ data, error, busy, run, load }: PetsProps) {
+  const own = data?.routines.filter((r) => !r.owner) ?? []
+  const shared = data?.routines.filter((r) => r.owner) ?? []
   return (
     <Page>
       <PageHeader title="Care" sub="Planned on days you’re home" back={PETS_BACK} />
       <Status error={error} data={data} onRetry={load} />
       {data && (
         <>
-          {data.routines.length > 0 && (
+          {own.length > 0 && (
             <Card>
               <ul className="divide-y divide-ink/[0.07]">
-                {data.routines.map((r) => (
+                {own.map((r) => (
+                  <CareItem key={r.id} r={r} o={data} run={run} busy={busy} />
+                ))}
+              </ul>
+            </Card>
+          )}
+          {shared.length > 0 && (
+            <Card title="Shared with you">
+              <ul className="divide-y divide-ink/[0.07]">
+                {shared.map((r) => (
                   <CareItem key={r.id} r={r} o={data} run={run} busy={busy} />
                 ))}
               </ul>
             </Card>
           )}
           <a href="#/pets/routine/new" className="mt-6 block">
-            <Button kind={data.routines.length ? 'secondary' : 'primary'}>Add a routine</Button>
+            <Button kind={own.length ? 'secondary' : 'primary'}>Add a routine</Button>
           </a>
         </>
       )}

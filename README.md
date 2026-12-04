@@ -43,11 +43,13 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
     - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Debt, Savings and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its percent of the extra money and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
 
 **Pets** (Smooth Pets), with its own pages under `#/pets`:
-- **Up next:** care that's due, overdue or coming in the next few days, with a **Done** button on what's due.
+- **Up next:** care that's due, overdue or coming in the next few days, with a **Done** button on what's due. Pets people share with you wait here to be accepted.
+- **Before your trips:** care in the next two weeks that falls on days you're away and can't be moved to a day you're home, with **Assign to <name>** for someone who can care for those pets. Assigned care goes on their tasks and timeline for that stretch of days.
 - **Pets:** each pet's kind (cat, dog, snake or other), birthday and age, notes, latest weight (pounds for cats and dogs, grams otherwise) and, for a snake, the last shed. Log a weight or a shed from its page.
   - **Don't handle until Thu:** after a feed, for 2 days for a snake by default (change it per pet). It shows on the pet's page, the pet list and the shared timeline.
   - **Feeding guide:** rows by age, length or weight, each with a prey size and how often. The row that fits sets the feed routine's window (or pick one by hand), and it asks "Time to move up to …?" when he's fed a smaller size. Type rows in or import a guide CSV.
   - **Growth:** charts of length (from sheds) and weight over time, and the days between sheds.
+  - **Sharing:** share a pet with a linked person as **Can see** (its care, log and growth) or **Can care** (they can also log its care). They accept first, then it shows in their own Pets app with your name on it. What they log lands in your log with their name.
   - **Import history:** CSV files exported from Numbers (one per table: feeding tables named by prey size, plus sheds or weights) or a zip of them, or the app's own CSV with Date and Type. Dates without a year are worked out from the birthday. A preview shows every row, what's already logged and what to check before anything is saved.
 - **Care:** routines started from a template (scoop the litter, change the litter, clip nails, feed, vet checkup, monthly meds, or your own), each on a fixed schedule (every N days, weekly, monthly, yearly) or counted from the last time it was done, with leeway early and late.
   - Each is planned on a day you're home, worked out from the trips on your imported schedule: a trip's middle days are away, and its first and last days count as home when you report late enough or are released early enough. When nothing in its window works, it goes to the closest home day and says how late or early that is.
@@ -85,7 +87,7 @@ Next, Smooth Budget grows into **Smooth Life**: one app and account with connect
 - **Flights:** trips, overnights, and where your plane is.
 - **Quests:** goals and current tasks.
 
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, and Pets with its history import, growth charts, feeding guide and handling window. Sharing a pet comes next.
+It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, and Pets with its history import, growth charts, feeding guide, handling window, and sharing a pet with care handed off before a trip.
 
 ## Stack
 
@@ -235,7 +237,7 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
 | Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
 | Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, pet care and birthdays, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests, pet care), each merged from every sub app's sources; shared items carry `sharedBy` |
-| Pets | `Pets/` | `GET /api/pets` (pets, routines with their next planned day, the latest 100 log entries, settings and templates); `POST`/`PUT`/`DELETE` on `/api/pets/pets`, `/api/pets/routines` and `/api/pets/log`, `PUT /api/pets/settings`, and the feeding guide (`POST /api/pets/pets/{id}/guide`, `PUT`/`DELETE /api/pets/guide/{id}`, `PUT /api/pets/pets/{id}/guide/pick`, `POST /api/pets/pets/{id}/guide/import` with a CSV), each answering with the whole overview; `POST /api/pets/pets/{id}/import` (CSV files or a zip, `confirm=true` to save) answers with the preview |
+| Pets | `Pets/` | `GET /api/pets` (pets, routines with their next planned day, the latest 100 log entries, settings and templates); `POST`/`PUT`/`DELETE` on `/api/pets/pets`, `/api/pets/routines` and `/api/pets/log`, `PUT /api/pets/settings`, and the feeding guide (`POST /api/pets/pets/{id}/guide`, `PUT`/`DELETE /api/pets/guide/{id}`, `PUT /api/pets/pets/{id}/guide/pick`, `POST /api/pets/pets/{id}/guide/import` with a CSV), sharing (`PUT /api/pets/pets/{id}/share`, `POST /api/pets/shared/{shareId}/answer`) and assigning care (`POST /api/pets/assign`, `DELETE /api/pets/assign/{id}`), each answering with the whole overview, which includes pets shared with you; `POST /api/pets/pets/{id}/import` (CSV files or a zip, `confirm=true` to save) answers with the preview |
 
 ## Hosting
 

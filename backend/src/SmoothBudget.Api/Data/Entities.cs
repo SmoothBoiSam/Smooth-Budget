@@ -822,10 +822,33 @@ public class CareLog
     public required string Outcome { get; set; }
     /// <summary>Who logged it (shown as "you" or their name). Null: imported.</summary>
     public Guid? ByUserId { get; set; }
+    /// <summary>
+    /// For care a connection logged on a pet shared with them (DECISIONS.md 368): their name as the pet's owner knows them,
+    /// kept so the log still says who did it after they unlink. Null: someone in this household.
+    /// </summary>
+    public string? ByName { get; set; }
     /// <summary>What was offered, for a feed ("small rat").</summary>
     public string? Prey { get; set; }
     public decimal? LengthInches { get; set; }
     public decimal? WeightGrams { get; set; }
     public string? Notes { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// A connection covering a care routine while you're away (Smooth Life plan 4.1.1 and 5.1, DECISIONS.md 369): every time
+/// it falls due from <see cref="From"/> to <see cref="To"/>, it's theirs. It counts only while they can still care for
+/// every pet the routine is for.
+/// </summary>
+public class CareAssignment
+{
+    public Guid Id { get; set; }
+    /// <summary>The routine's household: the pets' owner.</summary>
+    public Guid HouseholdId { get; set; }
+    public Guid RoutineId { get; set; }
+    public DateOnly From { get; set; }
+    public DateOnly To { get; set; }
+    /// <summary>The connection it's assigned to.</summary>
+    public Guid ToHouseholdId { get; set; }
     public DateTime CreatedUtc { get; set; }
 }

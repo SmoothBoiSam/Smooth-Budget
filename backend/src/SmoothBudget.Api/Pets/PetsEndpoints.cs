@@ -38,7 +38,7 @@ public static class PetsEndpoints
             await Answer(ctx, pets, (await pets.AddLogAsync(ctx.User.HouseholdId(), ctx.User.UserId(), req, ct)).Problem, ct));
 
         g.MapDelete("/log/{id:guid}", async (Guid id, HttpContext ctx, PetsService pets, CancellationToken ct) =>
-            await Answer(ctx, pets, await pets.DeleteLogAsync(ctx.User.HouseholdId(), id, ct) ? null : "", ct));
+            await Answer(ctx, pets, await pets.DeleteLogAsync(ctx.User.HouseholdId(), ctx.User.UserId(), id, ct) ? null : "", ct));
 
         g.MapPut("/settings", async (SettingsRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
             await Answer(ctx, pets, await pets.SetSettingsAsync(ctx.User.HouseholdId(), req, ct), ct));
@@ -57,6 +57,20 @@ public static class PetsEndpoints
                 _ => Results.Problem(wrong, statusCode: StatusCodes.Status400BadRequest),
             };
         }).DisableAntiforgery();
+
+        // Sharing a pet with a connection, and answering a pet shared with you (DECISIONS.md 367).
+        g.MapPut("/pets/{id:guid}/share", async (Guid id, PetShareRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.SharePetAsync(ctx.User.HouseholdId(), id, req, ct), ct));
+
+        g.MapPost("/shared/{id:guid}/answer", async (Guid id, PetShareAnswerRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.AnswerPetShareAsync(ctx.User.HouseholdId(), id, req.Accept, ct), ct));
+
+        // A connection covering care while you're away (DECISIONS.md 369).
+        g.MapPost("/assign", async (AssignRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.AssignAsync(ctx.User.HouseholdId(), req, ct), ct));
+
+        g.MapDelete("/assign/{id:guid}", async (Guid id, HttpContext ctx, PetsService pets, CancellationToken ct) =>
+            await Answer(ctx, pets, await pets.UnassignAsync(ctx.User.HouseholdId(), id, ct) ? null : "", ct));
 
         // The feeding guide (DECISIONS.md 365): rows typed one at a time, a CSV that replaces it, and a row picked by hand.
         g.MapPost("/pets/{id:guid}/guide", async (Guid id, GuideRequest req, HttpContext ctx, PetsService pets, CancellationToken ct) =>

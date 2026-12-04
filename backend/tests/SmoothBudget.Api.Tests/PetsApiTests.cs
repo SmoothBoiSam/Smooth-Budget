@@ -193,7 +193,12 @@ public class PetsApiTests(TestApp app) : IClassFixture<TestApp>
         var c = app.CreateClient();
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/auth/demo", null)).StatusCode);
         var o = (await c.GetFromJsonAsync<PetsOverview>("/api/pets", Json))!;
-        Assert.Equal(["cat", "cat", "snake"], o.Pets.Select(p => p.Species));
+        Assert.Equal(["cat", "cat", "snake"], o.Pets.Where(p => p.Owner is null).Select(p => p.Species));
+        // Sharing (DECISIONS.md 367): the cats are shared with Jordan for care, Jordan shares a dog, and Riley asks to share a cat.
+        Assert.All(o.Pets.Where(p => p.Species == "cat" && p.Owner is null), p => Assert.Equal(("Jordan", "care", "accepted"), p.Shares!.Select(s => (s.Name, s.Level, s.Status)).Single()));
+        Assert.Equal(("dog", "Jordan", "see"), o.Pets.Where(p => p.Owner is not null).Select(p => (p.Species, p.Owner!.Name, p.Owner.Level)).Single());
+        Assert.Equal(("Riley", "care"), o.Requests!.Select(r => (r.From, r.Level)).Single());
+        Assert.Equal(["Jordan", "Riley"], o.Connections!.Select(c => c.Name));
         Assert.Contains(o.Log, l => l.Outcome == "refused");
         Assert.Contains(o.Log, l => l.Kind == "shed" && l.LengthInches > 0);
         Assert.All(o.Pets, p => Assert.NotNull(p.WeightGrams));

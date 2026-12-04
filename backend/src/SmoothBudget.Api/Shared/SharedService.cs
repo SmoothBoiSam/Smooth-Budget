@@ -53,7 +53,7 @@ public class SharedService(AppDbContext db, TimeProvider clock, Transactions.Cat
         var invites = await db.FriendInvites.AsNoTracking()
             .Where(i => i.HouseholdId == householdId && i.UsedUtc == null && i.ExpiresUtc > now)
             .Select(i => new { i.FriendId, i.ExpiresUtc }).ToListAsync(ct);
-        var requests = (await SharingService.RequestsForAsync(db, householdId, ct)).GroupBy(r => r.From.FriendId).ToDictionary(g => g.Key, g => g.Count());
+        var requests = (await SharingService.RequestsForAsync(db, householdId, ct)).Where(r => r.From.ItemId is null).GroupBy(r => r.From.FriendId).ToDictionary(g => g.Key, g => g.Count());
         var list = friends
             .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .Select(f => new FriendDto(f.Id, f.Name, f.LinkId is not null, f.LinkId is { } l ? since[l] : null,

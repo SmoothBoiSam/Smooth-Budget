@@ -101,6 +101,7 @@ public static class DemoMode
     private static async Task DeleteOneAsync(AppDbContext db, Guid id, CancellationToken ct)
     {
         await db.ConnectionShares.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.CareAssignments.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareLogs.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareRoutines.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.FeedingGuideRows.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

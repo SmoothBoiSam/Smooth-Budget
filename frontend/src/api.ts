@@ -1779,6 +1779,27 @@ export type PetInfo = {
   /** His feeding guide, smallest first, and its row for him now (DECISIONS.md 365). */
   guide: GuideRowInfo[]
   feeding: FeedingNow | null
+  /** A pet shared with you: who shares it, and how (DECISIONS.md 367). Null: yours. */
+  owner: PetOwner | null
+  /** Your pet: who you share it with. */
+  shares: PetShare[] | null
+}
+
+export type ShareLevel = 'see' | 'care'
+export type PetOwner = { friendId: string; name: string; level: ShareLevel; shareId?: string | null }
+export type PetShare = { friendId: string; name: string; level: ShareLevel; status: 'requested' | 'accepted' | 'declined' }
+export type PetShareRequestInfo = { shareId: string; friendId: string; from: string; petId: string; petName: string; species: Species; level: ShareLevel }
+/** Before a trip: care that can't wait until you're back, and who could cover it (DECISIONS.md 369). */
+export type AwayItem = {
+  routineId: string
+  name: string
+  petNames: string[]
+  from: string
+  to: string
+  days: string[]
+  carers: { friendId: string; name: string }[]
+  assignmentId: string | null
+  assignedTo: string | null
 }
 
 export type PetPoint = { on: string; value: number }
@@ -1840,6 +1861,11 @@ export type CarePlan = {
   label: string
   /** Refused last time: this is another try. */
   retry: boolean
+  /** A connection covering it while you're away (DECISIONS.md 369). */
+  assignedTo: string | null
+  /** On a pet shared with you: it's yours to do. */
+  assignedToYou: boolean
+  assignmentId: string | null
 }
 
 export type CareRoutineInfo = {
@@ -1860,6 +1886,8 @@ export type CareRoutineInfo = {
   next: CarePlan
   /** A feed planned from the pet's feeding guide instead of its schedule: what the guide says. */
   fromGuide: string | null
+  /** A routine of a pet shared with you; level 'care' means you can log it. */
+  owner: PetOwner | null
 }
 
 export type CareLogEntry = {
@@ -1874,6 +1902,8 @@ export type CareLogEntry = {
   lengthInches: number | null
   weightGrams: number | null
   notes: string | null
+  /** A connection who logged it (DECISIONS.md 368). */
+  by: string | null
 }
 
 export type PetsOverview = {
@@ -1883,6 +1913,11 @@ export type PetsOverview = {
   log: CareLogEntry[]
   settings: { reportAfter: string; releaseBefore: string }
   templates: CareTemplate[]
+  /** Pets people want to share with you. */
+  requests: PetShareRequestInfo[]
+  /** Your linked people, to share a pet with. */
+  connections: { friendId: string; name: string }[]
+  away: AwayItem[]
 }
 
 export type PetInput = { name: string; species: Species; birthday: string | null; notes: string | null; noHandleDays?: number | null }
@@ -1936,6 +1971,11 @@ export const petsApi = {
   deleteGuideRow: (id: string) => request<PetsOverview>('DELETE', `/pets/guide/${id}`),
   /** A row picked by hand wins over the one his age and size fit; null goes back to that. */
   pickGuideRow: (petId: string, rowId: string | null) => request<PetsOverview>('PUT', `/pets/pets/${petId}/guide/pick`, { rowId }),
+  /** Shares a pet with a linked person, changes how much, or stops (null). */
+  sharePet: (petId: string, friendId: string, level: ShareLevel | null) => request<PetsOverview>('PUT', `/pets/pets/${petId}/share`, { friendId, level }),
+  answerShare: (shareId: string, accept: boolean) => request<PetsOverview>('POST', `/pets/shared/${shareId}/answer`, { accept }),
+  assign: (routineId: string, from: string, to: string, friendId: string) => request<PetsOverview>('POST', '/pets/assign', { routineId, from, to, friendId }),
+  unassign: (id: string) => request<PetsOverview>('DELETE', `/pets/assign/${id}`),
   /** Replaces the whole guide. */
   importGuide: (petId: string, file: File) => upload<PetsOverview>(`/pets/pets/${petId}/guide/import`, fileForm(file)),
 }

@@ -121,9 +121,21 @@ public sealed class BudgetNoticeTaskSource(Home.HomeSummaryService home) : ITask
 /// </summary>
 public sealed class ShareRequestTaskSource(AppDbContext db) : ITaskSource
 {
-    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct) =>
-        (await SharingService.RequestsForAsync(db, householdId, ct))
+    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
+    {
+        var requests = await SharingService.RequestsForAsync(db, householdId, ct);
+        // A pet shared with you (DECISIONS.md 367): answered in Pets, named.
+        var petIds = requests.Where(r => r.App == "pets").Select(r => Guid.TryParse(r.From.ItemId, out var id) ? id : Guid.Empty).ToList();
+        var pets = await db.Pets.AsNoTracking().Where(p => petIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
+        var items = requests.Where(r => r.App == "pets" && Guid.TryParse(r.From.ItemId, out var id) && pets.ContainsKey(id))
+            .Select(r => new TaskItem("people", $"share:{r.From.ShareId}", $"{r.From.Name} wants to share {pets[Guid.Parse(r.From.ItemId!)]} with you",
+                r.From.Level == "care" ? "Can care: you could log its care and cover it while they’re away" : "Can see: its care, log and growth",
+                null, "todo", null, "#/pets", false, 1));
+        return [.. items, .. Whole(requests.Where(r => r.From.ItemId is null))];
+    }
+
+    private static IEnumerable<TaskItem> Whole(IEnumerable<(SharedFrom From, string App)> requests) =>
+        requests
         .Select(r => new TaskItem("people", $"share:{r.From.ShareId}", $"{r.From.Name} wants to share {SharingService.Find(r.App)?.Theirs ?? "something"}",
-            "Accept to see them alongside yours, or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1))
-        .ToList();
+            "Accept to see them alongside yours, or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1));
 }

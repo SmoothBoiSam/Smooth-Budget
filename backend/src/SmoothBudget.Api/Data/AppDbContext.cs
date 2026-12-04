@@ -39,6 +39,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CareRoutine> CareRoutines => Set<CareRoutine>();
     public DbSet<CareLog> CareLogs => Set<CareLog>();
     public DbSet<FeedingGuideRow> FeedingGuideRows => Set<FeedingGuideRow>();
+    public DbSet<CareAssignment> CareAssignments => Set<CareAssignment>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -230,6 +231,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasIndex(x => x.HouseholdId);
         });
 
+        b.Entity<CareAssignment>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CareRoutine>().WithMany().HasForeignKey(x => x.RoutineId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.HouseholdId, x.RoutineId });
+            e.HasIndex(x => x.ToHouseholdId);
+        });
+
         b.Entity<CareLog>(e =>
         {
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
@@ -237,6 +246,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Outcome).HasMaxLength(20);
             e.Property(x => x.Prey).HasMaxLength(60);
             e.Property(x => x.Notes).HasMaxLength(500);
+            e.Property(x => x.ByName).HasMaxLength(60);
             e.Property(x => x.LengthInches).HasPrecision(6, 1);
             e.Property(x => x.WeightGrams).HasPrecision(9, 1);
             // A routine or pet that's deleted takes its log with it.

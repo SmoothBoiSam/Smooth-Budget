@@ -5,21 +5,27 @@ namespace SmoothBudget.Api.Pets;
 
 /// <summary>
 /// Pet care on Home's task list (plan 4.3 and 5.1, DECISIONS.md 340): each routine planned for today or overdue. It
-/// drops off once it's logged as done, refused or skipped.
+/// drops off once it's logged as done, refused or skipped. Care assigned to a connection while you're away is theirs: it
+/// leaves your list and goes on theirs, with the pet's owner named (DECISIONS.md 369).
 /// </summary>
 public sealed class PetCareTaskSource(PetsService pets) : ITaskSource
 {
-    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct) =>
-        (await pets.PlannedAsync(householdId, ct))
+    public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
+    {
+        var mine = (await pets.PlannedAsync(householdId, ct)).Where(p => p.Next.AssignedTo is null);
+        var assigned = (await pets.SharedWithYouAsync(householdId, viewerUserId, ct)).Assigned;
+        return mine.Concat(assigned)
             .Where(p => p.Next.DaysUntil <= 0)
             .Select(p => new TaskItem("pets", $"care:{p.Routine.Id:N}", p.Routine.Name, PetCare.Detail(p), p.Next.Planned ?? p.Next.Ideal, "todo", null,
                 $"#/pets/routine/{p.Routine.Id}", true))
             .ToList();
+    }
 }
 
 /// <summary>
 /// On the timeline (plan 4.2): when each routine is next planned, the pets' birthdays, and each day not to handle a pet
-/// after a feed (DECISIONS.md 364).
+/// after a feed (DECISIONS.md 364). From pets shared with you: their birthdays and no-handling days, and care assigned to
+/// you (DECISIONS.md 367, 369).
 /// </summary>
 public sealed class PetTimelineSource(PetsService pets) : ITimelineSource
 {
@@ -32,23 +38,33 @@ public sealed class PetTimelineSource(PetsService pets) : ITimelineSource
             items.Add(new TimelineItem("pets", $"care:{p.Routine.Id:N}", "care", p.Routine.Name, day.ToDateTime(TimeOnly.MinValue), null, true,
                 PetCare.Detail(p), $"#/pets/routine/{p.Routine.Id}", "pets"));
         }
-        foreach (var pet in await pets.PetsAsync(householdId, ct))
+        var shared = await pets.SharedWithYouAsync(householdId, viewerUserId, ct);
+        foreach (var p in shared.Assigned)
+        {
+            var day = p.Next.Planned ?? p.Next.Ideal;
+            items.Add(new TimelineItem("pets", $"care:{p.Routine.Id:N}", "care", p.Routine.Name, day.ToDateTime(TimeOnly.MinValue), null, true,
+                PetCare.Detail(p), $"#/pets/routine/{p.Routine.Id}", "pets"));
+        }
+        var facts = await pets.PetFactsAsync(householdId, ct);
+        foreach (var pet in facts.Concat(shared.Pets))
         {
             if (pet.Birthday is not { } born) continue;
+            var whose = pet.Owner is { } o ? $"{o.Name}’s {pet.Name}" : pet.Name;
             var rule = RecurrenceRule.Yearly(born.Month, born.Day);
             for (var d = Repeat.FixedOnOrAfter(rule, from); d <= to; d = Repeat.FixedOnOrAfter(rule, d.AddDays(1)))
             {
                 var age = d.Year - born.Year;
-                items.Add(new TimelineItem("pets", $"birthday:{pet.Id:N}:{d.Year}", "birthday", $"{pet.Name}’s birthday", d.ToDateTime(TimeOnly.MinValue), null, true,
+                items.Add(new TimelineItem("pets", $"birthday:{pet.Id:N}:{d.Year}", "birthday", $"{whose}’s birthday", d.ToDateTime(TimeOnly.MinValue), null, true,
                     age > 0 ? $"Turns {age}" : null, $"#/pets/pet/{pet.Id}", "pets"));
             }
         }
-        foreach (var pet in await pets.PetFactsAsync(householdId, ct))
+        foreach (var pet in facts.Concat(shared.Pets))
         {
             if (pet.NoHandleUntil is not { } until || pet.LastFed is not { } fed) continue;
+            var whose = pet.Owner is { } o ? $"{o.Name}’s {pet.Name}" : pet.Name;
             var detail = $"Fed {fed:ddd MMM d}: fine to handle from {until:ddd MMM d}";
             for (var d = fed < from ? from : fed; d < until && d <= to; d = d.AddDays(1))
-                items.Add(new TimelineItem("pets", $"nohandle:{pet.Id:N}:{d:yyyyMMdd}", "nohandle", $"Don’t handle {pet.Name}", d.ToDateTime(TimeOnly.MinValue), null, true,
+                items.Add(new TimelineItem("pets", $"nohandle:{pet.Id:N}:{d:yyyyMMdd}", "nohandle", $"Don’t handle {whose}", d.ToDateTime(TimeOnly.MinValue), null, true,
                     detail, $"#/pets/pet/{pet.Id}", "pets"));
         }
         return items;
@@ -57,13 +73,18 @@ public sealed class PetTimelineSource(PetsService pets) : ITimelineSource
 
 public static class PetCare
 {
-    /// <summary>"Mochi · Due today", "2 days overdue", "Mochi, Pepper · Due tomorrow · planned around your trip".</summary>
+    /// <summary>
+    /// "Mochi · Due today", "2 days overdue", "Mochi, Pepper · Due tomorrow · planned around your trip", "Jordan’s Rex ·
+    /// Due today · assigned to you", "Mochi · Due Sat · Jordan’s covering it".
+    /// </summary>
     public static string Detail(PlannedRoutine p)
     {
         var parts = new List<string>();
-        if (p.PetNames.Count > 0) parts.Add(string.Join(", ", p.PetNames));
+        if (p.PetNames.Count > 0) parts.Add(p.Owner is { } owner ? $"{owner}’s {string.Join(", ", p.PetNames)}" : string.Join(", ", p.PetNames));
         parts.Add(p.Next.Retry ? $"{p.Next.Label} · trying again" : p.Next.Label);
-        if (Around(p.Next) is { } note) parts.Add(note);
+        if (p.Next.AssignedToYou) parts.Add("assigned to you");
+        else if (p.Next.AssignedTo is { } name) parts.Add($"{name}’s covering it");
+        else if (Around(p.Next) is { } note) parts.Add(note);
         return string.Join(" · ", parts);
     }
 

@@ -4,6 +4,7 @@ import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
 import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
+import { myCare } from './pets'
 import { Card, CountBubble, ErrorNotice, GearLink, Loading, Notice, Page, PageHeader, Row, Rows } from './ui'
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */
@@ -56,7 +57,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const todo = tasks?.filter((t) => t.status === 'todo') ?? []
   const budgetCount = todo.filter((t) => t.source === 'budget').reduce((n, t) => n + Math.max(t.count, 1), 0)
   const petsCount = todo.filter((t) => t.source === 'pets').length
-  const nextCare = pets?.routines[0]
+  const nextCare = pets ? myCare(pets)[0] : undefined
 
   return (
     <Page>
