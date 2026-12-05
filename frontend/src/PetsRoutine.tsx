@@ -155,7 +155,7 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
       )}
 
       <Card title="Next">
-        <div className="flex items-center gap-3 px-5 pb-5 pt-2 text-sm">
+        <div className="flex items-center gap-3 px-5 py-4 text-sm">
           <span className="w-7 shrink-0">{firstPet ? speciesIcon(firstPet.species) : icons.care}</span>
           <span className="min-w-0 flex-1">
             <span className="block text-base font-semibold">{r.next.planned ? day(r.next.planned) : 'No home day nearby'}</span>

@@ -7,7 +7,7 @@ import { useResume } from './offline'
 import { Calendar, FlightList } from './DaysViews'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
-import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Remember, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
 
 /** A time box beside a day: as tall as the day's, a fixed width so the day keeps the rest of the row. */
 const timeCls = 'block min-h-11 w-32 shrink-0 rounded-xl neu-inset px-3 py-2 text-base'
@@ -175,48 +175,51 @@ function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => v
   return (
     <>
       {error && <ErrorNotice message={error} onRetry={items ? undefined : load} />}
-      {!items && !error && <Loading shape="list" />}
-      {items &&
-        days.map((d) => (
-          <Card
-            key={d}
-            title={dayLabel(d, today)}
-            action={
-              <a href={`#/days/event/new?day=${d}`} className="text-xs font-semibold text-accent" aria-label={`Add an event on ${dayLabel(d, today)}`}>
-                Add
-              </a>
-            }
-          >
-            {(byDay.get(d) ?? []).length === 0 ? (
-              <p className="px-5 py-4 text-sm text-ink-soft">Nothing on {d === today ? 'today' : 'this day'}</p>
-            ) : (
-              <ul className="divide-y divide-ink/[0.07]">
-                {byDay
-                  .get(d)!
-                  .slice()
-                  .sort((a, b) => order(a, d).localeCompare(order(b, d)) || a.title.localeCompare(b.title))
-                  .map((i) => (
-                    <li key={`${i.source}:${i.sourceId}`}>
-                      <a href={i.link} className="flex items-start gap-3 px-5 py-3.5 text-sm">
-                        <span className="w-[5.5rem] shrink-0 pt-px text-xs font-semibold tabular-nums text-ink-soft">{whenText(i, d)}</span>
-                        <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${dotOf(i)}`} />
-                        <span className="min-w-0 flex-1">
-                          <span className="block font-semibold">{i.title}</span>
-                          <span className="block truncate text-xs text-ink-soft">
-                            {[groups.find((g) => g.key === groupOf(i))!.label.replace(/s$/, ''), i.sharedBy && i.kind !== 'trip' ? `${i.sharedBy}’s` : null, i.detail]
-                              .filter(Boolean)
-                              .join(' · ')}
+      {!items && !error && <Loading shape="list" id="days.agenda" />}
+      {items && (
+        <Remember id="days.agenda">
+          {days.map((d) => (
+            <Card
+              key={d}
+              title={dayLabel(d, today)}
+              action={
+                <a href={`#/days/event/new?day=${d}`} className="text-xs font-semibold text-accent" aria-label={`Add an event on ${dayLabel(d, today)}`}>
+                  Add
+                </a>
+              }
+            >
+              {(byDay.get(d) ?? []).length === 0 ? (
+                <p className="px-5 py-4 text-sm text-ink-soft">Nothing on {d === today ? 'today' : 'this day'}</p>
+              ) : (
+                <ul className="divide-y divide-ink/[0.07]">
+                  {byDay
+                    .get(d)!
+                    .slice()
+                    .sort((a, b) => order(a, d).localeCompare(order(b, d)) || a.title.localeCompare(b.title))
+                    .map((i) => (
+                      <li key={`${i.source}:${i.sourceId}`}>
+                        <a href={i.link} className="flex items-start gap-3 px-5 py-3.5 text-sm">
+                          <span className="w-[5.5rem] shrink-0 pt-px text-xs font-semibold tabular-nums text-ink-soft">{whenText(i, d)}</span>
+                          <span aria-hidden className={`mt-1.5 size-2 shrink-0 rounded-full ${dotOf(i)}`} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-semibold">{i.title}</span>
+                            <span className="block truncate text-xs text-ink-soft">
+                              {[groups.find((g) => g.key === groupOf(i))!.label.replace(/s$/, ''), i.sharedBy && i.kind !== 'trip' ? `${i.sharedBy}’s` : null, i.detail]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                            {/* A trip's flights that day, stacked in order (plan 5.2). */}
+                            <FlightList i={i} day={d} />
                           </span>
-                          {/* A trip's flights that day, stacked in order (plan 5.2). */}
-                          <FlightList i={i} day={d} />
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </Card>
-        ))}
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </Card>
+          ))}
+        </Remember>
+      )}
       {items && until && (
         <div className="mt-6">
           <Button kind="secondary" onClick={() => void more()} disabled={busy}>

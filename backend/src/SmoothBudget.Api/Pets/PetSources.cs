@@ -16,7 +16,7 @@ public sealed class PetCareTaskSource(PetsService pets) : ITaskSource
         var assigned = (await pets.SharedWithYouAsync(householdId, viewerUserId, ct)).Assigned;
         return mine.Concat(assigned)
             .Where(p => p.Next.DaysUntil <= 0)
-            .Select(p => new TaskItem("pets", $"care:{p.Routine.Id:N}", p.Routine.Name, PetCare.Detail(p), p.Next.Planned ?? p.Next.Ideal, "todo", null,
+            .Select(p => new TaskItem("pets", $"care:{p.Routine.Id:N}", PetCare.Title(p), PetCare.Detail(p), p.Next.Planned ?? p.Next.Ideal, "todo", null,
                 $"#/pets/routine/{p.Routine.Id}", true))
             .ToList();
     }
@@ -35,14 +35,14 @@ public sealed class PetTimelineSource(PetsService pets) : ITimelineSource
         foreach (var p in await pets.PlannedAsync(householdId, ct))
         {
             var day = p.Next.Planned ?? p.Next.Ideal;
-            items.Add(new TimelineItem("pets", $"care:{p.Routine.Id:N}", "care", p.Routine.Name, day.ToDateTime(TimeOnly.MinValue), null, true,
+            items.Add(new TimelineItem("pets", $"care:{p.Routine.Id:N}", "care", PetCare.Title(p), day.ToDateTime(TimeOnly.MinValue), null, true,
                 PetCare.Detail(p), $"#/pets/routine/{p.Routine.Id}", "pets"));
         }
         var shared = await pets.SharedWithYouAsync(householdId, viewerUserId, ct);
         foreach (var p in shared.Assigned)
         {
             var day = p.Next.Planned ?? p.Next.Ideal;
-            items.Add(new TimelineItem("pets", $"care:{p.Routine.Id:N}", "care", p.Routine.Name, day.ToDateTime(TimeOnly.MinValue), null, true,
+            items.Add(new TimelineItem("pets", $"care:{p.Routine.Id:N}", "care", PetCare.Title(p), day.ToDateTime(TimeOnly.MinValue), null, true,
                 PetCare.Detail(p), $"#/pets/routine/{p.Routine.Id}", "pets"));
         }
         var facts = await pets.PetFactsAsync(householdId, ct);
@@ -77,10 +77,17 @@ public static class PetCare
     /// "Mochi · Due today", "2 days overdue", "Mochi, Pepper · Due tomorrow · planned around your trip", "Jordan’s Rex ·
     /// Due today · assigned to you", "Mochi · Due Sat · Jordan’s covering it".
     /// </summary>
+    /// <summary>A feeding names who it's for ("Feed Hopper"); other care keeps its routine's name, with the pets below it.</summary>
+    public static string Title(PlannedRoutine p) => NamesPets(p) ? $"Feed {Whose(p)}" : p.Routine.Name;
+
+    private static bool NamesPets(PlannedRoutine p) => p.Routine.Template == "feed" && p.Routine.Name == "Feed" && p.PetNames.Count > 0;
+
+    private static string Whose(PlannedRoutine p) => p.Owner is { } owner ? $"{owner}’s {string.Join(", ", p.PetNames)}" : string.Join(", ", p.PetNames);
+
     public static string Detail(PlannedRoutine p)
     {
         var parts = new List<string>();
-        if (p.PetNames.Count > 0) parts.Add(p.Owner is { } owner ? $"{owner}’s {string.Join(", ", p.PetNames)}" : string.Join(", ", p.PetNames));
+        if (p.PetNames.Count > 0 && !NamesPets(p)) parts.Add(p.Owner is { } owner ? $"{owner}’s {string.Join(", ", p.PetNames)}" : string.Join(", ", p.PetNames));
         parts.Add(p.Next.Retry ? $"{p.Next.Label} · trying again" : p.Next.Label);
         if (p.Next.AssignedToYou) parts.Add("assigned to you");
         else if (p.Next.AssignedTo is { } name) parts.Add($"{name}’s covering it");

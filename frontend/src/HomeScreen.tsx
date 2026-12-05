@@ -6,7 +6,7 @@ import { formatCents } from './format'
 import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
 import { myCare } from './pets'
-import { Card, CountBubble, ErrorNotice, GearLink, Loading, Notice, Page, PageHeader, Row, Rows } from './ui'
+import { Card, CountBubble, ErrorNotice, GearLink, Loading, Remember, Notice, Page, PageHeader, Row, Rows } from './ui'
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */
 function widgetLine(h: HomeSummary) {
@@ -83,21 +83,23 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
           {online ? <ErrorNotice message={error} onRetry={() => setAgain((n) => n + 1)} /> : <Notice tone="todo">You’re offline. Tasks show once you’re back online.</Notice>}
         </div>
       )}
-      {!tasks && !error && <Loading shape="list" />}
+      {!tasks && !error && <Loading shape="list" id="home.tasks" />}
 
       {/* Anything that needs you, from every app (plan 4.3). Only what's waiting; done things drop off. */}
       {tasks && (
-        <Card title="Tasks">
-          <Rows>
-            {todo.length === 0 ? (
-              <Row icon={icons.tasks} label={<span className="font-semibold">All caught up</span>} hint="Nothing needs you right now" />
-            ) : (
-              todo.map((t) => (
-                <Row key={t.key} icon={taskIcon(t)} label={<span className="font-semibold">{t.title}</span>} hint={t.detail ?? undefined} badge={t.count} href={t.link} />
-              ))
-            )}
-          </Rows>
-        </Card>
+        <Remember id="home.tasks">
+          <Card title="Tasks">
+            <Rows>
+              {todo.length === 0 ? (
+                <Row icon={icons.tasks} label={<span className="font-semibold">All caught up</span>} hint="Nothing needs you right now" />
+              ) : (
+                todo.map((t) => (
+                  <Row key={t.key} icon={taskIcon(t)} label={<span className="font-semibold">{t.title}</span>} hint={t.detail ?? undefined} badge={t.count} href={t.link} />
+                ))
+              )}
+            </Rows>
+          </Card>
+        </Remember>
       )}
 
       {/* A widget per app, two to a row, all the same size (DECISIONS.md 337, 373). Each shows the app's main thing and opens it. */}

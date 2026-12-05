@@ -6,7 +6,8 @@ import { HOME_BACK } from './nav'
 import { age, canCare, day, entryText, fieldCls, go, handlingText, labelCls, myCare, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
 import { CareItem, Chips, Field, LogRow } from './PetsParts'
 import { RoutineScreen } from './PetsRoutine'
-import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, Sections, smallBtn, smallBtnOn } from './ui'
+import { byMonth } from './groups'
 import { AppTasks } from './AppTasks'
 import { GrowthCard, GuideCard, HandlingNote, ImportScreen } from './PetsGrowth'
 import { AwayCard, ShareRequests, SharedByCard, SharingCard } from './PetsSharing'
@@ -414,13 +415,17 @@ function LogScreen({ data, error, run, load }: PetsProps) {
         (data.log.length === 0 ? (
           <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">Nothing logged yet. Mark care done from Care, or log a weight from a pet.</p>
         ) : (
-          <Card>
-            <Rows>
-              {data.log.map((e) => (
-                <LogRow key={e.id} e={e} o={data} run={run} />
-              ))}
-            </Rows>
-          </Card>
+          <Sections sections={byMonth(data.log, (e) => e.on)}>
+            {(list) => (
+              <Card className="mt-0!">
+                <Rows>
+                  {list.map((e) => (
+                    <LogRow key={e.id} e={e} o={data} run={run} />
+                  ))}
+                </Rows>
+              </Card>
+            )}
+          </Sections>
         ))}
     </Page>
   )

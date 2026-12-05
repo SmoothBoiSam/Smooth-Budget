@@ -54,7 +54,24 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
     public async Task<(Household Household, DateOnly Today, BudgetMonthCalendar Calendar)> ContextAsync(Guid householdId, CancellationToken ct)
     {
         var h = await db.Households.SingleAsync(x => x.Id == householdId, ct);
-        return (h, HomeSummaryService.TodayIn(h.TimeZoneId, clock), new BudgetMonthCalendar(h.BudgetMonthStartDay));
+        return (h, HomeSummaryService.TodayIn(h.TimeZoneId, clock), await CalendarAsync(db, h, ct));
+    }
+
+    /// <summary>Paychecks that land early start their month early from this payday on; months before keep their dates.</summary>
+    public static readonly DateOnly EarlyStartsFrom = new(2026, 12, 1);
+
+    /// <summary>
+    /// The household's budget months (DECISIONS.md 377): they start on its start day, or on the day the paycheck due then
+    /// landed, when it came early. The deposit matched to a check (Payday) says when it landed.
+    /// </summary>
+    public static async Task<BudgetMonthCalendar> CalendarAsync(AppDbContext db, Household h, CancellationToken ct)
+    {
+        var early = await db.PayPeriodForecasts.AsNoTracking()
+            .Where(f => f.HouseholdId == h.Id && f.PayDate >= EarlyStartsFrom && f.DepositTransactionId != null)
+            .Join(db.Transactions, f => f.DepositTransactionId, t => t.Id, (f, t) => new { f.PayDate, t.Date })
+            .Where(x => x.Date < x.PayDate)
+            .ToListAsync(ct);
+        return new BudgetMonthCalendar(h.BudgetMonthStartDay, early.GroupBy(x => x.PayDate).ToDictionary(g => g.Key, g => g.Min(x => x.Date)));
     }
 
     /// <summary>Makes sure rows exist up to the current month and closes months past their grace period. Returns the current month's row.</summary>
@@ -66,7 +83,7 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
     {
         var (_, today, calendar) = await ContextAsync(householdId, ct);
         var current = calendar.MonthContaining(today);
-        if (!await NeedsWorkAsync(householdId, current, today, ct))
+        if (!await NeedsWorkAsync(householdId, calendar, current, today, ct))
             return await db.BudgetMonths.SingleAsync(m => m.HouseholdId == householdId && m.StartDate == current.Start, ct);
         BudgetMonth result = null!;
         await InMonthLockAsync(householdId, async () => result = await EnsureCurrentLockedAsync(householdId, today, calendar, current, ct), ct);
@@ -74,7 +91,7 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
     }
 
     /// <summary>Whether a month is missing, has ended without its limits frozen, or is past its grace period and still open.</summary>
-    private async Task<bool> NeedsWorkAsync(Guid householdId, BudgetMonthRange current, DateOnly today, CancellationToken ct)
+    private async Task<bool> NeedsWorkAsync(Guid householdId, BudgetMonthCalendar calendar, BudgetMonthRange current, DateOnly today, CancellationToken ct)
     {
         var months = await db.BudgetMonths.AsNoTracking().Where(m => m.HouseholdId == householdId)
             .Select(m => new
@@ -85,7 +102,17 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
             .ToListAsync(ct);
         if (!months.Any(m => m.StartDate == current.Start) || months.Max(m => m.StartDate) < current.Start)
             return true;
+        if (months.Any(m => m.ClosedUtc == null && !SameDates(calendar, m.StartDate, m.EndDate)))
+            return true;
         return months.Any(m => (m.EndDate < today && !m.Frozen) || (m.ClosedUtc == null && m.EndDate.DayNumber < today.DayNumber - GraceDays));
+    }
+
+    /// <summary>Whether a month's dates are still the calendar's: a paycheck landing early moves them (DECISIONS.md 377).</summary>
+    private static bool SameDates(BudgetMonthCalendar calendar, DateOnly start, DateOnly end)
+    {
+        var label = calendar.LabelOf(start);
+        var range = calendar.MonthOf(label.Year, label.Month);
+        return range.Start == start && range.End == end;
     }
 
     /// <summary>
@@ -122,9 +149,17 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
         }
         else
         {
+            // A paycheck that landed early starts its month that day, and ends the month before the day before; one
+            // matched elsewhere later puts them back (DECISIONS.md 377). A closed month keeps its dates.
+            foreach (var row in rows.Where(r => r.ClosedUtc == null))
+            {
+                var l = calendar.LabelOf(row.StartDate);
+                var range = calendar.MonthOf(l.Year, l.Month);
+                (row.StartDate, row.EndDate) = (range.Start, range.End);
+            }
             // Fill any gap between the last month on record and now (the app wasn't opened for a while).
             var last = rows[^1];
-            var label = calendar.MonthContaining(last.StartDate).Label;
+            var label = calendar.LabelOf(last.StartDate);
             while (rows[^1].StartDate < current.Start)
             {
                 label = label.AddMonths(1);

@@ -5,8 +5,8 @@ import { icons } from './icons'
 import { formatCents, formatDay, formatTime, isMaxed, spendingBar } from './format'
 import { useArrivals, useTween } from './motion'
 import { saved, useOnline, useResume } from './offline'
-import { BackPill, Card, Chevron, Loading, Notice, Pill, Row, Rows } from './ui'
-import { HOME_BACK } from './nav'
+import { BackPill, Card, Chevron, Loading, Remember, Notice, Pill, Row, Rows } from './ui'
+import { HOME_BACK, usePageTitle } from './nav'
 import { MoneyRows } from './Paychecks'
 import { AppTasks } from './AppTasks'
 
@@ -62,6 +62,7 @@ function useShownLeft(s: HomeSummary) {
  * synced at the bottom of its card; notices; the month overview; and a row for each part of Budget, where the tabs were.
  */
 export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
+  usePageTitle('Budget')
   // Opens straight to the last summary saved on this phone, then refreshes it (milestone 10).
   const [summary, setSummary] = useState<HomeSummary | null>(() => saved.home(me.householdId)?.summary ?? null)
   const [savedAt, setSavedAt] = useState<string | null>(null) // set while showing a saved summary because the server can't be reached
@@ -212,7 +213,7 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
           </div>
         )}
 
-        {!summary && !error && <Loading label="Loading Left to Spend" />}
+        {!summary && !error && <Loading label="Loading Left to Spend" id="budget.summary" />}
 
         {/* With the phone offline, the bar at the top already says so (DECISIONS.md 160). This is for a server that can't be reached. */}
         {savedAt && online && (
@@ -227,61 +228,63 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
         )}
 
         {summary && (
-          <Summary
-            summary={summary}
-            stale={!!savedAt}
-            footer={
-              <>
-                {/* With banks connected: one button that has Plaid check them all now (DECISIONS.md 242), at the bottom of the Left to Spend card (337). Pull to refresh stays free. */}
-                {summary.sync.state !== 'none' && online && (
-                  <div className="mt-5 flex flex-col items-center gap-2 border-t border-ink/10 pt-5">
-                    <button
-                      type="button"
-                      onClick={() => void updateBanks()}
-                      disabled={loading}
-                      className="rounded-full neu-sm px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
-                    >
-                      {loading && syncing ? 'Updating…' : 'Update bank data'}
-                    </button>
-                    {checksLeft && checksLeft.per > 0 && (
-                      <div className="w-24" role="img" aria-label={`${checksLeft.left} of ${checksLeft.per} bank updates left this month`}>
-                        <p className="text-center text-[11px] tabular-nums text-ink-faint">
-                          {checksLeft.left} / {checksLeft.per}
-                        </p>
-                        <div className="mt-0.5 h-1 overflow-hidden rounded-full neu-inset">
-                          <div
-                            className={`h-full rounded-full ${checksLeft.left <= checksLeft.per * 0.2 ? 'bg-gold' : 'bg-accent'}`}
-                            style={{ width: `${(checksLeft.left / checksLeft.per) * 100}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                    {bankNote && (
-                      <p role="status" className="max-w-xs text-center text-xs text-ink-soft">
-                        {bankNote}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                <p className={`${summary.sync.state !== 'none' && online ? 'mt-3' : 'mt-5 border-t border-ink/10 pt-4'} text-center text-xs text-ink-faint`}>
-                  {summary.sync.state !== 'none' && summary.sync.lastSyncedUtc
-                    ? `Synced ${formatTime(summary.sync.lastSyncedUtc)}`
-                    : summary.lastUpdatedUtc
-                      ? `Updated ${formatTime(summary.lastUpdatedUtc)}`
-                      : 'No transactions yet'}
-                  {(summary.sync.state === 'none' || !online) && (
-                    <>
-                      {' · '}
-                      <button type="button" onClick={refresh} disabled={loading} className="font-semibold text-accent disabled:opacity-50">
-                        {loading ? 'Syncing…' : 'Refresh'}
+          <Remember id="budget.summary">
+            <Summary
+              summary={summary}
+              stale={!!savedAt}
+              footer={
+                <>
+                  {/* With banks connected: one button that has Plaid check them all now (DECISIONS.md 242), at the bottom of the Left to Spend card (337). Pull to refresh stays free. */}
+                  {summary.sync.state !== 'none' && online && (
+                    <div className="mt-5 flex flex-col items-center gap-2 border-t border-ink/10 pt-5">
+                      <button
+                        type="button"
+                        onClick={() => void updateBanks()}
+                        disabled={loading}
+                        className="rounded-full neu-sm px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
+                      >
+                        {loading && syncing ? 'Updating…' : 'Update bank data'}
                       </button>
-                    </>
+                      {checksLeft && checksLeft.per > 0 && (
+                        <div className="w-24" role="img" aria-label={`${checksLeft.left} of ${checksLeft.per} bank updates left this month`}>
+                          <p className="text-center text-[11px] tabular-nums text-ink-faint">
+                            {checksLeft.left} / {checksLeft.per}
+                          </p>
+                          <div className="mt-0.5 h-1 overflow-hidden rounded-full neu-inset">
+                            <div
+                              className={`h-full rounded-full ${checksLeft.left <= checksLeft.per * 0.2 ? 'bg-gold' : 'bg-accent'}`}
+                              style={{ width: `${(checksLeft.left / checksLeft.per) * 100}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {bankNote && (
+                        <p role="status" className="max-w-xs text-center text-xs text-ink-soft">
+                          {bankNote}
+                        </p>
+                      )}
+                    </div>
                   )}
-                  </p>
-              </>
-            }
-          />
+
+                  <p className={`${summary.sync.state !== 'none' && online ? 'mt-3' : 'mt-5 border-t border-ink/10 pt-4'} text-center text-xs text-ink-faint`}>
+                    {summary.sync.state !== 'none' && summary.sync.lastSyncedUtc
+                      ? `Synced ${formatTime(summary.sync.lastSyncedUtc)}`
+                      : summary.lastUpdatedUtc
+                        ? `Updated ${formatTime(summary.lastUpdatedUtc)}`
+                        : 'No transactions yet'}
+                    {(summary.sync.state === 'none' || !online) && (
+                      <>
+                        {' · '}
+                        <button type="button" onClick={refresh} disabled={loading} className="font-semibold text-accent disabled:opacity-50">
+                          {loading ? 'Syncing…' : 'Refresh'}
+                        </button>
+                      </>
+                    )}
+                    </p>
+                </>
+              }
+            />
+          </Remember>
         )}
 
         {/* Where the tabs were (DECISIONS.md 337, 338): a row for each part of Budget, with what was the Money page in the middle. */}

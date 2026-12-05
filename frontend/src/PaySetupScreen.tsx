@@ -9,10 +9,11 @@ import {
   type StubListItem,
   type StubReview,
 } from './api'
+import { byMonth, byYear } from './groups'
 import { useRemembered } from './offline'
 import { Paychecks } from './Paychecks'
 import { BonusIncome, IncomeCard } from './Income'
-import { Caret, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows } from './ui'
+import { Caret, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows, Sections } from './ui'
 import { BUDGET_BACK } from './nav'
 import { formatCents, formatDay } from './format'
 
@@ -154,6 +155,8 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
         </div>
   )
 
+  // Only the newest month's schedule starts open; the rest are a tap away, by year (DECISIONS.md 380).
+  const newest = months.reduce<ScheduleMonth | null>((a, b) => (!a || b.year * 12 + b.month > a.year * 12 + a.month ? b : a), null)
   if (sub === 'schedules')
     return (
       <Page>
@@ -163,13 +166,19 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
           {months.length === 0 ? (
             <p className="text-sm text-ink-soft">No schedules imported yet.</p>
           ) : (
-            <ul className="mt-3 space-y-3">
-              {months.map((m) => (
-                <li key={`${m.year}-${m.month}`}>
-                  <MonthCard m={m} busy={busy} act={act} onUpdate={pickSchedule} />
-                </li>
-              ))}
-            </ul>
+            <Sections sections={byYear(months, (m) => m.year)} note={(list) => `${list.length} ${list.length === 1 ? 'month' : 'months'}`}>
+              {(list) => (
+                <ul className="space-y-3">
+                  {[...list]
+                    .sort((a, b) => b.year * 12 + b.month - (a.year * 12 + a.month))
+                    .map((m) => (
+                      <li key={`${m.year}-${m.month}`}>
+                        <MonthCard m={m} busy={busy} act={act} onUpdate={pickSchedule} newest={m === newest} />
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </Sections>
           )}
         </div>
       </Page>
@@ -182,24 +191,32 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
         {stubs.length === 0 ? (
           <p className="mt-4 text-sm text-ink-soft">No pay stubs uploaded yet.</p>
         ) : (
-          <ul className="mt-4 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
-            {stubs.map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                <span>
-                  <span className="font-medium">Paid {formatDay(s.payDate)}</span>
-                  <span className="block text-xs text-ink-soft">
-                    {formatDay(s.periodStart)}–{formatDay(s.periodEnd)} · gross {formatCents(s.grossCents)}
-                  </span>
-                </span>
-                <span className="flex items-center gap-3">
-                  <span className="font-semibold tabular-nums">{formatCents(s.netCents)}</span>
-                  <button type="button" aria-label={`Remove the stub paid ${formatDay(s.payDate)}`} onClick={() => void act(() => paydayApi.removeStub(s.id), 'Removed.')} className="text-xs text-danger">
-                    Remove
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <Sections
+            sections={byMonth([...stubs].sort((a, b) => (a.payDate < b.payDate ? 1 : -1)), (s) => s.payDate)}
+            open={2}
+            note={(list) => `${list.length} · ${formatCents(list.reduce((n, s) => n + s.netCents, 0))}`}
+          >
+            {(list) => (
+              <ul className="divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
+                {list.map((s) => (
+                  <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                    <span>
+                      <span className="font-medium">Paid {formatDay(s.payDate)}</span>
+                      <span className="block text-xs text-ink-soft">
+                        {formatDay(s.periodStart)}–{formatDay(s.periodEnd)} · gross {formatCents(s.grossCents)}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <span className="font-semibold tabular-nums">{formatCents(s.netCents)}</span>
+                      <button type="button" aria-label={`Remove the stub paid ${formatDay(s.payDate)}`} onClick={() => void act(() => paydayApi.removeStub(s.id), 'Removed.')} className="text-xs text-danger">
+                        Remove
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Sections>
         )}
       </Page>
     )
@@ -352,11 +369,11 @@ function MonthBody({ m, onOvertime, onPaid, onDropped }: { m: ScheduleMonth; onO
   )
 }
 
-function MonthCard({ m, busy, act, onUpdate }: { m: ScheduleMonth; busy: boolean; act: Act; onUpdate: (e: ChangeEvent<HTMLInputElement>) => void }) {
+function MonthCard({ m, busy, act, onUpdate, newest }: { m: ScheduleMonth; busy: boolean; act: Act; onUpdate: (e: ChangeEvent<HTMLInputElement>) => void; newest: boolean }) {
   const overtime = m.trips.filter((t) => t.overtime).map((t) => t.key)
   const paid = m.entries.filter((e) => e.paid).map((e) => e.key)
   const dropped = m.trips.filter((t) => t.dropped).map((t) => t.key)
-  const [open, setOpen] = useRemembered(`schedule.${m.year}-${m.month}`, true)
+  const [open, setOpen] = useRemembered(`schedule.${m.year}-${m.month}`, newest)
   const save = (reserve: boolean, ot: string[], pe: string[], dr: string[] = dropped) =>
     void act(() => paydayApi.setChoices(m.year, m.month, reserve, ot, pe, dr), 'Saved. The forecast is updated.')
   const flip = (list: string[], key: string) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key])

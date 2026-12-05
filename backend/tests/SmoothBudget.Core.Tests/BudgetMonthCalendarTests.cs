@@ -119,4 +119,25 @@ public class BudgetMonthCalendarTests
         Assert.Equal(1, nov.DaysRemaining(D(2026, 12, 6)));
         Assert.Throws<ArgumentOutOfRangeException>(() => nov.DaysRemaining(D(2026, 12, 7)));
     }
+
+    [Fact]
+    public void A_paycheck_landing_early_starts_its_month_that_day()
+    {
+        // DECISIONS.md 377: the Dec 7 check lands Friday Dec 4.
+        var cal = new BudgetMonthCalendar(7, new Dictionary<DateOnly, DateOnly> { [D(2026, 12, 7)] = D(2026, 12, 4), [D(2026, 12, 22)] = D(2026, 12, 21) });
+        Assert.Equal(new BudgetMonthRange(D(2026, 11, 6), D(2026, 12, 3), D(2026, 11, 1)), cal.MonthContaining(D(2026, 12, 3)));
+        Assert.Equal(new BudgetMonthRange(D(2026, 12, 4), D(2027, 1, 6), D(2026, 12, 1)), cal.MonthContaining(D(2026, 12, 4)));
+        Assert.Equal(D(2026, 12, 1), cal.LabelOf(D(2026, 12, 4)));
+        Assert.Equal(D(2026, 12, 1), cal.LabelOf(D(2026, 12, 7)));
+        // A paycheck that isn't on a month's first day, or that's late or too early, moves nothing.
+        Assert.Equal(D(2026, 12, 4), cal.MonthOf(2026, 12).Start);
+        var late = new BudgetMonthCalendar(7, new Dictionary<DateOnly, DateOnly> { [D(2026, 12, 7)] = D(2026, 12, 8) });
+        Assert.Equal(D(2026, 12, 7), late.MonthOf(2026, 12).Start);
+        var tooEarly = new BudgetMonthCalendar(7, new Dictionary<DateOnly, DateOnly> { [D(2026, 12, 7)] = D(2026, 11, 29) });
+        Assert.Equal(D(2026, 12, 7), tooEarly.MonthOf(2026, 12).Start);
+        // A start day of 1 that lands early starts its month in the calendar month before.
+        var first = new BudgetMonthCalendar(1, new Dictionary<DateOnly, DateOnly> { [D(2026, 12, 1)] = D(2026, 11, 27) });
+        Assert.Equal(D(2026, 12, 1), first.MonthContaining(D(2026, 11, 28)).Label);
+        Assert.Equal(D(2026, 12, 1), first.LabelOf(D(2026, 11, 27)));
+    }
 }

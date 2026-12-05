@@ -1132,4 +1132,48 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         await BalanceAsync(0);
         Assert.Equal(300_00, (await Payday(c)).Checks[0].Plan!.ShortCents);
     }
+
+    [Fact]
+    public async Task A_paycheck_that_lands_early_starts_the_budget_month_that_day()
+    {
+        // DECISIONS.md 377: Saturday Dec 5; the Dec 7 check starts December's budget month.
+        var c = await NewUserAsync(new DateTimeOffset(2026, 12, 5, 19, 0, 0, TimeSpan.Zero));
+        var nov = PayFixtures.Csv.Replace("/2027", "/2026").Replace(",02/", ",11/");
+        Assert.Equal(HttpStatusCode.OK, (await Schedule(c, nov, "schedule.csv", confirm: true)).StatusCode);
+        var check = (await Payday(c)).Checks.Single(x => x.PayDate == new DateOnly(2026, 12, 7));
+        async Task<BudgetMonthDto> Month() => (await c.GetFromJsonAsync<SmoothBudget.Api.Budget.BudgetSummaryDto>("/api/budget/summary", Json))!.BudgetMonth;
+        Assert.Equal((new DateOnly(2026, 11, 6), new DateOnly(2026, 12, 6)), ((await Month()).Start, (await Month()).End));
+
+        var checking = (await (await c.PostAsJsonAsync("/api/accounts", new { name = "Test Checking", type = "Checking", mask = "1111" }, Json)).Content.ReadFromJsonAsync<AccountDto>(Json))!.Id;
+        Guid household, deposit = Guid.NewGuid();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var acct = await db.Accounts.SingleAsync(a => a.Id == checking);
+            household = acct.HouseholdId;
+            db.Transactions.Add(new Transaction
+            {
+                Id = deposit, HouseholdId = household, AccountId = checking, Date = new DateOnly(2026, 12, 5), AmountCents = -check.NetCents,
+                Merchant = "TEST AIRLINE PAYROLL", Description = "TEST AIRLINE PAYROLL", Kind = TransactionKind.Income, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        Assert.True((await Payday(c)).Checks[0] is { IsCurrent: true } now && now.PayDate == new DateOnly(2026, 12, 7));
+
+        // December starts the day it landed, and November ends the day before; the paycheck counts in December.
+        var month = await Month();
+        Assert.Equal((new DateOnly(2026, 12, 5), new DateOnly(2027, 1, 6), "December 2026"), (month.Start, month.End, month.Label));
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var rows = await db.BudgetMonths.Where(m => m.HouseholdId == household).OrderBy(m => m.StartDate).Select(m => new { m.StartDate, m.EndDate }).ToListAsync();
+            Assert.Equal(new DateOnly(2026, 12, 4), rows.Single(r => r.StartDate == new DateOnly(2026, 11, 6)).EndDate);
+
+            // If the deposit turns out not to be the paycheck, the months go back to their usual days.
+            await db.Transactions.Where(t => t.Id == deposit).ExecuteDeleteAsync();
+        }
+        await Payday(c);
+        month = await Month();
+        Assert.Equal((new DateOnly(2026, 11, 6), new DateOnly(2026, 12, 6)), (month.Start, month.End));
+    }
 }

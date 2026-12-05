@@ -134,7 +134,7 @@ public class PetsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal((new DateOnly(2026, 11, 24), PlanFit.Outside, new DateOnly(2026, 11, 27), 2),
             (feed.Next.Ideal, feed.Next.Fit, feed.Next.Planned, feed.Next.DaysOutside));
         var items = (await c.GetFromJsonAsync<TimelineDto>("/api/timeline?from=2026-11-20&to=2026-12-31", Json))!.Items;
-        Assert.Contains(items, i => i.Kind == "care" && i.Title == "Feed" && i.Detail!.Contains("can’t fit around your trips: 2 days late"));
+        Assert.Contains(items, i => i.Kind == "care" && i.Title == "Feed Tofu" && i.Detail!.Contains("can’t fit around your trips: 2 days late"));
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class PetsApiTests(TestApp app) : IClassFixture<TestApp>
         var feed = await AddRoutineAsync(c, Feed(noodle, new DateOnly(2026, 11, 10)));
         Assert.Equal((new DateOnly(2026, 11, 17), -3, "3 days overdue"), (feed.Next.Planned, feed.Next.DaysUntil, feed.Next.Label));
         var task = Assert.Single((await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Source == "pets");
-        Assert.Equal(("Feed", "Spud · 3 days overdue", $"#/pets/routine/{feed.Id}", "todo"), (task.Title, task.Detail, task.Link, task.Status));
+        Assert.Equal(("Feed Spud", "3 days overdue", $"#/pets/routine/{feed.Id}", "todo"), (task.Title, task.Detail, task.Link, task.Status));
 
         // Refused today: try again in 3 days, no early flex. The last feed is still the 10th.
         var refused = (await OkAsync(await c.PostAsJsonAsync("/api/pets/log", new LogRequest(feed.Id, null, "care", Today, "refused", "small rat", null, null, null), Json)))

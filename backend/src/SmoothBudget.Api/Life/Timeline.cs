@@ -156,7 +156,7 @@ public sealed class BillTimelineSource(RecurringService bills) : ITimelineSource
         var items = new List<TimelineItem>();
         foreach (var b in summary.Items.Where(b => b.Status is not ("possiblyCanceled" or "canceled") && b.ReplacedBy is null))
             foreach (var day in Dates(b.Frequency, b.NextExpected, b.DueDay, to).Where(d => d >= from))
-                items.Add(new TimelineItem("budget", $"bill:{b.Key}:{day:yyyy-MM-dd}", "bill", b.Name, day.ToDateTime(TimeOnly.MinValue), null, true,
+                items.Add(new TimelineItem("budget", $"bill:{b.Key}:{day:yyyy-MM-dd}", "bill", $"Bill - {b.Name}", day.ToDateTime(TimeOnly.MinValue), null, true,
                     $"{PayEngine.Dollars(b.AmountCents)} due", "#/budget", "budget"));
         return items;
     }

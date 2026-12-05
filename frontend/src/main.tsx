@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { installPageTransitions } from './motion'
+import { followNavigation } from './nav'
 
 installPageTransitions()
+followNavigation()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

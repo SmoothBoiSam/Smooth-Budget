@@ -99,7 +99,7 @@ public static partial class TransactionEndpoints
             if (from is null || to is null)
             {
                 var h = await db.Households.AsNoTracking().SingleAsync(x => x.Id == householdId, ct);
-                var calendar = new BudgetMonthCalendar(h.BudgetMonthStartDay);
+                var calendar = await Budget.BudgetMonthService.CalendarAsync(db, h, ct);
                 var month = calendar.MonthContaining(HomeSummaryService.TodayIn(h.TimeZoneId, clock));
                 for (var i = 0; i < Math.Clamp(back ?? 0, 0, 120); i++)
                     month = calendar.MonthContaining(month.Start.AddDays(-1));

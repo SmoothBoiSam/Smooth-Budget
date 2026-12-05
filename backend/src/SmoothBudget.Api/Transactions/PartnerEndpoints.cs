@@ -186,7 +186,7 @@ public static class PartnerEndpoints
                 t.CategorySource == CategorySource.User && t.Kind != TransactionKind.PartnerContribution, t.CountsForMonthStart))
             .ToListAsync(ct);
         if (deposits.Count == 0) return [];
-        var previous = new Core.Budgeting.BudgetMonthCalendar(await db.Households.Where(h => h.Id == householdId).Select(h => h.BudgetMonthStartDay).SingleAsync(ct))
+        var previous = (await Budget.BudgetMonthService.CalendarAsync(db, await db.Households.AsNoTracking().SingleAsync(h => h.Id == householdId, ct), ct))
             .MonthContaining(range.Start.AddDays(-1));
         var matched = (await months.ContributionsAsync(householdId, previous, ct)).Where(s => s.MatchedDepositId is not null).Select(s => s.MatchedDepositId!.Value).ToHashSet();
         return Core.Budgeting.PartnerContributions.EarlyCandidates(range, deposits, matched);

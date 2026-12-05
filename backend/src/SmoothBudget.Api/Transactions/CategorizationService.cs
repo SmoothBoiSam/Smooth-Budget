@@ -218,7 +218,7 @@ public class CategorizationService(AppDbContext db, TimeProvider clock)
         if (arrangements.Count == 0)
             return;
         var h = await db.Households.AsNoTracking().SingleAsync(x => x.Id == householdId, ct);
-        var calendar = new BudgetMonthCalendar(h.BudgetMonthStartDay);
+        var calendar = await Budget.BudgetMonthService.CalendarAsync(db, h, ct);
         var today = Home.HomeSummaryService.TodayIn(h.TimeZoneId, clock);
         var from = arrangements.Min(a => a.StartsOn);
         var rows = await db.Transactions

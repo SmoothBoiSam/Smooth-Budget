@@ -15,7 +15,7 @@ The app shows the name **Smooth Life** (the first step toward the apps in "What'
 - Inside an app, a round tasks button at the top right of its home page shows how many of that app's tasks are waiting; it opens them in a sheet, each a tap from where it's done.
 - A gear at the top opens **Settings** for the whole app.
 
-There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level.
+There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level. When a page was opened from somewhere else (a task on Home, say), its pill goes back there instead, named for it. While something loads, three dots hold its place at the size it was last time, so nothing above or below it jumps.
 
 **Budget** (the Budget app's home page):
 - **Left to Spend** for the budget month, with a ring and a cat that shows at a glance how much is left. **Safe to Spend** when checking might not keep up before the next payday. At the bottom of its card: **Update bank data**, which asks Plaid to check every bank now within monthly limits, and when it last synced.
@@ -30,7 +30,8 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
     - Budget settings (the gear): **Extra money**, how the money your pay leaves over after bills, spending and minimums is shared: Auto (the highest-APR card first, then savings goals by how much each still needs) or your own percent for each card, loan and savings account, saved only when they add up to 100%. Each paycheck sends its share, and anything unspent when a month closes is shared the same way. It says when your percentages cost more interest than paying the highest rate first. Also income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
   - **Income:** your paychecks. Import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
     - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
-    - A pay period starts when its paycheck actually lands.
+    - A pay period starts when its paycheck actually lands, and so does a budget month: the paycheck due on its first day that lands early starts it that day.
+    - Pay stubs are listed by month and schedules by year, the newest open.
     - Past and expected income, including bonuses you expect.
   - **Debit:** checking and cash.
   - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in Accounts, where cards and loans are added and edited.
@@ -54,12 +55,12 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - **Care:** routines started from a template (scoop the litter, change the litter, clip nails, feed, vet checkup, monthly meds, or your own), each on a fixed schedule (every N days, weekly, monthly, yearly) or counted from the last time it was done, with leeway early and late.
   - Each is planned on a day you're home, worked out from the trips on your imported schedule: a trip's middle days are away, and its first and last days count as home when you report late enough or are released early enough. When nothing in its window works, it goes to the closest home day and says how late or early that is.
   - Log it **done**, **skipped**, or for a feed **refused** (with what was offered). A refusal doesn't restart the count: the next try is planned a few days on.
-- **Log:** everything done, refused, skipped or noted, newest first. Tap an entry to remove it.
+- **Log:** everything done, refused, skipped or noted, newest first, by month (this month open, the rest a tap away). Tap an entry to remove it.
 - **Settings** (the gear): when a trip's first and last days count as home (report at or after noon, released by 6 PM, by default).
 
 **Days** (Smooth Days), with its own pages under `#/days`:
-- **Agenda:** everything with a date from every app, day by day from today, four weeks at a time: trips (on each of their days, with that day's flights and where you overnight), paydays, bills, card due dates, pet care and birthdays, your own events, and what linked people share with you. Tap anything to open it where it lives.
-- **Day, Week and Month:** a day or a week to scale on a time grid, with each trip as one bar from report to its last arrival and its flights inside at their own times (deadheads lighter, marked DH). Month shades your duty days and shows each trip's legs per day; tap a day to open it. Days remembers the view you picked.
+- **Agenda:** everything with a date from every app, day by day from today, four weeks at a time: trips (on each of their days, with that day's flights and where you overnight), paydays, bills, card due dates, pet care and birthdays, your own events, and what linked people share with you. Bills read "Bill - <name>" and feedings "Feed <pet>". Tap anything to open it where it lives.
+- **Day, Week and Month:** sized to fill the screen, so the page doesn't scroll (the hours scroll inside the grid). A day or a week to scale on a time grid, with each trip as one bar from report to its last arrival and its flights inside at their own times (deadheads lighter, marked DH). Month shades your duty days and shows each trip's legs per day; tap a day to open it. Days remembers the view you picked.
 - **Filters:** show or hide Events, Trips, Money, Pets and People. Kept on this device.
 - **Events:** **Add** one, or tap Add on a day. A name, a time or whole days, a place (with Directions), notes, and a repeat (daily, weekly, every 2 weeks, monthly, yearly, with an optional last day). A change or delete is to every repeat.
   - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before your trips".

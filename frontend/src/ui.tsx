@@ -1,17 +1,24 @@
 // The app's building blocks (DECISIONS.md 187). Every screen is made of these, so cards, rows, notices and buttons look
 // and behave the same everywhere. Neumorphic: everything is the page's own color, raised (neu) or pressed in (neu-inset).
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { confirmStore } from './confirm'
 import { bubbleStyle, bubbleText } from './theme'
 import { formatDay } from './format'
+import { cameFrom, normal, rememberParent, usePageTitle } from './nav'
 
 /** Every screen's frame: one width, one gutter, room above the bottom nav. */
 export function Page({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`mx-auto max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(2.5rem+env(safe-area-inset-bottom))] ${className}`}>{children}</div>
 }
 
-/** The red pill that goes back a level, above a screen's title. */
-export function BackPill({ href, label }: { href: string; label: string }) {
+/**
+ * The red pill that goes back a level, above a screen's title. When another page sent you here (a task on Home, a
+ * link from a different app), it goes back there instead, named for it (DECISIONS.md 381).
+ */
+export function BackPill(usual: { href: string; label: string }) {
+  useEffect(() => rememberParent(usual.href), [usual.href])
+  const from = cameFrom()
+  const { href, label } = from && normal(from.href) !== normal(usual.href) ? from : usual
   return (
     <a href={href} className="neu-sm mb-3 inline-flex items-center gap-1 rounded-full py-1.5 pr-3.5 pl-2.5 text-xs font-semibold text-danger">
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-3.5">
@@ -24,6 +31,7 @@ export function BackPill({ href, label }: { href: string; label: string }) {
 
 /** Every screen's title. A sub-page gets a back pill above it; `action` sits on the right (a small button or link). */
 export function PageHeader({ title, sub, back, action }: { title: ReactNode; sub?: ReactNode; back?: { href: string; label: string }; action?: ReactNode }) {
+  usePageTitle(typeof title === 'string' ? title : null)
   return (
     <header>
       {back && <BackPill {...back} />}
@@ -277,28 +285,106 @@ export function Chevron() {
   )
 }
 
-/**
- * A placeholder in the shape of what's loading (DECISIONS.md 254), so nothing seems to promise cards that never come:
- * "cards", a big card and two rows (Home, Debt, Savings, Income, a Review card); "list", a heading and one list of rows
- * (Budget, the history pages, Friends).
- */
-export function Loading({ label = 'Loading', shape = 'cards' }: { label?: string; shape?: 'cards' | 'list' }) {
+/** Three dots that take turns rising: something's on its way (DECISIONS.md 378). Still dots with reduced motion. */
+export function Dots({ className = '' }: { className?: string }) {
   return (
-    <div role="status" aria-live="polite" className="mt-6 space-y-4">
+    <span aria-hidden className={`dots inline-flex items-center gap-1.5 ${className}`}>
+      <span className="size-2 rounded-full bg-ink-faint" />
+      <span className="size-2 rounded-full bg-ink-faint" />
+      <span className="size-2 rounded-full bg-ink-faint" />
+    </span>
+  )
+}
+
+const RESERVE = 'reserve.'
+
+/** How tall something was the last time it showed on this device, or 0. */
+function reserved(id?: string) {
+  if (!id) return 0
+  try {
+    return Math.max(0, Number(localStorage.getItem(RESERVE + id)) || 0)
+  } catch {
+    return 0
+  }
+}
+
+/**
+ * What shows while something loads (DECISIONS.md 378): a card with three dots, as tall as the thing was the last time it
+ * showed here (given an id, see Remember), so nothing above or below it moves when it comes in. With nothing remembered:
+ * "cards", a big card (Home, Debt, Savings, Income), or "list", a list's worth (Budget, the history pages, Friends).
+ */
+export function Loading({ label = 'Loading', shape = 'cards', id }: { label?: string; shape?: 'cards' | 'list'; id?: string }) {
+  const [height] = useState(() => reserved(id))
+  return (
+    <div role="status" aria-live="polite" className="flow-root" style={{ height: height || undefined }}>
       <span className="sr-only">{label}…</span>
-      {shape === 'list' ? (
-        <>
-          <div className="neu-inset shimmer h-4 w-1/3 rounded-full" />
-          <div className="neu shimmer h-44 rounded-2xl" />
-        </>
-      ) : (
-        <>
-          <div className="neu shimmer h-64 rounded-3xl" />
-          <div className="neu shimmer h-14 rounded-2xl" />
-          <div className="neu shimmer h-14 rounded-2xl" />
-        </>
-      )}
+      <div
+        className={`neu mt-6 flex justify-center rounded-3xl pt-[min(40%,7rem)] ${height ? '' : shape === 'list' ? 'h-44' : 'h-64'}`}
+        style={height ? { height: 'calc(100% - 1.5rem)' } : undefined}
+      >
+        <Dots />
+      </div>
     </div>
+  )
+}
+
+/**
+ * Remembers how tall a thing is on this device (DECISIONS.md 378), so the Loading with the same id keeps its space next
+ * time: nothing above or below it moves when it comes in.
+ */
+export function Remember({ id, children }: { id: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const save = () => {
+      const h = Math.round(el.getBoundingClientRect().height)
+      try {
+        if (h > 0) localStorage.setItem(RESERVE + id, String(h))
+      } catch {
+        // private browsing: nothing is remembered
+      }
+    }
+    const watch = new ResizeObserver(save)
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [id])
+  return (
+    <div ref={ref} className="flow-root">
+      {children}
+    </div>
+  )
+}
+
+/**
+ * A long list in sections (DECISIONS.md 380), each a heading you tap to open or close, with how many it holds. The newest
+ * (the first `open`) start open; the rest start closed, so the page stays short.
+ */
+export function Sections<T>({ sections, open = 1, note, children }: { sections: { key: string; label: string; items: T[] }[]; open?: number; note?: (items: T[]) => string; children: (items: T[]) => ReactNode }) {
+  const [shown, setShown] = useState<Record<string, boolean>>({})
+  return (
+    <>
+      {sections.map((g, n) => {
+        const isOpen = shown[g.key] ?? n < open
+        return (
+          <section key={g.key} className="mt-6">
+            <button
+              type="button"
+              onClick={() => setShown((s) => ({ ...s, [g.key]: !isOpen }))}
+              aria-expanded={isOpen}
+              className="mb-2 flex w-full items-center justify-between gap-3 px-2 text-left text-sm font-semibold text-ink-soft"
+            >
+              <span>{g.label}</span>
+              <span className="flex items-center gap-1.5 text-xs font-medium tabular-nums">
+                {note ? note(g.items) : g.items.length}
+                <Caret open={isOpen} />
+              </span>
+            </button>
+            {isOpen && children(g.items)}
+          </section>
+        )
+      })}
+    </>
   )
 }
 

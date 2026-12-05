@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ApiError, lifeApi, type TimelineItem, type TimelinePart } from './api'
 import { addDays, addMonths, dateOf, dotOf, groupOf, lastDay, rangeOf, shortDay, step, timeText, weekStart, type CalendarView, type Group } from './days'
 import { useResume } from './offline'
-import { ErrorNotice, Loading, smallBtn } from './ui'
+import { Dots, ErrorNotice, smallBtn } from './ui'
 
 // Smooth Days' calendar views (Smooth Life plan 5.2, DECISIONS.md 374-375): a day or a week drawn to scale on a time
 // grid, and a month with your duty days shaded. A trip is one bar from report to its last arrival, with its flights as
@@ -12,6 +12,32 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'Something wen
 
 /** Your own trip (not one someone shares with you): the trips that shade duty days and carry flights. */
 const isMyTrip = (i: TimelineItem) => i.kind === 'trip' && i.source === 'budget'
+
+/**
+ * The calendar fills the screen below where it starts (DECISIONS.md 379): the page doesn't scroll to show the rest of it.
+ * The day and week grids scroll their hours inside it, and the month's weeks share its height. Never under 22rem.
+ */
+function useFill() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = ref.current
+      if (el) setTop(Math.round(el.getBoundingClientRect().top + window.scrollY))
+    }
+    const frame = requestAnimationFrame(measure)
+    const watch = new ResizeObserver(measure)
+    watch.observe(document.body)
+    window.addEventListener('resize', measure)
+    return () => {
+      cancelAnimationFrame(frame)
+      watch.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
+  const style: CSSProperties | undefined = top ? { height: `max(22rem, calc(100dvh - ${top}px - 2.5rem - env(safe-area-inset-bottom)))` } : { height: '65vh' }
+  return { ref, style }
+}
 
 /** Minutes from the day's midnight, clamped to the day: something from before starts at 0, something after ends at 1440. */
 function minutesInto(day: string, iso: string) {
@@ -89,6 +115,7 @@ export function Calendar({
   const items = data?.items.filter((i) => !hidden.includes(groupOf(i))) ?? []
   const today = data?.today ?? ''
   const unit = view === 'day' ? 'day' : view === 'week' ? 'week' : 'month'
+  const { ref: fillRef, style: fillStyle } = useFill()
   return (
     <>
       <div className="mt-5 flex items-center gap-2">
@@ -106,11 +133,18 @@ export function Calendar({
         )}
       </div>
       {error && <ErrorNotice message={error} onRetry={data ? undefined : load} />}
-      {!data && !error && <Loading shape="cards" />}
-      {data && view === 'month' && <MonthGrid from={from} to={to} month={addMonths(focus, 0).slice(0, 7)} items={items} today={today} onOpenDay={onOpenDay} />}
-      {data && view !== 'month' && (
-        <TimeGrid days={view === 'day' ? [from] : Array.from({ length: 7 }, (_, n) => addDays(from, n))} items={items} today={today} onOpenDay={onOpenDay} />
-      )}
+      <div ref={fillRef} style={fillStyle} className="mt-4 flex flex-col">
+        {!data && !error && (
+          <div role="status" aria-live="polite" className="neu flex flex-1 items-center justify-center rounded-3xl">
+            <span className="sr-only">Loading…</span>
+            <Dots />
+          </div>
+        )}
+        {data && view === 'month' && <MonthGrid from={from} to={to} month={addMonths(focus, 0).slice(0, 7)} items={items} today={today} onOpenDay={onOpenDay} />}
+        {data && view !== 'month' && (
+          <TimeGrid days={view === 'day' ? [from] : Array.from({ length: 7 }, (_, n) => addDays(from, n))} items={items} today={today} onOpenDay={onOpenDay} />
+        )}
+      </div>
     </>
   )
 }
@@ -149,7 +183,7 @@ function TimeGrid({ days, items, today, onOpenDay }: { days: string[]; items: Ti
   const allDay = days.map((d) => items.filter((i) => i.allDay && covers(i, d)))
   const shown = one ? 6 : 3
   return (
-    <div className="neu mt-4 overflow-hidden rounded-3xl">
+    <div className="neu flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl">
       {/* Day names (a week's open each day) and the all-day things above the grid. */}
       <div className="flex border-b border-ink/[0.07]">
         <span className="w-10 shrink-0" />
@@ -183,7 +217,7 @@ function TimeGrid({ days, items, today, onOpenDay }: { days: string[]; items: Ti
           </div>
         ))}
       </div>
-      <div ref={scroller} className="max-h-[65vh] overflow-y-auto">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className="relative flex" style={{ height: 24 * hour }}>
           {/* Hours down the side, with a faint line across each. */}
           <div className="relative w-10 shrink-0" aria-hidden>
@@ -274,7 +308,7 @@ function MonthGrid({ from, to, month, items, today, onOpenDay }: { from: string;
   const days: string[] = []
   for (let d = from; d <= to; d = addDays(d, 1)) days.push(d)
   return (
-    <div className="neu mt-4 overflow-hidden rounded-3xl p-2">
+    <div className="neu flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl p-2">
       <div className="grid grid-cols-7 text-center text-[10px] font-semibold text-ink-soft" aria-hidden>
         {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w, n) => (
           <span key={n} className="py-1">
@@ -282,7 +316,7 @@ function MonthGrid({ from, to, month, items, today, onOpenDay }: { from: string;
           </span>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-0.5">
+      <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 gap-0.5">
         {days.map((d) => {
           const here = items.filter((i) => covers(i, d))
           const trips = here.filter(isMyTrip)
@@ -301,7 +335,7 @@ function MonthGrid({ from, to, month, items, today, onOpenDay }: { from: string;
               type="button"
               onClick={() => onOpenDay(d)}
               aria-label={words.join(', ')}
-              className={`flex min-h-[4.75rem] min-w-0 flex-col items-stretch rounded-lg p-0.5 text-left ${duty ? 'bg-accent/10' : ''} ${inMonth ? '' : 'opacity-45'}`}
+              className={`flex min-h-12 min-w-0 flex-col items-stretch overflow-hidden rounded-lg p-0.5 text-left ${duty ? 'bg-accent/10' : ''} ${inMonth ? '' : 'opacity-45'}`}
             >
               <span
                 className={`mx-auto flex size-5 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${d === today ? 'bg-primary text-primary-ink' : ''}`}
