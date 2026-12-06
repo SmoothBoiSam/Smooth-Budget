@@ -46,9 +46,10 @@ public partial class LifeApiTests(TestApp app) : IClassFixture<TestApp>
         var (c, _) = await StartDemoAsync();
         var t = (await c.GetFromJsonAsync<TimelineDto>("/api/timeline?from=2026-11-20&to=2026-12-31", Json))!;
         Assert.Equal((new DateOnly(2026, 11, 20), new DateOnly(2026, 12, 31), new DateOnly(2026, 11, 20)), (t.From, t.To, t.Today));
-        // birthday, care and nohandle: the demo pets; away and event: its Days events (DECISIONS.md 370).
+        // birthday, care and nohandle: the demo pets; away and event: its Days events (DECISIONS.md 370); todo: its to-dos
+        // (DECISIONS.md 384).
         Assert.All(t.Items.Where(i => i.Kind == "bill"), i => Assert.StartsWith("Bill - ", i.Title));
-        Assert.Equal(["away", "bill", "birthday", "card", "care", "event", "nohandle", "payday", "trip"], t.Items.Select(i => i.Kind).Distinct().Order());
+        Assert.Equal(["away", "bill", "birthday", "card", "care", "event", "nohandle", "payday", "todo", "trip"], t.Items.Select(i => i.Kind).Distinct().Order());
         Assert.Equal(t.Items.OrderBy(i => i.Start).Select(i => i.Start), t.Items.Select(i => i.Start));
 
         // Paydays fall on the pay calendar's dates: Nov 22 is a Sunday, so it moves to Monday; Dec 7 stays.

@@ -52,7 +52,7 @@ export function whenText(i: TimelineItem, day: string) {
   return 'All day'
 }
 
-export type Group = 'trips' | 'money' | 'pets' | 'events' | 'people'
+export type Group = 'trips' | 'money' | 'pets' | 'events' | 'todos' | 'people'
 
 /** The filters, each with its dot. The dot is never the only sign: each row says what it is. */
 export const groups: { key: Group; label: string; dot: string }[] = [
@@ -60,6 +60,7 @@ export const groups: { key: Group; label: string; dot: string }[] = [
   { key: 'trips', label: 'Trips', dot: 'bg-accent' },
   { key: 'money', label: 'Money', dot: 'bg-good' },
   { key: 'pets', label: 'Pets', dot: 'bg-gold' },
+  { key: 'todos', label: 'To-dos', dot: 'bg-chart-other' },
   { key: 'people', label: 'People', dot: 'bg-ink-soft' },
 ]
 
@@ -67,6 +68,7 @@ export function groupOf(i: TimelineItem): Group {
   if (i.source === 'people') return 'people'
   if (i.source === 'pets') return 'pets'
   if (i.source === 'days') return 'events'
+  if (i.source === 'quests') return 'todos'
   return i.kind === 'trip' ? 'trips' : 'money'
 }
 

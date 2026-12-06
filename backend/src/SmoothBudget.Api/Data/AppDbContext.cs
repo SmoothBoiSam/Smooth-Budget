@@ -42,6 +42,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CareAssignment> CareAssignments => Set<CareAssignment>();
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
     public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
+    public DbSet<UserTask> UserTasks => Set<UserTask>();
+    public DbSet<TaskSnooze> TaskSnoozes => Set<TaskSnooze>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -230,6 +232,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Name).HasMaxLength(60);
             e.Property(x => x.Template).HasMaxLength(20);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<UserTask>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Title).HasMaxLength(80);
+            e.Property(x => x.Notes).HasMaxLength(500);
+            e.Property(x => x.Repeat).HasMaxLength(16);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<TaskSnooze>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.TaskKey).HasMaxLength(200);
+            e.HasIndex(x => new { x.UserId, x.TaskKey }).IsUnique();
             e.HasIndex(x => x.HouseholdId);
         });
 

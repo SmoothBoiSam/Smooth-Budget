@@ -12,12 +12,14 @@ public sealed class PetCareTaskSource(PetsService pets) : ITaskSource
 {
     public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
     {
-        var mine = (await pets.PlannedAsync(householdId, ct)).Where(p => p.Next.AssignedTo is null);
+        // Yours, care you assigned to a connection (theirs to do, so Quests can show it under For others), and care
+        // assigned to you (from its owner; DECISIONS.md 386).
+        var mine = await pets.PlannedAsync(householdId, ct);
         var assigned = (await pets.SharedWithYouAsync(householdId, viewerUserId, ct)).Assigned;
         return mine.Concat(assigned)
             .Where(p => p.Next.DaysUntil <= 0)
             .Select(p => new TaskItem("pets", $"care:{p.Routine.Id:N}", PetCare.Title(p), PetCare.Detail(p), p.Next.Planned ?? p.Next.Ideal, "todo", null,
-                $"#/pets/routine/{p.Routine.Id}", true))
+                $"#/pets/routine/{p.Routine.Id}", true, AssignedTo: p.Next.AssignedTo, From: p.Next.AssignedToYou ? p.Owner : null))
             .ToList();
     }
 }

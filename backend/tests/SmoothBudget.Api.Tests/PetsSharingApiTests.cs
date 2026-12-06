@@ -185,15 +185,17 @@ public class PetsSharingApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal("Blair", o.Away!.Single().AssignedTo);
         Assert.Equal(HttpStatusCode.NotFound, (await blair.PostAsJsonAsync("/api/pets/assign", assign, Json)).StatusCode);
 
-        // Alex scoops until leaving; from Monday it's Blair's: off Alex's tasks, on Blair's, with Alex's pet named.
+        // Alex scoops until leaving; from Monday it's Blair's: on Alex's tasks only as Blair's (DECISIONS.md 386), on Blair's
+        // from Alex, with Alex's pet named.
         app.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 22, 19, 0, 0, TimeSpan.Zero));
         foreach (var d in new[] { 20, 21, 22 }) await OkAsync(await LogAsync(alex, scoop, new DateOnly(2026, 11, d)));
         app.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 23, 19, 0, 0, TimeSpan.Zero));
         var next = (await OverviewAsync(alex)).Routines.Single().Next;
         Assert.Equal(("Blair", new DateOnly(2026, 11, 23)), (next.AssignedTo, next.Planned));
-        Assert.DoesNotContain((await alex.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Source == "pets");
+        var theirs = Assert.Single((await alex.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Source == "pets");
+        Assert.Equal(("Blair", (string?)null), (theirs.AssignedTo, theirs.From));
         var task = Assert.Single((await blair.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Source == "pets");
-        Assert.Equal(("Scoop the litter", "Alex’s Tofu · Due today · assigned to you"), (task.Title, task.Detail));
+        Assert.Equal(("Scoop the litter", "Alex’s Tofu · Due today · assigned to you", (string?)null, "Alex"), (task.Title, task.Detail, task.AssignedTo, task.From));
         var shared = (await OverviewAsync(blair)).Routines.Single();
         Assert.True(shared.Next.AssignedToYou);
         var timeline = (await blair.GetFromJsonAsync<TimelineDto>("/api/timeline?from=2026-11-23&to=2026-11-30", Json))!.Items;

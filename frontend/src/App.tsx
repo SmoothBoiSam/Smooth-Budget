@@ -14,6 +14,7 @@ import PayTasksScreen from './PayTasksScreen'
 import PaySetupScreen from './PaySetupScreen'
 import PetsApp from './PetsApp'
 import DaysApp from './DaysApp'
+import QuestsApp from './QuestsApp'
 import DebitScreen from './Accounts'
 import SavingsScreen from './SavingsScreen'
 import { inViewTransition, reducedMotion } from './motion'
@@ -24,7 +25,7 @@ import { ConfirmHost, DemoBar, OfflineBar } from './ui'
  * Where you are (DECISIONS.md 337): Home at the bare address; Budget's home page at #/home; Breakdown at #/budget;
  * Settings at #/more. The addresses are older than the names, and are kept so links keep working.
  */
-type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'debt' | 'savings' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend' | 'pets' | 'days'
+type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'debt' | 'savings' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend' | 'pets' | 'days' | 'quests'
 
 const noop = () => undefined
 
@@ -83,6 +84,8 @@ function currentRoute(): Route {
   if (hash === 'pets' || hash.startsWith('pets/') || hash.startsWith('pets?')) return 'pets'
   // Smooth Days, under #/days (DECISIONS.md 370).
   if (hash === 'days' || hash.startsWith('days/') || hash.startsWith('days?')) return 'days'
+  // Smooth Quests, under #/quests (DECISIONS.md 384).
+  if (hash === 'quests' || hash.startsWith('quests/') || hash.startsWith('quests?')) return 'quests'
   if (hash === 'transactions' || hash.startsWith('transactions?')) return 'transactions' // all transactions and search (DECISIONS.md 171, 259)
   if (hash === 'tasks/payday') return 'paytasks'
   if (hash.startsWith('tasks/')) return 'review' // tasks/transactions
@@ -172,6 +175,7 @@ export default function App() {
       {route === 'paysetup' && <PaySetupScreen onSignedOut={signedOut} />}
       {route === 'pets' && <PetsApp onSignedOut={signedOut} />}
       {route === 'days' && <DaysApp onSignedOut={signedOut} />}
+      {route === 'quests' && <QuestsApp onSignedOut={signedOut} />}
       {route === 'friends' && <FriendsScreen onSignedOut={signedOut} />}
       {route === 'friend' && <FriendScreen key={window.location.hash} id={window.location.hash.slice('#/friends/'.length)} onSignedOut={signedOut} />}
       {route === 'more' && <MoreScreen me={me} onChanged={noop} onSignedOut={signedOut} />}

@@ -150,6 +150,19 @@ export const icons = {
       <rect x="14.25" y="21" width="3.5" height="3" rx="1" fill={C.coin} />
     </>,
   ),
+  /** A gold flag on a hilltop: the Quests app. */
+  quests: art(
+    <>
+      {outlined(
+        <>
+          <path d="M3.5 27.5 13 15.5l4.5 5 3.5-4 7.5 11z" fill={C.body} />
+          <rect x="15" y="4" width="2.4" height="17" rx="1.2" fill={C.ring} />
+        </>,
+      )}
+      <path d="M17.2 4.8h8.3l-2.4 3.4 2.4 3.4h-8.3z" fill={C.coin} stroke={C.coinRim} strokeWidth={1} strokeLinejoin="round" />
+      <path d="m10.5 22.5 2.5-3 2 2.2" fill="none" stroke={C.ring} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+    </>,
+  ),
   /** An open notebook: the care log on Pets. */
   log: art(
     <>
@@ -383,7 +396,9 @@ export const icons = {
 
 /** A task's icon, by the app it's from and what it is (Home's Tasks, and each app's tasks button). */
 export const taskIcon = (t: LifeTask) =>
-  t.source === 'pets'
+  t.source === 'quests'
+    ? icons.tasks
+    : t.source === 'pets'
     ? icons.pets
     : t.source === 'people' || t.key.startsWith('money:')
     ? icons.people

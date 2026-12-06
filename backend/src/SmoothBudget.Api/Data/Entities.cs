@@ -882,6 +882,46 @@ public class CalendarEvent
 }
 
 /// <summary>
+/// A to-do you type yourself in Smooth Quests ("Renew passport"; Smooth Life plan 4.3 and 5.3, DECISIONS.md 384). It can
+/// have a due day and repeat from it; a dated one shows on Days. Ticking a repeating one moves it to its next day.
+/// </summary>
+public class UserTask
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public required string Title { get; set; }
+    public string? Notes { get; set; }
+    /// <summary>The day it's due; for a repeating one, the next one to do. Null: whenever.</summary>
+    public DateOnly? Due { get; set; }
+    /// <summary>"none", "daily", "weekly", "biweekly", "monthly" or "yearly", counted from <see cref="RepeatFrom"/>.</summary>
+    public string Repeat { get; set; } = "none";
+    /// <summary>The first day it was due, which its repeats are counted from (a monthly one on the 31st keeps the 31st).</summary>
+    public DateOnly? RepeatFrom { get; set; }
+    /// <summary>A one-off: when it was done (null: still to do). A repeating one: when it was last ticked.</summary>
+    public DateTime? DoneUtc { get; set; }
+    /// <summary>A repeating one: the day it was due before the last tick, so the tick can be undone.</summary>
+    public DateOnly? PreviousDue { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// A task someone put off (plan 5.3, DECISIONS.md 385): kept per person, by the task's source and key, until the day it
+/// comes back. The task itself isn't touched; it shows as snoozed on that person's list until then.
+/// </summary>
+public class TaskSnooze
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid UserId { get; set; }
+    /// <summary>"source:key", as the task list has it ("budget:review").</summary>
+    public required string TaskKey { get; set; }
+    /// <summary>The day it comes back.</summary>
+    public DateOnly Until { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
 /// A person's private calendar feed (Smooth Life plan 5.2, DECISIONS.md 376): the link a phone's calendar subscribes to.
 /// Only a hash of its token is kept, like an invite's, so the link is shown once; a new one replaces it.
 /// </summary>

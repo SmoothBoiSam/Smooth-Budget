@@ -1731,6 +1731,39 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("SweepTasks");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.TaskSnooze", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TaskKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateOnly>("Until")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.HasIndex("UserId", "TaskKey")
+                        .IsUnique();
+
+                    b.ToTable("TaskSnoozes");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.Transaction", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1865,6 +1898,54 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.HasIndex("HouseholdId", "Date");
 
                     b.ToTable("Transactions");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.UserTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DoneUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("Due")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly?>("PreviousDue")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Repeat")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateOnly?>("RepeatFrom")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.ToTable("UserTasks");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -2185,6 +2266,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Navigation("BudgetMonth");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.TaskSnooze", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.Transaction", b =>
                 {
                     b.HasOne("SmoothBudget.Api.Data.Account", "Account")
@@ -2233,6 +2323,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Navigation("Friend");
 
                     b.Navigation("TransferAccount");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.UserTask", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.BudgetMonth", b =>

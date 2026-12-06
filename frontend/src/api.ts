@@ -1746,7 +1746,16 @@ export interface LifeTask {
   link: string
   canTickByHand: boolean
   count: number
+  /** A connection it's assigned to (theirs to do; DECISIONS.md 386). Null: yours. */
+  assignedTo?: string | null
+  /** The connection who assigned it to you. */
+  from?: string | null
+  /** While snoozed: the day it comes back (DECISIONS.md 385). */
+  snoozedUntil?: string | null
 }
+
+/** Yours to do: not assigned to someone else. Home, its widgets and each app's tasks button count only these. */
+export const mine = (t: LifeTask) => !t.assignedTo
 
 export const lifeApi = {
   /** Dates as "2026-12-03"; without them, today and the next 13 days. */
@@ -1758,6 +1767,27 @@ export const lifeApi = {
     return request<Timeline>('GET', `/timeline${s ? `?${s}` : ''}`)
   },
   tasks: () => request<LifeTask[]>('GET', '/tasks'),
+}
+
+// ---- Smooth Quests (DECISIONS.md 384) ----
+
+export type TodoRepeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'
+/** A to-do you typed yourself. `done` is only ever true for a one-off; a repeating one moves to its next day. */
+export type Todo = { id: string; title: string; notes: string | null; due: string | null; repeat: TodoRepeat; done: boolean }
+export type TodoInput = { title: string; notes: string | null; due: string | null; repeat: TodoRepeat }
+
+/** A to-do's id, from its link on the task list ("#/quests/todo/<id>"). */
+export const todoId = (t: LifeTask) => t.link.slice(t.link.lastIndexOf('/') + 1)
+
+export const questsApi = {
+  todo: (id: string) => request<Todo>('GET', `/quests/todos/${id}`),
+  add: (t: TodoInput) => request<Todo>('POST', '/quests/todos', t),
+  update: (id: string, t: TodoInput) => request<Todo>('PUT', `/quests/todos/${id}`, t),
+  remove: (id: string) => request<void>('DELETE', `/quests/todos/${id}`),
+  done: (id: string) => request<Todo>('POST', `/quests/todos/${id}/done`),
+  undo: (id: string) => request<Todo>('POST', `/quests/todos/${id}/undo`),
+  /** Any task, by "source:key": put off until a day, or back now with null. */
+  snooze: (key: string, until: string | null) => request<void>('POST', '/quests/snooze', { key, until }),
 }
 
 // ---- Smooth Pets (DECISIONS.md 340) ----

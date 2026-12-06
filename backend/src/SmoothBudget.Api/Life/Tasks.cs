@@ -17,13 +17,16 @@ public sealed record TaskProgress(int Done, int Total);
 /// </summary>
 /// <param name="Source">The sub app it belongs to ("budget" today).</param>
 /// <param name="Key">Stable within its source.</param>
-/// <param name="Status">"todo" or "done" ("snoozed" comes with Quests).</param>
+/// <param name="Status">"todo", "done", or "snoozed" while the viewer has put it off (DECISIONS.md 385).</param>
 /// <param name="Count">How many things it stands for (purchases to confirm, steps left), for the count bubble.</param>
 /// <param name="CanTickByHand">False when the app ticks it off itself from the data.</param>
-/// <param name="AssignedTo">Who it's for, once tasks can go to a connection (L1b). Null: you.</param>
+/// <param name="AssignedTo">A connection it's assigned to (pet care while you're away): theirs to do, shown so you can
+/// follow it. Null: you.</param>
+/// <param name="From">The connection who assigned it to you. Null: it's your own.</param>
+/// <param name="SnoozedUntil">While snoozed: the day it comes back.</param>
 public sealed record TaskItem(
     string Source, string Key, string Title, string? Detail, DateOnly? Due, string Status, TaskProgress? Progress, string Link,
-    bool CanTickByHand, int Count = 0, string? AssignedTo = null);
+    bool CanTickByHand, int Count = 0, string? AssignedTo = null, string? From = null, DateOnly? SnoozedUntil = null);
 
 /// <summary>A sub app's tasks (plan 4.3).</summary>
 public interface ITaskSource
@@ -31,14 +34,22 @@ public interface ITaskSource
     Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct);
 }
 
-/// <summary>Merges every source's tasks (GET /api/tasks): to-dos first, the soonest due first, then the rest.</summary>
-public sealed class TaskListService(IEnumerable<ITaskSource> sources)
+/// <summary>
+/// Merges every source's tasks (GET /api/tasks): to-dos first, the soonest due first, then the rest. A task the viewer
+/// snoozed shows as snoozed until its day (DECISIONS.md 385).
+/// </summary>
+public sealed class TaskListService(IEnumerable<ITaskSource> sources, AppDbContext db, TimeProvider clock)
 {
     public async Task<List<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
     {
         var all = new List<TaskItem>();
         foreach (var s in sources) all.AddRange(await s.ItemsAsync(householdId, viewerUserId, ct));
-        return all.OrderBy(t => t.Status == "todo" ? 0 : 1).ThenBy(t => t.Due ?? DateOnly.MaxValue).ToList();
+        var today = await Quests.QuestsService.TodayAsync(db, householdId, clock, ct);
+        var snoozed = await db.TaskSnoozes.AsNoTracking().Where(s => s.UserId == viewerUserId && s.Until > today)
+            .ToDictionaryAsync(s => s.TaskKey, s => s.Until, ct);
+        return all
+            .Select(t => t.Status == "todo" && snoozed.TryGetValue($"{t.Source}:{t.Key}", out var until) ? t with { Status = "snoozed", SnoozedUntil = until } : t)
+            .OrderBy(t => t.Status == "todo" ? 0 : t.Status == "snoozed" ? 1 : 2).ThenBy(t => t.Due ?? DateOnly.MaxValue).ToList();
     }
 }
 

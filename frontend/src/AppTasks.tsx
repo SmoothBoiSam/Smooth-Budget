@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { lifeApi, type LifeTask } from './api'
+import { lifeApi, mine, type LifeTask } from './api'
 import { icons, taskIcon } from './icons'
 import { CountBubble, Row, Rows } from './ui'
 
@@ -29,7 +29,7 @@ export function AppTasks({ source, name }: { source: string; name: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [open])
 
-  const todo = tasks?.filter((t) => t.status === 'todo' && t.source === source) ?? []
+  const todo = tasks?.filter((t) => t.status === 'todo' && mine(t) && t.source === source) ?? []
   const count = todo.reduce((n, t) => n + Math.max(t.count, 1), 0)
   if (count === 0) return null
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, lifeApi, petsApi, type HomeSummary, type LifeTask, type Me, type PetsOverview, type Timeline } from './api'
+import { ApiError, api, lifeApi, mine, petsApi, type HomeSummary, type LifeTask, type Me, type PetsOverview, type Timeline } from './api'
 import { addDays, dayLabel, isoDay, lastDay, timeText } from './days'
 import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
@@ -19,8 +19,8 @@ const longToday = () => new Date().toLocaleDateString('en-US', { weekday: 'long'
 /**
  * Home (Smooth Life plan 3, DECISIONS.md 334, 337): the app's front door, at the bare address. Tasks first (everything
  * from every app that needs you), then a widget for each app, half the screen wide, with the one thing that app is
- * about; tapping it opens the app: Budget, Pets (DECISIONS.md 340) and Days (DECISIONS.md 370), which shows what's next
- * today and tomorrow. The gear opens Settings for the whole app.
+ * about; tapping it opens the app: Budget, Pets (DECISIONS.md 340), Days (DECISIONS.md 370), which shows what's next
+ * today and tomorrow, and Quests (DECISIONS.md 384), with your next to-do. The gear opens Settings for the whole app.
  */
 export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
@@ -30,6 +30,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const [soon, setSoon] = useState<Timeline | null>(null)
   const [stamp, setStamp] = useState('') // when it loaded, as "2026-12-04T15:30", for what's still to come
   const [again, setAgain] = useState(0)
+  const [localToday] = useState(() => isoDay(new Date()))
   const online = useOnline()
   useResume(useCallback(() => setAgain((n) => n + 1), []))
 
@@ -66,7 +67,15 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       .catch(() => undefined) // the widget shows its plain line
   }, [me.householdId, onSignedOut, again])
 
-  const todo = tasks?.filter((t) => t.status === 'todo') ?? []
+  // Yours, due this week or with no day (DECISIONS.md 384). Later ones and snoozed ones wait in Quests.
+  const today = soon?.today ?? localToday
+  const weekEnd = addDays(today, 6)
+  const open = tasks?.filter((t) => t.status === 'todo' && mine(t)) ?? []
+  const todo = open.filter((t) => !t.due || t.due <= weekEnd)
+  const later = open.length - todo.length
+  const todos = open.filter((t) => t.source === 'quests')
+  const todosNow = todos.filter((t) => t.due && t.due <= today).length
+  const nextTodo = todos.find((t) => t.due) ?? todos[0]
   const budgetCount = todo.filter((t) => t.source === 'budget').reduce((n, t) => n + Math.max(t.count, 1), 0)
   const petsCount = todo.filter((t) => t.source === 'pets').length
   const nextCare = pets ? myCare(pets)[0] : undefined
@@ -97,6 +106,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                   <Row key={t.key} icon={taskIcon(t)} label={<span className="font-semibold">{t.title}</span>} hint={t.detail ?? undefined} badge={t.count} href={t.link} />
                 ))
               )}
+              {later > 0 && <Row icon={icons.quests} label={<span className="font-semibold">{later} more later</span>} hint="In Quests" href="#/quests" />}
             </Rows>
           </Card>
         </Remember>
@@ -174,6 +184,35 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                   </>
                 ) : (
                   <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing today or tomorrow' : 'Your calendar, with everything in it'}</span>
+                )}
+              </span>
+            </a>
+          </li>
+          <li>
+            <a
+              href="#/quests"
+              aria-label={`Quests${nextTodo ? `, next: ${nextTodo.title}` : ''}${todosNow ? `, ${todosNow} to do` : ''}`}
+              className="neu flex h-full flex-col rounded-3xl p-4"
+            >
+              <span className="flex items-center gap-2">
+                <span className="w-7 shrink-0">{icons.quests}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Quests</span>
+                <CountBubble n={todosNow} small />
+              </span>
+              {/* Your next to-do (plan 5.3), when it's due, and how much is on your list. */}
+              <span className="mt-3 block min-w-0">
+                {nextTodo ? (
+                  <>
+                    <span className="block truncate text-sm font-semibold">{nextTodo.title}</span>
+                    <span className={`block truncate text-xs ${nextTodo.due && nextTodo.due < today ? 'font-semibold text-danger' : 'text-ink-soft'}`}>
+                      {!nextTodo.due ? 'Whenever' : nextTodo.due < today ? 'Overdue' : dayLabel(nextTodo.due, today)}
+                    </span>
+                    <span className="mt-1 block text-xs font-semibold text-ink-soft">
+                      {open.length} {open.length === 1 ? 'task' : 'tasks'} in all
+                    </span>
+                  </>
+                ) : (
+                  <span className="block py-4 text-center text-xs text-ink-soft">{tasks ? 'Add a to-do' : 'Your tasks and to-dos'}</span>
                 )}
               </span>
             </a>

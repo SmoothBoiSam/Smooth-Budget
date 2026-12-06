@@ -50,6 +50,7 @@ public static class DemoMode
             await seeder.SeedHouseholdAsync(household.Id, ct);
             await DemoPets.SeedAsync(db, household, clock, ct); // saved with the people, next
             DemoDays.Seed(db, household, clock);
+            DemoQuests.Seed(db, household, clock);
             await DemoPeople.SeedAsync(db, household, clock, ct);
             await signIn.SignInAsync(user, isPersistent: false); // gone when the browser closes, like the copy a day later
             logs.CreateLogger("Demo").LogInformation("Started a demo copy ({Alive} alive)", alive + 1);
@@ -104,6 +105,8 @@ public static class DemoMode
         await db.ConnectionShares.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareAssignments.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarEvents.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.UserTasks.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.TaskSnoozes.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarFeeds.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareLogs.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareRoutines.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
