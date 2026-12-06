@@ -2162,7 +2162,29 @@ export type TripSummary = {
   status: TripStatus
   dropped: boolean
 }
-export type TripCrewMember = { id: string; name: string; position: string; legs: string; tripsTogether: number }
+/** Your review of someone on one trip (L6). Tags and notes are sealed on the server; only you see them. */
+export type CrewReview = {
+  year: number
+  month: number
+  key: string
+  code: string
+  firstDay: string | null
+  tags: string[]
+  notes: string | null
+  rating: number | null
+  skipped: boolean
+}
+export type TripCrewMember = {
+  id: string
+  name: string
+  position: string
+  legs: string
+  tripsTogether: number
+  /** Your review of them on this trip. */
+  review: CrewReview | null
+  /** Your latest review of them from an earlier trip. */
+  past: CrewReview | null
+}
 export type TripPayInfo = { creditCents: number; overtimeCents: number; boardingCents: number; perDiemCents: number; totalCents: number; tafbMinutes: number; perDiemCentsPerHour: number }
 export type TripInfo = {
   trip: TripSummary
@@ -2185,8 +2207,10 @@ export type FlightsHome = {
   overnights: number
   crew: number
 }
-export type CrewListItem = { id: string; name: string; positions: string; trips: number; last: string | null; next: string | null }
-export type CrewTrip = { year: number; month: number; key: string; code: string; firstDay: string; lastDay: string; position: string; legs: string }
+export type CrewListItem = { id: string; name: string; positions: string; trips: number; last: string | null; next: string | null; tags: string[]; rating: number | null }
+export type CrewTrip = { year: number; month: number; key: string; code: string; firstDay: string; lastDay: string; position: string; legs: string; review: CrewReview | null }
+export type CrewReviewPage = { trip: TripSummary; people: TripCrewMember[]; done: number; quickTags: string[] }
+export type CrewReviewInput = { tags: string[]; notes: string | null; rating: number | null; skipped: boolean }
 export type CrewDetail = { id: string; name: string; trips: CrewTrip[] }
 export type OvernightListItem = { id: string; airport: string; city: string | null; hotel: string | null; nights: number; last: string | null; next: string | null; places: number }
 export type PlaceKind = 'food' | 'coffee' | 'gym' | 'walk' | 'shop' | 'other'
@@ -2241,6 +2265,10 @@ export type FlightStats = {
   crew: StatCount[]
 }
 
+/** A trip's crew review page (L6). */
+export const reviewHref = (t: { year: number; month: number; key: string }) =>
+  `#/flights/review/${t.year}-${String(t.month).padStart(2, '0')}/${encodeURIComponent(t.key)}`
+
 /** A trip's page: its month and its key (which has spaces and a slash, so it's encoded). */
 export const tripHref = (t: { year: number; month: number; key: string }) =>
   `#/flights/trip/${t.year}-${String(t.month).padStart(2, '0')}/${encodeURIComponent(t.key)}`
@@ -2252,6 +2280,12 @@ export const flightsApi = {
   trip: (year: number, month: number, key: string) => request<TripInfo>('GET', `/flights/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
   crew: () => request<CrewListItem[]>('GET', '/flights/crew'),
   crewMember: (id: string) => request<CrewDetail>('GET', `/flights/crew/${id}`),
+  mergeCrew: (id: string, otherId: string) => request<CrewDetail>('POST', `/flights/crew/${id}/merge`, { otherId }),
+  review: (year: number, month: number, key: string) => request<CrewReviewPage>('GET', `/flights/review?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
+  /** Saves a review; an empty one clears it (no content back). */
+  saveReview: (t: { year: number; month: number; key: string }, crewMemberId: string, r: CrewReviewInput) =>
+    request<CrewReview | undefined>('PUT', '/flights/reviews', { year: t.year, month: t.month, key: t.key, crewMemberId, ...r }),
+  skipRest: (t: { year: number; month: number; key: string }) => request<void>('POST', '/flights/review/skip', { year: t.year, month: t.month, key: t.key }),
   overnights: () => request<OvernightListItem[]>('GET', '/flights/overnights'),
   overnight: (id: string) => request<OvernightInfo>('GET', `/flights/overnights/${id}`),
   updateOvernight: (id: string, o: OvernightInput) => request<OvernightInfo>('PUT', `/flights/overnights/${id}`, o),

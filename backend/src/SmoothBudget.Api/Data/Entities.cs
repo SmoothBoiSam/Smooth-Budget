@@ -1033,6 +1033,35 @@ public class TripCrewSeat
     public required string Legs { get; set; }
 }
 
+/// <summary>
+/// Your review of one crew member on one trip (plan 5.4, L6; DECISIONS.md 394): quick tags and notes, sealed together with
+/// the app's key, and an optional private rating from 1 to 5. Skipped means you chose not to; it still counts as done.
+/// Owner-only, like every crew row.
+/// </summary>
+public class CrewReview
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public required string PairingKey { get; set; }
+    public Guid CrewMemberId { get; set; }
+    /// <summary>The tags and notes as JSON, sealed (SecretBox). Null when skipped.</summary>
+    public string? ContentEncrypted { get; set; }
+    public int? Rating { get; set; }
+    public bool Skipped { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>Another name's keyed hash that means this crew member, kept when two entries are merged so later schedules match.</summary>
+public class CrewAlias
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid CrewMemberId { get; set; }
+    public required string NameKey { get; set; }
+}
+
 /// <summary>Flights settings (plan 5.4): how long before report you leave home, for "Leave by".</summary>
 public class FlightSettings
 {

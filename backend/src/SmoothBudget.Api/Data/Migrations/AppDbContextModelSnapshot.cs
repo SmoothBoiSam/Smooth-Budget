@@ -774,6 +774,33 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("ConnectionShares");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.CrewAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CrewMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CrewMemberId");
+
+                    b.HasIndex("HouseholdId", "NameKey")
+                        .IsUnique();
+
+                    b.ToTable("CrewAliases");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.CrewMember", b =>
                 {
                     b.Property<Guid>("Id")
@@ -802,6 +829,54 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("CrewMembers");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.CrewReview", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContentEncrypted")
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<Guid>("CrewMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PairingKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int?>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Skipped")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CrewMemberId");
+
+                    b.HasIndex("HouseholdId", "CrewMemberId");
+
+                    b.HasIndex("HouseholdId", "Year", "Month", "PairingKey", "CrewMemberId")
+                        .IsUnique();
+
+                    b.ToTable("CrewReviews");
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.DebtAccount", b =>
@@ -2472,8 +2547,38 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.CrewAlias", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.CrewMember", null)
+                        .WithMany()
+                        .HasForeignKey("CrewMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.CrewMember", b =>
                 {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.CrewReview", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.CrewMember", null)
+                        .WithMany()
+                        .HasForeignKey("CrewMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("SmoothBudget.Api.Data.Household", null)
                         .WithMany()
                         .HasForeignKey("HouseholdId")

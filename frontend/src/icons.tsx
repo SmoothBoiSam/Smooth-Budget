@@ -422,6 +422,8 @@ export const icons = {
 export const taskIcon = (t: LifeTask) =>
   t.source === 'quests'
     ? icons.tasks
+    : t.source === 'flights'
+    ? icons.plane
     : t.source === 'pets'
     ? icons.pets
     : t.source === 'people' || t.key.startsWith('money:')

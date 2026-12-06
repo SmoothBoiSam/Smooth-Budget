@@ -27,6 +27,29 @@ public static class FlightsEndpoints
         g.MapGet("/crew/{id:guid}", async (Guid id, HttpContext ctx, FlightsService f, CancellationToken ct) =>
             await f.CrewMemberAsync(ctx.User.HouseholdId(), id, ct) is { } c ? Results.Ok(c) : Results.NotFound());
 
+        // Crew review (L6): a trip's review page, saving one person's review, skipping the rest, and merging two entries.
+        g.MapGet("/review", async (int year, int month, string key, HttpContext ctx, CrewReviewService r, CancellationToken ct) =>
+            await r.PageAsync(ctx.User.HouseholdId(), year, month, key, ct) is { } p ? Results.Ok(p) : Results.NotFound());
+
+        g.MapPut("/reviews", async (CrewReviewRequest req, HttpContext ctx, CrewReviewService r, CancellationToken ct) =>
+        {
+            var (found, problem, review) = await r.SaveAsync(ctx.User.HouseholdId(), req, ct);
+            return !found ? Results.NotFound()
+                : problem is not null ? Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest)
+                : review is null ? Results.NoContent() : Results.Ok(review);
+        });
+
+        g.MapPost("/review/skip", async (TripRefRequest req, HttpContext ctx, CrewReviewService r, CancellationToken ct) =>
+            await r.SkipRestAsync(ctx.User.HouseholdId(), req, ct) ? Results.NoContent() : Results.NotFound());
+
+        g.MapPost("/crew/{id:guid}/merge", async (Guid id, CrewMergeRequest req, HttpContext ctx, CrewReviewService r, FlightsService f, CancellationToken ct) =>
+        {
+            var (found, problem) = await r.MergeAsync(ctx.User.HouseholdId(), id, req.OtherId, ct);
+            return !found ? Results.NotFound()
+                : problem is not null ? Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest)
+                : Results.Ok(await f.CrewMemberAsync(ctx.User.HouseholdId(), id, ct));
+        });
+
         g.MapGet("/overnights", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.OvernightsAsync(ctx.User.HouseholdId(), ct)));
 
         g.MapGet("/overnights/{id:guid}", async (Guid id, HttpContext ctx, FlightsService f, CancellationToken ct) =>

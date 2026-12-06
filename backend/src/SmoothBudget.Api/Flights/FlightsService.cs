@@ -15,7 +15,9 @@ public sealed record LegDto(
 public sealed record OvernightRefDto(Guid Id, string Airport, string? City, string? Hotel, int? LayoverMinutes);
 public sealed record TripDayDto(
     DateOnly Date, string Report, string Release, int DutyMinutes, int BlockMinutes, int CreditMinutes, IReadOnlyList<LegDto> Legs, OvernightRefDto? Overnight);
-public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether);
+/// <param name="Review">Your review of them on this trip.</param>
+/// <param name="Past">Your latest review of them from an earlier trip (L6): "You flew with them in March".</param>
+public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether, CrewReviewDto? Review = null, CrewReviewDto? Past = null);
 public sealed record TripPayDto(long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long TotalCents, int TafbMinutes, long PerDiemCentsPerHour);
 /// <param name="Status">"upcoming", "now" or "done", from the household's clock.</param>
 public sealed record TripSummaryDto(
@@ -29,8 +31,10 @@ public sealed record FlightsHomeDto(
     bool HasSchedule, TripSummaryDto? Now, TripDayDto? Today, TripSummaryDto? Next, int? MinutesToReport, string? LeaveBy, int? LeaveMinutes,
     int Overnights, int Crew);
 public sealed record FlightSettingsRequest(int? LeaveMinutes);
-public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int Trips, DateOnly? Last, DateOnly? Next);
-public sealed record CrewTripDto(int Year, int Month, string Key, string Code, DateOnly FirstDay, DateOnly LastDay, string Position, string Legs);
+/// <param name="Tags">From your latest review of them.</param>
+/// <param name="Rating">Your latest rating of them.</param>
+public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int Trips, DateOnly? Last, DateOnly? Next, IReadOnlyList<string> Tags, int? Rating);
+public sealed record CrewTripDto(int Year, int Month, string Key, string Code, DateOnly FirstDay, DateOnly LastDay, string Position, string Legs, CrewReviewDto? Review);
 public sealed record CrewDetailDto(Guid Id, string Name, IReadOnlyList<CrewTripDto> Trips);
 public sealed record OvernightListItemDto(Guid Id, string Airport, string? City, string? Hotel, int Nights, DateOnly? Last, DateOnly? Next, int Places);
 public sealed record PlaceDto(Guid Id, string Name, string Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
@@ -143,7 +147,7 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
 
         var airports = t.Pairing.Days.SelectMany(d => d.Legs).SelectMany(l => new[] { l.Origin, l.Destination })
             .Select(a => a.ToUpperInvariant()).Distinct().Select(Where).ToList();
-        return new TripDto(Summary(t, now), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, year, month, key, ct),
+        return new TripDto(Summary(t, now), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, t, trips, ct),
             new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, t.Pairing.TafbMinutes, c.Rules.PerDiemCentsPerHour),
             airports);
     }
@@ -172,7 +176,11 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
     {
         await db.TripCrewSeats.Where(s => s.HouseholdId == householdId && s.Year == parsed.Year && s.Month == parsed.Month).ExecuteDeleteAsync(ct);
         if (parsed.Crew.Count == 0) return;
-        var byKey = await db.CrewMembers.Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.NameKey, ct);
+        var members = await db.CrewMembers.Where(c => c.HouseholdId == householdId).ToListAsync(ct);
+        var byKey = members.ToDictionary(c => c.NameKey);
+        // A name merged into someone else (L6) means them.
+        foreach (var a in await db.CrewAliases.AsNoTracking().Where(a => a.HouseholdId == householdId).ToListAsync(ct))
+            if (members.FirstOrDefault(m => m.Id == a.CrewMemberId) is { } same) byKey.TryAdd(a.NameKey, same);
         var now = clock.GetUtcNow().UtcDateTime;
         foreach (var trip in parsed.Crew.Where(c => parsed.Pairings.Any(p => p.Key == c.PairingKey)))
             foreach (var person in trip.Seats.GroupBy(s => CrewNames.Normal(s.Name)))
@@ -208,8 +216,10 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         return (await q.ToListAsync(ct)).ToDictionary(c => c.Id, c => secrets.Decrypt(c.NameEncrypted));
     }
 
-    private async Task<List<TripCrewDto>> CrewOnAsync(Guid householdId, int year, int month, string key, CancellationToken ct)
+    /// <summary>Who's on a trip, each with your review from this trip and your latest from an earlier one.</summary>
+    internal async Task<List<TripCrewDto>> CrewOnAsync(Guid householdId, FlownTrip trip, IReadOnlyList<FlownTrip> trips, CancellationToken ct)
     {
+        var (year, month, key) = (trip.Year, trip.Month, trip.Pairing.Key);
         var seats = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId && s.Year == year && s.Month == month && s.PairingKey == key).ToListAsync(ct);
         if (seats.Count == 0) return [];
         var ids = seats.Select(s => s.CrewMemberId).Distinct().ToList();
@@ -217,8 +227,38 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var together = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId && ids.Contains(s.CrewMemberId))
             .Select(s => new { s.CrewMemberId, s.Year, s.Month, s.PairingKey }).Distinct().GroupBy(s => s.CrewMemberId)
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var reviews = await ReviewsAsync(householdId, ids, trips, ct);
+        CrewReviewDto? Mine(Guid id) => reviews.FirstOrDefault(r => r.MemberId == id && r.Review.Year == year && r.Review.Month == month && r.Review.Key == key)?.Review;
+        CrewReviewDto? Past(Guid id) => reviews.Where(r => r.MemberId == id && !r.Review.Skipped && r.Order < trip.FirstDay).MaxBy(r => r.Order)?.Review;
         return seats.OrderBy(s => PositionOrder(s.Position)).ThenBy(s => s.Legs)
-            .Select(s => new TripCrewDto(s.CrewMemberId, names.GetValueOrDefault(s.CrewMemberId, "?"), s.Position, s.Legs, together.GetValueOrDefault(s.CrewMemberId))).ToList();
+            .Select(s => new TripCrewDto(s.CrewMemberId, names.GetValueOrDefault(s.CrewMemberId, "?"), s.Position, s.Legs, together.GetValueOrDefault(s.CrewMemberId),
+                Mine(s.CrewMemberId), Past(s.CrewMemberId))).ToList();
+    }
+
+    /// <summary>A review, opened, with whose it is and the day its trip started (for ordering).</summary>
+    internal sealed record OpenReview(Guid MemberId, CrewReviewDto Review, DateOnly Order);
+
+    /// <summary>Your reviews of these people (all, when null), opened. A trip no longer in your schedules keeps its review, ordered by its month.</summary>
+    internal async Task<List<OpenReview>> ReviewsAsync(Guid householdId, IEnumerable<Guid>? only, IReadOnlyList<FlownTrip> trips, CancellationToken ct)
+    {
+        var q = db.CrewReviews.AsNoTracking().Where(r => r.HouseholdId == householdId);
+        if (only is not null)
+        {
+            var ids = only.ToList();
+            q = q.Where(r => ids.Contains(r.CrewMemberId));
+        }
+        var byKey = trips.ToDictionary(t => (t.Year, t.Month, t.Pairing.Key));
+        return (await q.ToListAsync(ct)).Select(r =>
+        {
+            var t = byKey.GetValueOrDefault((r.Year, r.Month, r.PairingKey));
+            return new OpenReview(r.CrewMemberId, Open(r, t), t?.FirstDay ?? new DateOnly(r.Year, r.Month, 1));
+        }).ToList();
+    }
+
+    internal CrewReviewDto Open(CrewReview r, FlownTrip? t)
+    {
+        var content = r.ContentEncrypted is { } sealedText ? CrewReviewService.Unseal(secrets.Decrypt(sealedText)) : new ReviewContent([], null);
+        return new CrewReviewDto(r.Year, r.Month, r.PairingKey, t?.Pairing.Code ?? r.PairingKey.Split(' ')[0], t?.FirstDay, content.Tags, content.Notes, r.Rating, r.Skipped);
     }
 
     public static int PositionOrder(string p) => p switch { "CA" => 0, "FO" => 1, "FA" => 2, "FF" => 3, _ => 4 };
@@ -229,11 +269,14 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var seats = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId).ToListAsync(ct);
         var names = await NamesAsync(householdId, null, ct);
         var today = DateOnly.FromDateTime(await NowLocalAsync(householdId, ct));
+        var reviews = (await ReviewsAsync(householdId, null, trips.Values.ToList(), ct)).Where(r => !r.Review.Skipped).ToLookup(r => r.MemberId);
         return seats.GroupBy(s => s.CrewMemberId).Where(g => names.ContainsKey(g.Key)).Select(g =>
         {
+            var latest = reviews[g.Key].OrderByDescending(r => r.Order).ToList();
             var days = g.Select(s => trips.GetValueOrDefault((s.Year, s.Month, s.PairingKey))).Where(t => t is not null).Select(t => t!).DistinctBy(t => (t.Year, t.Month, t.Pairing.Key)).ToList();
             return new CrewListItemDto(g.Key, names[g.Key], string.Join(", ", g.Select(s => s.Position).Distinct().OrderBy(PositionOrder)), days.Count,
-                days.Where(t => t.FirstDay <= today).Select(t => (DateOnly?)t.LastDay).Max(), days.Where(t => t.FirstDay > today).Select(t => (DateOnly?)t.FirstDay).Min());
+                days.Where(t => t.FirstDay <= today).Select(t => (DateOnly?)t.LastDay).Max(), days.Where(t => t.FirstDay > today).Select(t => (DateOnly?)t.FirstDay).Min(),
+                latest.FirstOrDefault(r => r.Review.Tags.Count > 0)?.Review.Tags ?? [], latest.FirstOrDefault(r => r.Review.Rating is not null)?.Review.Rating);
         }).OrderByDescending(c => c.Trips).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -241,10 +284,14 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
     {
         var names = await NamesAsync(householdId, [id], ct);
         if (!names.TryGetValue(id, out var name)) return null;
-        var trips = (await TripsAsync(householdId, ct)).ToDictionary(t => (t.Year, t.Month, t.Pairing.Key));
+        var all = await TripsAsync(householdId, ct);
+        var trips = all.ToDictionary(t => (t.Year, t.Month, t.Pairing.Key));
         var seats = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId && s.CrewMemberId == id).ToListAsync(ct);
+        var reviews = await ReviewsAsync(householdId, [id], all, ct);
         var list = seats.Select(s => (s, t: trips.GetValueOrDefault((s.Year, s.Month, s.PairingKey)))).Where(x => x.t is not null)
-            .Select(x => new CrewTripDto(x.s.Year, x.s.Month, x.s.PairingKey, x.t!.Pairing.Code, x.t.FirstDay, x.t.LastDay, x.s.Position, x.s.Legs))
+            .DistinctBy(x => (x.s.Year, x.s.Month, x.s.PairingKey))
+            .Select(x => new CrewTripDto(x.s.Year, x.s.Month, x.s.PairingKey, x.t!.Pairing.Code, x.t.FirstDay, x.t.LastDay, x.s.Position, x.s.Legs,
+                reviews.FirstOrDefault(r => r.Review.Year == x.s.Year && r.Review.Month == x.s.Month && r.Review.Key == x.s.PairingKey)?.Review))
             .OrderByDescending(x => x.FirstDay).ToList();
         return new CrewDetailDto(id, name, list);
     }

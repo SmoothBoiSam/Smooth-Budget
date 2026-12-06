@@ -4,8 +4,11 @@ import {
   ApiError,
   flightsApi,
   tripHref,
+  reviewHref,
   type CrewDetail,
   type CrewListItem,
+  type CrewReview,
+  type CrewReviewPage,
   type FlightLeg,
   type FlightStats,
   type FlightsHome,
@@ -18,8 +21,10 @@ import {
   type TripDay,
   type TripInfo,
   type TripMonth,
+  type TripCrewMember,
   type TripSummary,
 } from './api'
+import { AppTasks } from './AppTasks'
 import { ask } from './confirm'
 import { shortDay } from './days'
 import FlightsMap, { type MapLine, type MapPin, type Spot } from './FlightsMap'
@@ -31,8 +36,9 @@ import { fieldCls } from './pets'
 import { Chips, Field } from './PetsParts'
 import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, sheetCls, smallBtn, smallBtnOn } from './ui'
 
-// Smooth Flights (Smooth Life plan 5.4, L5; DECISIONS.md 390–393): your trips with their days, legs, overnights, crew and
-// pay; overnight pages kept across trips; the crew you've flown with; and Stats. Maps use MapLibre (D9).
+// Smooth Flights (Smooth Life plan 5.4, L5 and L6; DECISIONS.md 390–395): your trips with their days, legs, overnights, crew
+// and pay; overnight pages kept across trips; the crew you've flown with and your reviews of them; and Stats. Maps use
+// MapLibre (D9).
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -76,6 +82,10 @@ export default function FlightsApp({ onSignedOut }: { onSignedOut: () => void })
     const [y, m] = a.split('-').map(Number)
     return <TripScreen key={hash} year={y} month={m} tripKey={decodeURIComponent(b)} onSignedOut={onSignedOut} />
   }
+  if (page === 'review' && a && b) {
+    const [y, m] = a.split('-').map(Number)
+    return <ReviewScreen key={hash} year={y} month={m} tripKey={decodeURIComponent(b)} onSignedOut={onSignedOut} />
+  }
   if (page === 'crew' && a) return <CrewScreen key={a} id={a} onSignedOut={onSignedOut} />
   if (page === 'crew') return <CrewListScreen onSignedOut={onSignedOut} />
   if (page === 'overnight' && a) return <OvernightScreen key={a} id={a} onSignedOut={onSignedOut} />
@@ -103,12 +113,15 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
         title="Flights"
         back={HOME_BACK}
         action={
-          <a href="#/flights/settings" aria-label="Flights settings" className="neu-sm flex size-9 items-center justify-center rounded-full text-ink-soft">
+          <span className="flex items-center gap-3">
+            <AppTasks source="flights" name="Flights" />
+            <a href="#/flights/settings" aria-label="Flights settings" className="neu-sm flex size-9 items-center justify-center rounded-full text-ink-soft">
             <svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
             </svg>
           </a>
+          </span>
         }
       />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
@@ -424,23 +437,38 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
       ))}
 
       {trip.crew.length > 0 && (
-        <Card title="Who you're flying with">
-          <Rows>
+        <Card
+          title={t.status === 'upcoming' ? "Who you're flying with" : 'Who you flew with'}
+          action={
+            t.status !== 'upcoming' ? (
+              <a href={reviewHref(t)} className="text-xs font-semibold text-accent">
+                {trip.crew.every((c) => c.review) ? 'Your reviews' : 'Review your crew'}
+              </a>
+            ) : undefined
+          }
+        >
+          <ul className="divide-y divide-ink/[0.06]">
             {trip.crew.map((c) => (
-              <Row
-                key={`${c.id}-${c.position}`}
-                label={
-                  <span>
-                    <span className="mr-2 inline-block w-6 text-xs font-bold text-ink-soft">{c.position}</span>
-                    <span className="font-semibold">{c.name}</span>
+              <li key={`${c.id}-${c.position}`}>
+                <a href={`#/flights/crew/${c.id}`} className="flex items-start gap-3 px-5 py-3.5">
+                  <span className="mt-0.5 w-7 shrink-0 text-xs font-bold text-ink-soft">{c.position}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="font-semibold">{c.name}</span>
+                      {c.review?.rating ? <Stars value={c.review.rating} /> : null}
+                    </span>
+                    <span className="block text-xs text-ink-soft">
+                      {legsText(c.legs, trip.days)}
+                      {c.tripsTogether > 1 ? ` · ${c.tripsTogether} trips together` : ''}
+                    </span>
+                    {c.review && !c.review.skipped && reviewText(c.review) && <span className="mt-1 block text-xs">{reviewText(c.review)}</span>}
+                    {!c.review && c.past && <PastNote past={c.past} />}
                   </span>
-                }
-                hint={`${legsText(c.legs, trip.days)}${c.tripsTogether > 1 ? ` · ${c.tripsTogether} trips together` : ''}`}
-                href={`#/flights/crew/${c.id}`}
-              />
+                </a>
+              </li>
             ))}
-          </Rows>
-          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only you can see these names. They're never shared.</p>
+          </ul>
+          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only you can see these names and your notes. They're never shared.</p>
         </Card>
       )}
 
@@ -496,7 +524,36 @@ function TripDayCard({ day, isToday }: { day: TripDay; isToday: boolean }) {
   )
 }
 
-// ---------------------------------------------------------------- crew (owner-only)
+// ---------------------------------------------------------------- crew (owner-only) and crew review (L6)
+
+/** Filled stars for a rating, the rest faint. */
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="whitespace-nowrap text-gold-ink" role="img" aria-label={`${value} of 5 stars`}>
+      {'★'.repeat(value)}
+      <span className="text-ink/20">{'★'.repeat(5 - value)}</span>
+    </span>
+  )
+}
+
+/** "Great to fly with · Knows every diner." */
+const reviewText = (r: CrewReview) => [...r.tags, r.notes].filter(Boolean).join(' · ')
+
+/** Your notes from an earlier trip: "Thu, Dec 3: Great to fly with · Knows every diner." */
+function PastNote({ past }: { past: CrewReview }) {
+  return (
+    <span className="mt-1 block rounded-xl bg-gold/15 px-2.5 py-1.5 text-xs text-ink">
+      <span className="font-semibold">Flew together {past.firstDay ? shortDay(past.firstDay) : past.code}</span>
+      {past.rating ? (
+        <>
+          {' '}
+          <Stars value={past.rating} />
+        </>
+      ) : null}
+      {reviewText(past) && <span className="block text-ink-soft">{reviewText(past)}</span>}
+    </span>
+  )
+}
 
 function CrewListScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [crew, setCrew] = useState<CrewListItem[] | null>(null)
@@ -524,11 +581,17 @@ function CrewListScreen({ onSignedOut }: { onSignedOut: () => void }) {
               <Row
                 key={c.id}
                 icon={icons.people}
-                label={<span className="font-semibold">{c.name}</span>}
+                label={
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-semibold">{c.name}</span>
+                    {c.rating ? <Stars value={c.rating} /> : null}
+                  </span>
+                }
                 hint={[
                   c.positions,
                   `${c.trips} ${c.trips === 1 ? 'trip' : 'trips'}`,
                   c.next ? `next ${shortDay(c.next)}` : c.last ? `last ${shortDay(c.last)}` : null,
+                  c.tags.slice(0, 2).join(', ') || null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -536,7 +599,7 @@ function CrewListScreen({ onSignedOut }: { onSignedOut: () => void }) {
               />
             ))}
           </Rows>
-          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only names, never employee numbers. Only you can see them.</p>
+          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only names, never employee numbers. Only you can see them, and your notes.</p>
         </Card>
       )}
     </Page>
@@ -546,11 +609,16 @@ function CrewListScreen({ onSignedOut }: { onSignedOut: () => void }) {
 function CrewScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
   const [person, setPerson] = useState<CrewDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [merging, setMerging] = useState(false)
   const fail = useFail(onSignedOut, setError)
   const load = useCallback(() => flightsApi.crewMember(id).then(setPerson).catch(fail), [id, fail])
   useEffect(() => {
     void load()
   }, [load])
+  const [today] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  })
 
   return (
     <Page>
@@ -559,15 +627,311 @@ function CrewScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
       {!person && !error && <Loading label="Loading" shape="list" />}
       {person && (
         <Card title="Trips together">
-          <Rows>
-            {person.trips.map((t) => (
-              <Row key={`${t.year}-${t.month}-${t.key}-${t.position}`} icon={icons.plane} label={<span className="font-semibold">{t.code}</span>} hint={`${dayRange(t.firstDay, t.lastDay)} · ${t.position}`} href={tripHref(t)} />
-            ))}
-          </Rows>
-          <p className="px-5 pb-4 text-[11px] text-ink-soft">Notes, tags and ratings for crew come in a later update.</p>
+          <ul className="divide-y divide-ink/[0.06]">
+            {person.trips.map((t) => {
+              const r = t.review
+              const started = t.firstDay <= today
+              return (
+                <li key={`${t.year}-${t.month}-${t.key}`} className="px-5 py-3.5">
+                  <a href={tripHref(t)} className="flex items-center gap-3">
+                    <span className="w-6 shrink-0">{icons.plane}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">{t.code}</span>
+                      <span className="block text-xs text-ink-soft">
+                        {dayRange(t.firstDay, t.lastDay)} · {t.position}
+                      </span>
+                    </span>
+                    {r?.rating ? <Stars value={r.rating} /> : null}
+                  </a>
+                  {started && (
+                    <p className="mt-1.5 pl-9 text-xs">
+                      {r && !r.skipped && reviewText(r) && <span className="block text-ink">{reviewText(r)}</span>}
+                      {r?.skipped && <span className="text-ink-soft">Skipped · </span>}
+                      <a href={reviewHref(t)} className="font-semibold text-accent">
+                        {r && !r.skipped ? 'Edit your notes' : 'Write a review'}
+                      </a>
+                    </p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
         </Card>
       )}
+      {person && (
+        <div className="mt-4 px-1">
+          <button type="button" className="text-sm font-semibold text-accent" onClick={() => setMerging(true)}>
+            Same person as someone else?
+          </button>
+          <p className="mt-1 text-xs text-ink-soft">If a name is spelled two ways, merge them: their trips and notes come here, and later schedules match both.</p>
+        </div>
+      )}
+      {person && merging && (
+        <MergeSheet
+          person={person}
+          onClose={() => setMerging(false)}
+          onMerged={(p) => {
+            setPerson(p)
+            setMerging(false)
+          }}
+          onError={fail}
+        />
+      )}
     </Page>
+  )
+}
+
+/** Picks another entry for the same person and merges it into this one (it can't be split again). */
+function MergeSheet({ person, onClose, onMerged, onError }: { person: CrewDetail; onClose: () => void; onMerged: (p: CrewDetail) => void; onError: (e: unknown) => void }) {
+  const [crew, setCrew] = useState<CrewListItem[] | null>(null)
+  const [find, setFind] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    flightsApi.crew().then(setCrew).catch(onError)
+  }, [onError])
+  const others = (crew ?? []).filter((c) => c.id !== person.id && c.name.toLowerCase().includes(find.trim().toLowerCase()))
+
+  async function merge(other: CrewListItem) {
+    if (!(await ask(`Merge ${other.name} into ${person.name}? Their trips and notes move here, and this can't be undone.`, { yes: 'Merge' }))) return
+    setBusy(true)
+    try {
+      onMerged(await flightsApi.mergeCrew(person.id, other.id))
+    } catch (e) {
+      onError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
+      <div className={sheetCls} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Merge into ${person.name}`}>
+        <h2 className="text-lg font-bold">Who else is {person.name}?</h2>
+        <input className={`${fieldCls} mt-3`} value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search names" aria-label="Search names" />
+        {!crew && <Loading label="Loading crew" shape="list" />}
+        {crew && others.length === 0 && <p className="mt-4 text-sm text-ink-soft">No one else{find.trim() ? ' by that name' : ''}.</p>}
+        <ul className="mt-3 max-h-[45vh] divide-y divide-ink/[0.06] overflow-y-auto">
+          {others.map((c) => (
+            <li key={c.id}>
+              <button type="button" disabled={busy} onClick={() => void merge(c)} className="flex w-full items-center justify-between gap-3 py-3 text-left disabled:opacity-50">
+                <span>
+                  <span className="block font-semibold">{c.name}</span>
+                  <span className="block text-xs text-ink-soft">
+                    {c.positions} · {c.trips} {c.trips === 1 ? 'trip' : 'trips'}
+                  </span>
+                </span>
+                <span className="text-xs font-semibold text-accent">Merge</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={onClose} className="mt-3 w-full rounded-2xl bg-ink/[0.07] py-2.5 text-sm font-semibold text-ink-soft">
+          Cancel
+        </button>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+function ReviewScreen({ year, month, tripKey, onSignedOut }: { year: number; month: number; tripKey: string; onSignedOut: () => void }) {
+  const [page, setPage] = useState<CrewReviewPage | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const fail = useFail(onSignedOut, setError)
+  const load = useCallback(() => flightsApi.review(year, month, tripKey).then(setPage).catch(fail), [year, month, tripKey, fail])
+  useEffect(() => {
+    void load()
+  }, [load])
+  const trip = { year, month, key: tripKey }
+  const left = page ? page.people.length - page.done : 0
+
+  async function skipRest() {
+    setBusy(true)
+    try {
+      await flightsApi.skipRest(trip)
+      await load()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Page>
+      <PageHeader
+        title="Review your crew"
+        sub={page ? `Trip ${page.trip.code} · ${dayRange(page.trip.firstDay, page.trip.lastDay)}` : undefined}
+        back={{ href: tripHref(trip), label: page ? `Trip ${page.trip.code}` : 'Trip' }}
+      />
+      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+      {!page && !error && <Loading label="Loading the crew" />}
+      {page && page.people.length === 0 && (
+        <Card>
+          <p className="p-5 text-sm text-ink-soft">This trip has no crew list. The detailed text export has it.</p>
+        </Card>
+      )}
+      {page && page.people.length > 0 && (
+        <>
+          <p className="mt-4 px-1 text-sm text-ink-soft">
+            {left === 0 ? 'All done.' : `${page.done} of ${page.people.length} done.`} Tags, notes and stars are only for you. Skip anyone you like.
+          </p>
+          {page.people.map((p) => (
+            <ReviewCard key={p.id} person={p} trip={trip} quickTags={page.quickTags} onSaved={load} onError={fail} />
+          ))}
+          {left > 0 ? (
+            <Button kind="secondary" className="mt-5" disabled={busy} onClick={() => void skipRest()}>
+              Skip the rest
+            </Button>
+          ) : (
+            <a href={tripHref(trip)} className="mt-5 block text-center text-sm font-semibold text-accent">
+              Back to the trip
+            </a>
+          )}
+        </>
+      )}
+    </Page>
+  )
+}
+
+/** One person on the review page: tags, notes and stars, saved when you tap Save. */
+function ReviewCard({
+  person,
+  trip,
+  quickTags,
+  onSaved,
+  onError,
+}: {
+  person: TripCrewMember
+  trip: { year: number; month: number; key: string }
+  quickTags: string[]
+  onSaved: () => Promise<unknown>
+  onError: (e: unknown) => void
+}) {
+  const r = person.review
+  const [tags, setTags] = useState<string[]>(r?.tags ?? [])
+  const [notes, setNotes] = useState(r?.notes ?? '')
+  const [rating, setRating] = useState<number | null>(r?.rating ?? null)
+  const [extra, setExtra] = useState('')
+  const [open, setOpen] = useState(!r)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const choices = [...quickTags, ...tags.filter((t) => !quickTags.some((q) => q.toLowerCase() === t.toLowerCase()))]
+  const has = (t: string) => tags.some((x) => x.toLowerCase() === t.toLowerCase())
+  const toggle = (t: string) => setTags((now) => (now.some((x) => x.toLowerCase() === t.toLowerCase()) ? now.filter((x) => x.toLowerCase() !== t.toLowerCase()) : [...now, t]))
+
+  async function save(skipped: boolean) {
+    setBusy(true)
+    setProblem(null)
+    const all = extra.trim() && !has(extra.trim()) ? [...tags, extra.trim()] : tags
+    try {
+      await flightsApi.saveReview(trip, person.id, skipped ? { tags: [], notes: null, rating: null, skipped: true } : { tags: all, notes: notes.trim() || null, rating, skipped: false })
+      setExtra('')
+      if (skipped) {
+        setTags([])
+        setNotes('')
+        setRating(null)
+      } else setTags(all)
+      setOpen(false)
+      await onSaved()
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400) setProblem(e.message)
+      else onError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <div className="p-5">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 w-7 shrink-0 text-xs font-bold text-ink-soft">{person.position}</span>
+          <span className="min-w-0 flex-1">
+            <a href={`#/flights/crew/${person.id}`} className="block font-semibold">
+              {person.name}
+            </a>
+            {person.past && <PastNote past={person.past} />}
+          </span>
+          {!open && (
+            <button type="button" className="shrink-0 text-xs font-semibold text-accent" onClick={() => setOpen(true)}>
+              {r?.skipped ? 'Review anyway' : 'Edit'}
+            </button>
+          )}
+        </div>
+        {!open && r && (
+          <p className="mt-2 pl-10 text-sm">
+            {r.skipped ? (
+              <span className="text-ink-soft">Skipped</span>
+            ) : (
+              <>
+                {r.rating ? <Stars value={r.rating} /> : null} <span>{reviewText(r)}</span>
+              </>
+            )}
+          </p>
+        )}
+        {open && (
+          <div className="mt-3">
+            <div className="flex flex-wrap gap-2" role="group" aria-label={`Tags for ${person.name}`}>
+              {choices.map((t) => (
+                <button key={t} type="button" aria-pressed={has(t)} onClick={() => toggle(t)} className={has(t) ? smallBtnOn : smallBtn}>
+                  {t}
+                </button>
+              ))}
+            </div>
+            <input
+              className={`${fieldCls} mt-2`}
+              value={extra}
+              maxLength={40}
+              onChange={(e) => setExtra(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || !extra.trim()) return
+                e.preventDefault()
+                if (!has(extra.trim())) setTags([...tags, extra.trim()])
+                setExtra('')
+              }}
+              placeholder="Your own tag, like From Denver"
+              aria-label="Your own tag"
+            />
+            <textarea
+              className={`${fieldCls} mt-2`}
+              rows={2}
+              value={notes}
+              maxLength={2000}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Notes for next time"
+              aria-label={`Notes on ${person.name}`}
+            />
+            <div className="mt-2 flex items-center gap-1" role="radiogroup" aria-label="Your rating">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={rating === n}
+                  aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`}
+                  onClick={() => setRating(rating === n ? null : n)}
+                  className={`px-0.5 text-2xl leading-none ${rating && n <= rating ? 'text-gold' : 'text-ink/20'}`}
+                >
+                  ★
+                </button>
+              ))}
+              <span className="ml-2 text-[11px] text-ink-soft">Private, optional</span>
+            </div>
+            {problem && <p className="mt-2 text-sm font-semibold text-danger">{problem}</p>}
+            <div className="mt-3 flex gap-2">
+              <button type="button" disabled={busy} onClick={() => void save(false)} className={`${smallBtnOn} flex-1 py-2.5 text-sm`}>
+                Save
+              </button>
+              <button type="button" disabled={busy} onClick={() => void save(true)} className={`${smallBtn} flex-1 py-2.5 text-sm`}>
+                Skip
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Card>
   )
 }
 

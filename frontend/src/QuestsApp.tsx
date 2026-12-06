@@ -54,6 +54,7 @@ const apps: { source: string; label: string }[] = [
   { source: 'quests', label: 'To-dos' },
   { source: 'budget', label: 'Budget' },
   { source: 'pets', label: 'Pets' },
+  { source: 'flights', label: 'Flights' },
   { source: 'people', label: 'People' },
 ]
 

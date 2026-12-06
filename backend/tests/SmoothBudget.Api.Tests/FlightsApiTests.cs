@@ -187,5 +187,12 @@ public class FlightsApiTests(TestApp app) : IClassFixture<TestApp>
         var pir = (await c.GetFromJsonAsync<OvernightDto>($"/api/flights/overnights/{t.Days[0].Overnight!.Id}", Json))!;
         Assert.Equal(3, pir.Places.Count);
         Assert.Equal(75, (await c.GetFromJsonAsync<FlightsHomeDto>("/api/flights", Json))!.LeaveMinutes);
+
+        // Crew reviews (L6): the last trip that ended has its captain reviewed and one left, and the next trip shows the notes.
+        var tasks = (await c.GetFromJsonAsync<List<SmoothBudget.Api.Life.TaskItem>>("/api/tasks", Json))!;
+        Assert.Equal(new SmoothBudget.Api.Life.TaskProgress(1, 2), Assert.Single(tasks, x => x.Source == "flights").Progress);
+        var next = (await c.GetFromJsonAsync<FlightsHomeDto>("/api/flights", Json))!.Next!;
+        var nextTrip = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year={next.Year}&month={next.Month}&key={Uri.EscapeDataString(next.Key)}", Json))!;
+        Assert.Contains("Great to fly with", nextTrip.Crew.Single(x => x.Position == "CA").Past!.Tags);
     }
 }

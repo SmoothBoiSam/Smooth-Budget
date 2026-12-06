@@ -7,11 +7,22 @@ namespace SmoothBudget.Api.Seeding;
 
 /// <summary>
 /// The demo's Flights (plan 4.6, DECISIONS.md 390–393): made-up crew on its invented trips, a 75-minute "leave by", and
-/// its overnight in Pierre with amenities, notes and three made-up places pinned on the map. Nothing here is real.
+/// its overnight in Pierre with amenities, notes and three made-up places pinned on the map, and crew reviews (L6): on the
+/// last trip that ended only the captain is reviewed, so its task has one left, and the captain flies the next trip too, so
+/// that trip shows your notes. Each person's newest earlier trip is reviewed and older ones skipped. Nothing here is real.
 /// </summary>
 public static class DemoFlights
 {
-    public static async Task SeedAsync(AppDbContext db, Guid household, FlightsService flights, TimeProvider clock, CancellationToken ct)
+    private static readonly Dictionary<string, (string[] Tags, string Notes, int? Rating)> Reviews = new()
+    {
+        ["Avery Stone"] = (["Great to fly with", "Likes the window"], "Brings snacks for the whole crew. Ask about the garden.", 5),
+        ["Morgan Hale"] = (["Great to fly with", "Laid back"], "Knows every diner on the route.", 5),
+        ["Jules Moreno"] = (["Has kids", "Commutes"], "Quiet early in the morning, chatty after coffee.", 4),
+        ["Taylor Brooks"] = (["By the book"], "Likes the checklist read word for word.", 4),
+        ["Reese Park"] = (["Helpful"], "Second month on the line. Happy to help in the galley.", null),
+    };
+
+    public static async Task SeedAsync(AppDbContext db, Guid household, FlightsService flights, CrewReviewService reviews, TimeProvider clock, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var months = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == household).Select(m => new { m.Year, m.Month }).ToListAsync(ct);
@@ -38,5 +49,20 @@ public static class DemoFlights
         if (map.TryGetValue(("COS", "Garden Hotel Downtown"), out var cos))
             cos.Amenities = "gym,pool";
         await db.SaveChangesAsync(ct);
+
+        var nowLocal = await flights.NowLocalAsync(household, ct);
+        var trips = await flights.TripsAsync(household, ct);
+        var ended = trips.Where(t => !t.Dropped && t.End < nowLocal).ToList();
+        if (ended.Count == 0) return;
+        var names = await flights.NamesAsync(household, null, ct);
+        var reviewed = new HashSet<Guid>();
+        // Newest first: each person's newest trip gets the review and older ones a skip, but on the latest only the captain.
+        foreach (var (t, i) in ended.OrderByDescending(t => t.End).Select((t, i) => (t, i)))
+            foreach (var c in (await flights.CrewOnAsync(household, t, trips, ct)).DistinctBy(c => c.Id).Where(c => i > 0 || c.Position == "CA"))
+            {
+                var write = reviewed.Add(c.Id) && Reviews.ContainsKey(names.GetValueOrDefault(c.Id, ""));
+                var (tags, notes, rating) = write ? Reviews[names[c.Id]] : ([], "", null);
+                await reviews.SaveAsync(household, new CrewReviewRequest(t.Year, t.Month, t.Pairing.Key, c.Id, tags, write ? notes : null, rating, !write), ct);
+            }
     }
 }

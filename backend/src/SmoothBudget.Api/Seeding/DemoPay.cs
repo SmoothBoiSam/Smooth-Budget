@@ -49,7 +49,7 @@ public static class DemoPay
         }
         var legCount = Trip.Sum(d => d.Legs.Length);
         var crew = codeLetter != 'D' ? [] : pairings.Select((p, i) => new TripCrew(p.Key, Enumerable.Range(1, legCount)
-            .SelectMany(seq => new[] { new CrewSeat(seq, "CA", Captains[(i + month) % Captains.Length]), new CrewSeat(seq, "FO", Officers[(i + month) % Officers.Length]) })
+            .SelectMany(seq => new[] { new CrewSeat(seq, "CA", Captains[(i / 2 + month) % Captains.Length]), new CrewSeat(seq, "FO", Officers[(i + month) % Officers.Length]) })
             .ToList())).ToList();
         return new ParsedSchedule(year, month, "text", [], pairings, ["Demo schedule (invented)."], []) { Crew = crew };
     }

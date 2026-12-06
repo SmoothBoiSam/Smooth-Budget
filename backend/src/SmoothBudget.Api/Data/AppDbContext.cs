@@ -50,6 +50,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<XpEntry> XpEntries => Set<XpEntry>();
     public DbSet<CrewMember> CrewMembers => Set<CrewMember>();
     public DbSet<TripCrewSeat> TripCrewSeats => Set<TripCrewSeat>();
+    public DbSet<CrewReview> CrewReviews => Set<CrewReview>();
+    public DbSet<CrewAlias> CrewAliases => Set<CrewAlias>();
     public DbSet<FlightSettings> FlightSettings => Set<FlightSettings>();
     public DbSet<Overnight> Overnights => Set<Overnight>();
     public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
@@ -302,6 +304,24 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Position).HasMaxLength(4);
             e.Property(x => x.Legs).HasMaxLength(100);
             e.HasIndex(x => new { x.HouseholdId, x.Year, x.Month });
+        });
+
+        b.Entity<CrewReview>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CrewMember>().WithMany().HasForeignKey(x => x.CrewMemberId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.PairingKey).HasMaxLength(40);
+            e.Property(x => x.ContentEncrypted).HasMaxLength(8000);
+            e.HasIndex(x => new { x.HouseholdId, x.Year, x.Month, x.PairingKey, x.CrewMemberId }).IsUnique();
+            e.HasIndex(x => new { x.HouseholdId, x.CrewMemberId });
+        });
+
+        b.Entity<CrewAlias>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CrewMember>().WithMany().HasForeignKey(x => x.CrewMemberId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.NameKey).HasMaxLength(64);
+            e.HasIndex(x => new { x.HouseholdId, x.NameKey }).IsUnique();
         });
 
         b.Entity<FlightSettings>(e =>

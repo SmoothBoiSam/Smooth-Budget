@@ -102,6 +102,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const nextTodo = todos.find((t) => t.due) ?? todos[0]
   const budgetCount = todo.filter((t) => t.source === 'budget').reduce((n, t) => n + Math.max(t.count, 1), 0)
   const petsCount = todo.filter((t) => t.source === 'pets').length
+  const flightsCount = todo.filter((t) => t.source === 'flights').length
   const nextCare = pets ? myCare(pets)[0] : undefined
   // Days: what's on today and tomorrow, from now on; something already going (a trip) counts until it ends.
   const upcoming = soon?.items.filter((i) => (i.allDay ? lastDay(i) >= soon.today : (i.end ?? i.start) >= stamp)) ?? []
@@ -244,10 +245,11 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
             </a>
           </li>
           <li>
-            <a href="#/flights" aria-label={`Flights${flightLine ? `, ${flightLine.title}, ${flightLine.sub}` : ''}`} className="neu flex h-full flex-col rounded-3xl p-4">
+            <a href="#/flights" aria-label={`Flights${flightLine ? `, ${flightLine.title}, ${flightLine.sub}` : ''}${flightsCount ? `, ${flightsCount} to do` : ''}`} className="neu flex h-full flex-col rounded-3xl p-4">
               <span className="flex items-center gap-2">
                 <span className="w-7 shrink-0">{icons.plane}</span>
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold">Flights</span>
+                <CountBubble n={flightsCount} small />
               </span>
               {/* Today's next flight while you're on a trip, or your next trip and when you report (plan 3). */}
               <span className="mt-3 block min-w-0">

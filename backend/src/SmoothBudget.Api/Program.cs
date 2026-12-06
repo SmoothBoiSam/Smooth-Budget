@@ -118,6 +118,8 @@ builder.Services.AddScoped<SmoothBudget.Api.Quests.QuestsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Quests.QuestService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightStatsService>();
+builder.Services.AddScoped<SmoothBudget.Api.Flights.CrewReviewService>();
+builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Flights.CrewReviewTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Quests.QuestTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Quests.QuestTimelineSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Pets.PetsService>();
