@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ApiError, lifeApi, questsApi, todoId, type LifeTask, type TodoRepeat } from './api'
+import { ApiError, keyId, lifeApi, questsApi, todoId, type LifeTask, type TodoRepeat } from './api'
 import { ask } from './confirm'
 import { addDays, dayLabel, isoDay, shortDay } from './days'
 import { icons, taskIcon } from './icons'
-import { HOME_BACK } from './nav'
+import { HOME_BACK, QUESTS_BACK } from './nav'
 import { useResume } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
+import { QuestForm, QuestScreen, QuestsList } from './QuestsGoals'
 import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Remember, Sections, sheetCls, smallBtn, smallBtnOn } from './ui'
-
-const QUESTS_BACK = { href: '#/quests', label: 'Quests' }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
 /**
- * Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 384–386): Current Tasks, everything waiting on you from every app,
- * with your own to-dos. Quests and their milestones come next (L4b).
+ * Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 384–389): Current Tasks, everything waiting on you from every app,
+ * with your own to-dos; and Quests, your goals with milestones, habits and points.
  */
 export default function QuestsApp({ onSignedOut }: { onSignedOut: () => void }) {
   // The app's route stays 'quests' from page to page, so this follows the address itself.
@@ -26,16 +25,23 @@ export default function QuestsApp({ onSignedOut }: { onSignedOut: () => void }) 
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  const [page, id] = hash.replace(/^#\/quests\/?/, '').split('?')[0].split('/')
+  const [path, query] = hash.replace(/^#\/quests\/?/, '').split('?')
+  const [page, id, sub] = path.split('/')
   if (page === 'todo' && id) return <TodoScreen key={id} id={id} onSignedOut={onSignedOut} />
+  if (page === 'quest' && id === 'new')
+    return <QuestForm key="new" id="new" kind={new URLSearchParams(query).get('kind') === 'habit' ? 'habit' : 'custom'} onSignedOut={onSignedOut} />
+  if (page === 'quest' && id && sub === 'edit') return <QuestForm key={`edit-${id}`} id={id} kind="custom" onSignedOut={onSignedOut} />
+  if (page === 'quest' && id) return <QuestScreen key={id} id={id} onSignedOut={onSignedOut} />
   return <QuestsHome onSignedOut={onSignedOut} />
 }
 
 // ---- Current Tasks ----
 
+type Tab = 'tasks' | 'quests'
 type GroupBy = 'when' | 'app'
 type Who = 'all' | 'mine' | 'from' | 'for'
 // Both are kept on this device, so Quests opens the way you left it.
+const TAB = 'quests.tab'
 const GROUP = 'quests.group'
 const WHO = 'quests.who'
 const loadGroup = (): GroupBy => (localStorage.getItem(GROUP) === 'app' ? 'app' : 'when')
@@ -52,13 +58,16 @@ const apps: { source: string; label: string }[] = [
 ]
 
 const snoozeKey = (t: LifeTask) => `${t.source}:${t.key}`
-const isTodo = (t: LifeTask) => t.source === 'quests'
+const isTodo = (t: LifeTask) => t.key.startsWith('todo:')
+/** Ticked right on its row: a to-do, a quest's milestone, or a habit's check-in for today. */
+const tickable = (t: LifeTask) => t.source === 'quests'
 /**
  * The day a task counts as due for grouping. Only to-dos and pet care can be late: Budget's dates say when something
  * came (a payday, a pay stub), so a past one is simply for now, as is any other app's task with no day. Only a to-do
  * can be for whenever.
  */
-const dueOf = (t: LifeTask, today: string) => (isTodo(t) ? t.due : !t.due || (t.due < today && t.source !== 'pets') ? today : t.due)
+const dueOf = (t: LifeTask, today: string) =>
+  isTodo(t) || t.key.startsWith('milestone:') ? t.due : !t.due || (t.due < today && t.source !== 'pets') ? today : t.due
 
 /** The pull distance that refreshes, as Budget's does. */
 const PULL_TRIGGER = 70
@@ -68,6 +77,7 @@ const PULL_TRIGGER = 70
  * by who they're for. Your to-dos tick off right here; anything can be snoozed. Snoozed and done ones wait at the bottom.
  */
 function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB) === 'quests' ? 'quests' : 'tasks'))
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [groupBy, setGroupBy] = useState<GroupBy>(loadGroup)
@@ -132,6 +142,14 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   function tick(t: LifeTask) {
+    if (t.key.startsWith('milestone:')) {
+      const id = keyId(t)
+      return void run(t.key, () => questsApi.tickMilestone(id), { text: `Milestone reached: ${t.title}`, undo: () => questsApi.untickMilestone(id) })
+    }
+    if (t.key.startsWith('habit:')) {
+      const id = keyId(t)
+      return void run(t.key, () => questsApi.checkIn(id), { text: `Checked in: ${t.title}`, undo: () => questsApi.uncheckIn(id) })
+    }
     const id = todoId(t)
     if (t.status === 'done') return void run(t.key, () => questsApi.undo(id))
     void run(
@@ -144,6 +162,10 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
     )
   }
 
+  function pickTab(t: Tab) {
+    setTab(t)
+    localStorage.setItem(TAB, t)
+  }
   function pickGroup(g: GroupBy) {
     setGroupBy(g)
     localStorage.setItem(GROUP, g)
@@ -200,11 +222,27 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
           title="Quests"
           back={HOME_BACK}
           action={
-            <a href="#/quests/todo/new" className={smallBtnOn}>
-              Add a to-do
-            </a>
+            tab === 'tasks' ? (
+              <a href="#/quests/todo/new" className={smallBtnOn}>
+                Add a to-do
+              </a>
+            ) : undefined
           }
         />
+        <Chips
+          label="Show"
+          value={tab}
+          onChange={pickTab}
+          options={[
+            { value: 'tasks', label: 'Current Tasks' },
+            { value: 'quests', label: 'Quests' },
+          ]}
+        />
+        {tab === 'quests' ? (
+          <QuestsList onSignedOut={onSignedOut} />
+        ) : (
+          <>
+        <div className="mt-4">
         <span className={labelCls}>Group by</span>
         <Chips
           label="Group by"
@@ -215,6 +253,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             { value: 'app', label: 'App' },
           ]}
         />
+        </div>
         {/* Who it's for (plan 5.3): shown once anything is assigned to you or by you. */}
         {(assigned || who !== 'all') && (
           <div className="mt-3">
@@ -277,6 +316,8 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
               )}
             </Sections>
           </Remember>
+        )}
+          </>
         )}
       </Page>
 
@@ -344,12 +385,12 @@ function TaskRow({ t, today, busy, onTick, onSnooze }: { t: LifeTask; today: str
   const done = t.status === 'done'
   return (
     <li className="flex items-center gap-3 px-5 py-3 text-sm">
-      {isTodo(t) ? (
+      {tickable(t) ? (
         <button
           type="button"
           onClick={onTick}
           disabled={busy || t.status === 'snoozed'}
-          aria-label={done ? `Not done: ${t.title}` : `Done: ${t.title}`}
+          aria-label={done ? `Not done: ${t.title}` : t.key.startsWith('habit:') ? `Check in: ${t.title}` : `Done: ${t.title}`}
           className={`grid size-7 shrink-0 place-items-center rounded-full border-2 ${done ? 'border-primary bg-primary text-primary-ink' : 'border-ink-faint'} disabled:opacity-50`}
         >
           {done && (

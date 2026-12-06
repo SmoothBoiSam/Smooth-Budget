@@ -1788,7 +1788,63 @@ export const questsApi = {
   undo: (id: string) => request<Todo>('POST', `/quests/todos/${id}/undo`),
   /** Any task, by "source:key": put off until a day, or back now with null. */
   snooze: (key: string, until: string | null) => request<void>('POST', '/quests/snooze', { key, until }),
+
+  // Quests (DECISIONS.md 387–389)
+  overview: () => request<QuestsOverview>('GET', '/quests'),
+  quest: (id: string) => request<QuestInfo>('GET', `/quests/${id}`),
+  addQuest: (q: QuestInput) => request<QuestInfo>('POST', '/quests', q),
+  addAuto: (kind: 'savings' | 'payoff', id: string) => request<QuestInfo>('POST', '/quests/auto', { kind, id }),
+  updateQuest: (id: string, q: QuestInput) => request<QuestInfo>('PUT', `/quests/${id}`, q),
+  removeQuest: (id: string) => request<void>('DELETE', `/quests/${id}`),
+  finish: (id: string) => request<QuestInfo>('POST', `/quests/${id}/finish`),
+  reopen: (id: string) => request<QuestInfo>('POST', `/quests/${id}/reopen`),
+  checkIn: (id: string) => request<QuestInfo>('POST', `/quests/${id}/checkin`),
+  uncheckIn: (id: string) => request<QuestInfo>('DELETE', `/quests/${id}/checkin`),
+  addMilestone: (questId: string, m: MilestoneInput) => request<QuestInfo>('POST', `/quests/${questId}/milestones`, m),
+  updateMilestone: (id: string, m: MilestoneInput) => request<QuestInfo>('PUT', `/quests/milestones/${id}`, m),
+  removeMilestone: (id: string) => request<QuestInfo>('DELETE', `/quests/milestones/${id}`),
+  tickMilestone: (id: string) => request<QuestInfo>('POST', `/quests/milestones/${id}/done`),
+  untickMilestone: (id: string) => request<QuestInfo>('POST', `/quests/milestones/${id}/undo`),
 }
+
+export type QuestKind = 'custom' | 'habit' | 'savings' | 'payoff'
+export type MilestoneInfo = { id: string; title: string; due: string | null; done: boolean; doneOn: string | null; auto: boolean }
+export type HabitInfo = {
+  perWeek: number
+  weeks: number
+  /** Weeks met in a row, up to this one. */
+  streak: number
+  weeksMet: number
+  thisWeek: number
+  checkedInToday: boolean
+  weekList: { start: string; count: number; met: boolean }[]
+}
+export type QuestInfo = {
+  id: string
+  name: string
+  why: string | null
+  kind: QuestKind
+  startedOn: string
+  targetDate: string | null
+  done: boolean
+  doneOn: string | null
+  /** On track or behind (DECISIONS.md 388); "open" when nothing's dated. */
+  pace: 'done' | 'onTrack' | 'behind' | 'open'
+  paceText: string | null
+  percent: number
+  /** A quest from Budget: where the money is. */
+  progress: string | null
+  milestones: MilestoneInfo[]
+  habit: HabitInfo | null
+}
+export type QuestSuggestion = { kind: 'savings' | 'payoff'; id: string; name: string; detail: string }
+export type LevelInfo = { level: number; xp: number; levelStartXp: number; nextLevelXp: number; recent: { label: string; points: number; utc: string }[] }
+export type QuestsOverview = { level: LevelInfo; quests: QuestInfo[]; suggestions: QuestSuggestion[] }
+export type MilestoneInput = { title: string; due: string | null }
+export type QuestInput = { name: string; why: string | null; targetDate: string | null; kind: 'custom' | 'habit'; perWeek: number | null; weeks: number | null; milestones?: MilestoneInput[] }
+
+/** The id inside a task's key ("milestone:<id>", "habit:<id>"), in the "N" form the server accepts. */
+export const keyId = (t: LifeTask) => t.key.slice(t.key.indexOf(':') + 1)
 
 // ---- Smooth Pets (DECISIONS.md 340) ----
 

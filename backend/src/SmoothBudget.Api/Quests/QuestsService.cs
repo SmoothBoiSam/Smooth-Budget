@@ -71,7 +71,10 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
     {
         var t = await db.UserTasks.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (t is null) return null;
+        var wasDone = t.Repeat == "none" && t.DoneUtc is not null;
         t.DoneUtc = clock.GetUtcNow().UtcDateTime;
+        // Points for it (DECISIONS.md 389): a repeating one earns them for each day it was due.
+        if (!wasDone) await Xp.AwardAsync(db, householdId, XpKey(t), Xp.Todo, $"To-do: {t.Title}", t.DoneUtc.Value, ct);
         if (Rule(t) is { } rule && t.Due is { } due)
         {
             var today = await TodayAsync(db, householdId, clock, ct);
@@ -89,7 +92,12 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
     {
         var t = await db.UserTasks.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (t is null) return null;
-        if (t.Repeat != "none" && t.PreviousDue is { } before) t.Due = before;
+        if (t.Repeat != "none" && t.PreviousDue is { } before)
+        {
+            t.Due = before;
+            await Xp.TakeAsync(db, householdId, XpKey(t), ct);
+        }
+        else if (t.Repeat == "none" && t.DoneUtc is not null) await Xp.TakeAsync(db, householdId, XpKey(t), ct);
         t.PreviousDue = null;
         t.DoneUtc = null;
         await db.SaveChangesAsync(ct);
@@ -111,6 +119,9 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
         await db.SaveChangesAsync(ct);
         return null;
     }
+
+    /// <summary>The key of a to-do's points: a repeating one's names the day it was due.</summary>
+    private static string XpKey(UserTask t) => t.Repeat == "none" || t.Due is null ? $"todo:{t.Id:N}" : $"todo:{t.Id:N}:{t.Due:yyyy-MM-dd}";
 
     /// <summary>A to-do's key on the task list, as a snooze has it.</summary>
     public static string SnoozeKey(Guid id) => $"quests:todo:{id:N}";

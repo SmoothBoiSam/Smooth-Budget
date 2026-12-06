@@ -60,7 +60,7 @@ export const groups: { key: Group; label: string; dot: string }[] = [
   { key: 'trips', label: 'Trips', dot: 'bg-accent' },
   { key: 'money', label: 'Money', dot: 'bg-good' },
   { key: 'pets', label: 'Pets', dot: 'bg-gold' },
-  { key: 'todos', label: 'To-dos', dot: 'bg-chart-other' },
+  { key: 'todos', label: 'Quests', dot: 'bg-chart-other' },
   { key: 'people', label: 'People', dot: 'bg-ink-soft' },
 ]
 
@@ -70,6 +70,12 @@ export function groupOf(i: TimelineItem): Group {
   if (i.source === 'days') return 'events'
   if (i.source === 'quests') return 'todos'
   return i.kind === 'trip' ? 'trips' : 'money'
+}
+
+/** What a row says it is: its group, or for Quests' things, a to-do, a milestone or a quest's target day. */
+export function kindLabel(i: TimelineItem) {
+  if (i.source === 'quests') return i.kind === 'todo' ? 'To-do' : i.kind === 'milestone' ? 'Milestone' : 'Quest'
+  return groups.find((g) => g.key === groupOf(i))!.label.replace(/s$/, '')
 }
 
 export const dotOf = (i: TimelineItem) => groups.find((g) => g.key === groupOf(i))!.dot

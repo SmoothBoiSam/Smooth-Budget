@@ -906,6 +906,74 @@ public class UserTask
 }
 
 /// <summary>
+/// A goal in Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 387): a name, why it matters, a target day, and
+/// milestones on the way. <see cref="Kind"/> says how it moves: "custom" (you tick its milestones), "habit" (check in so
+/// many times a week for so many weeks), or made from Budget: "savings" (a savings goal) or "payoff" (a card or loan),
+/// whose milestones tick themselves off from your real balances.
+/// </summary>
+public class Quest
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid? CreatedByUserId { get; set; }
+    public required string Name { get; set; }
+    public string? Why { get; set; }
+    public string Kind { get; set; } = "custom";
+    public DateOnly StartedOn { get; set; }
+    public DateOnly? TargetDate { get; set; }
+    /// <summary>A "savings" quest's goal.</summary>
+    public Guid? SavingsGoalId { get; set; }
+    /// <summary>A "payoff" quest's card or loan.</summary>
+    public Guid? DebtId { get; set; }
+    /// <summary>A "payoff" quest: what was owed when it started, which its milestones are fractions of.</summary>
+    public long? StartCents { get; set; }
+    /// <summary>A habit: check-ins a week, and for how many weeks.</summary>
+    public int? PerWeek { get; set; }
+    public int? Weeks { get; set; }
+    public DateTime? DoneUtc { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// One step of a quest, with its own day. A quest made from Budget sets <see cref="Percent"/>: saved (or paid off) that
+/// far, it ticks itself off, and stays ticked.
+/// </summary>
+public class Milestone
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid QuestId { get; set; }
+    public required string Title { get; set; }
+    public DateOnly? Due { get; set; }
+    public int Order { get; set; }
+    public int? Percent { get; set; }
+    public DateTime? DoneUtc { get; set; }
+}
+
+/// <summary>A day you did a habit quest's thing.</summary>
+public class QuestCheckIn
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid QuestId { get; set; }
+    public DateOnly Day { get; set; }
+}
+
+/// <summary>
+/// Points earned (DECISIONS.md 389), one row per thing done, keyed so nothing counts twice: a to-do ticked, a milestone
+/// reached, a check-in, a quest finished. Taking one back takes its points back. There are no penalties.
+/// </summary>
+public class XpEntry
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public required string Key { get; set; }
+    public int Points { get; set; }
+    public required string Label { get; set; }
+    public DateTime Utc { get; set; }
+}
+
+/// <summary>
 /// A task someone put off (plan 5.3, DECISIONS.md 385): kept per person, by the task's source and key, until the day it
 /// comes back. The task itself isn't touched; it shows as snoozed on that person's list until then.
 /// </summary>

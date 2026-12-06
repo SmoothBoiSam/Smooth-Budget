@@ -23,7 +23,7 @@ public static class DemoMode
     public static void MapDemoEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapPost("/api/auth/demo", async (AppDbContext db, UserManager<AppUser> users, SignInManager<AppUser> signIn, DemoSeeder seeder,
-            TimeProvider clock, IConfiguration config, ILoggerFactory logs, CancellationToken ct) =>
+            Savings.SavingsService savings, TimeProvider clock, IConfiguration config, ILoggerFactory logs, CancellationToken ct) =>
         {
             if (!config.GetValue("Demo:Enabled", true))
                 return Results.NotFound();
@@ -50,7 +50,7 @@ public static class DemoMode
             await seeder.SeedHouseholdAsync(household.Id, ct);
             await DemoPets.SeedAsync(db, household, clock, ct); // saved with the people, next
             DemoDays.Seed(db, household, clock);
-            DemoQuests.Seed(db, household, clock);
+            await DemoQuests.SeedAsync(db, household, savings, clock, ct);
             await DemoPeople.SeedAsync(db, household, clock, ct);
             await signIn.SignInAsync(user, isPersistent: false); // gone when the browser closes, like the copy a day later
             logs.CreateLogger("Demo").LogInformation("Started a demo copy ({Alive} alive)", alive + 1);
@@ -106,6 +106,10 @@ public static class DemoMode
         await db.CareAssignments.Where(x => x.HouseholdId == id || x.ToHouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarEvents.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.UserTasks.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.QuestCheckIns.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.Milestones.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.Quests.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.XpEntries.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.TaskSnoozes.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarFeeds.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CareLogs.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

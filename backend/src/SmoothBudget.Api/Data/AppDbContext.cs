@@ -44,6 +44,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CalendarFeed> CalendarFeeds => Set<CalendarFeed>();
     public DbSet<UserTask> UserTasks => Set<UserTask>();
     public DbSet<TaskSnooze> TaskSnoozes => Set<TaskSnooze>();
+    public DbSet<Quest> Quests => Set<Quest>();
+    public DbSet<Milestone> Milestones => Set<Milestone>();
+    public DbSet<QuestCheckIn> QuestCheckIns => Set<QuestCheckIn>();
+    public DbSet<XpEntry> XpEntries => Set<XpEntry>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -242,6 +246,39 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Notes).HasMaxLength(500);
             e.Property(x => x.Repeat).HasMaxLength(16);
             e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<Quest>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Why).HasMaxLength(300);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<Milestone>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Quest>().WithMany().HasForeignKey(x => x.QuestId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Title).HasMaxLength(80);
+            e.HasIndex(x => new { x.HouseholdId, x.QuestId });
+        });
+
+        b.Entity<QuestCheckIn>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Quest>().WithMany().HasForeignKey(x => x.QuestId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.QuestId, x.Day }).IsUnique();
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<XpEntry>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Key).HasMaxLength(120);
+            e.Property(x => x.Label).HasMaxLength(120);
+            e.HasIndex(x => new { x.HouseholdId, x.Key }).IsUnique();
         });
 
         b.Entity<TaskSnooze>(e =>

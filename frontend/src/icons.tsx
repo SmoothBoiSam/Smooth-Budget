@@ -160,7 +160,6 @@ export const icons = {
         </>,
       )}
       <path d="M17.2 4.8h8.3l-2.4 3.4 2.4 3.4h-8.3z" fill={C.coin} stroke={C.coinRim} strokeWidth={1} strokeLinejoin="round" />
-      <path d="m10.5 22.5 2.5-3 2 2.2" fill="none" stroke={C.ring} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
     </>,
   ),
   /** An open notebook: the care log on Pets. */

@@ -134,7 +134,7 @@ public class QuestsApiTests(TestApp app) : IClassFixture<TestApp>
         app.Clock.SetUtcNow(new DateTimeOffset(2026, 11, 20, 19, 0, 0, TimeSpan.Zero));
         var c = app.CreateClient();
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/auth/demo", null)).StatusCode);
-        var todos = (await TasksAsync(c)).Where(t => t.Source == "quests").ToList();
+        var todos = (await TasksAsync(c)).Where(t => t.Key.StartsWith("todo:")).ToList();
         Assert.Equal(7, todos.Count);
         Assert.Contains(todos, t => t.Due == new DateOnly(2026, 11, 19) && t.Status == "todo");
         Assert.Contains(todos, t => t.Due == new DateOnly(2026, 11, 20));

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, daysApi, lifeApi, type EventInput, type EventRepeat, type FeedLink, type FeedStatus, type TimelineItem } from './api'
 import { ask } from './confirm'
-import { addDays, dateOf, DAYS_BACK, type CalendarView, dayLabel, dotOf, groupOf, groups, isoDay, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
+import { addDays, dateOf, DAYS_BACK, type CalendarView, dayLabel, dotOf, groupOf, groups, isoDay, kindLabel, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
 import { HOME_BACK } from './nav'
 import { useResume } from './offline'
 import { Calendar, FlightList } from './DaysViews'
@@ -204,7 +204,7 @@ function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => v
                           <span className="min-w-0 flex-1">
                             <span className="block font-semibold">{i.title}</span>
                             <span className="block truncate text-xs text-ink-soft">
-                              {[groups.find((g) => g.key === groupOf(i))!.label.replace(/s$/, ''), i.sharedBy && i.kind !== 'trip' ? `${i.sharedBy}’s` : null, i.detail]
+                              {[kindLabel(i), i.sharedBy && i.kind !== 'trip' ? `${i.sharedBy}’s` : null, i.detail]
                                 .filter(Boolean)
                                 .join(' · ')}
                             </span>
