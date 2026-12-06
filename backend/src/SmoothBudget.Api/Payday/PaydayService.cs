@@ -56,7 +56,9 @@ public record CheckDto(
     bool LowConfidence, IReadOnlyList<string> Reasons, IReadOnlyList<string> Notes,
     IReadOnlyList<LineDto> Lines, IReadOnlyList<AmountDto> Taxes, IReadOnlyList<AmountDto> Deductions, PlanDto? Plan,
     // The check you're living on now (paid most recently), and what actually landed for it.
-    bool IsCurrent = false, long? LandedNetCents = null);
+    bool IsCurrent = false, long? LandedNetCents = null,
+    // The day its paycheck landed, once it has: before payday when it came early (DECISIONS.md 383).
+    DateOnly? LandedOn = null);
 
 /// <param name="Source">"deposit", "stub" or null (not landed yet).</param>
 public record HistoryDto(DateOnly PayDate, long PredictedNetCents, long LowNetCents, long HighNetCents, long? ActualNetCents, long? VarianceCents, string? Source);
@@ -258,7 +260,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             return null;
         var c = await ContextAsync(householdId, ct);
         var miss = await TypicalMissAsync(householdId, ct);
-        return Forecast(c, PayCalendar.From(c.Today, c.Rules).First(), miss);
+        // A check whose paycheck already landed (early) isn't the next one: the one after it is (DECISIONS.md 383).
+        var landed = await LandedOnAsync(db, householdId, c.Today, ct);
+        return Forecast(c, PayCalendar.From(c.Today, c.Rules).First(p => !landed.ContainsKey(p.PayDate)), miss);
     }
 
     /// <summary>
@@ -354,7 +358,8 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             f.Period.PayDate, f.Period.Start, f.Period.End, f.HasSchedule, f.GrossCents, f.TaxableCents, f.NetCents, f.LowNetCents, f.HighNetCents,
             f.LowConfidence, f.Reasons, f.Notes, f.Lines.Select(l => new LineDto(l.Name, l.Cents, l.Note)).ToList(),
             f.Taxes.Select(t => new AmountDto(t.Name, t.CurrentCents)).ToList(), f.Deductions.Select(d => new AmountDto(d.Name, d.CurrentCents)).ToList(),
-            plans[i], f.Period.PayDate <= c.Today || landedOn.ContainsKey(f.Period.PayDate), landed.TryGetValue(f.Period.PayDate, out var got) ? got : null)).ToList();
+            plans[i], f.Period.PayDate <= c.Today || landedOn.ContainsKey(f.Period.PayDate), landed.TryGetValue(f.Period.PayDate, out var got) ? got : null,
+            landedOn.TryGetValue(f.Period.PayDate, out var on) ? on : null)).ToList();
 
         var history = rows.Where(r => r.PayDate < c.Today || r.ActualNetCents is not null).OrderByDescending(r => r.PayDate).Take(12)
             .Select(r => new HistoryDto(r.PayDate, r.PredictedNetCents, r.LowNetCents, r.HighNetCents, r.ActualNetCents,

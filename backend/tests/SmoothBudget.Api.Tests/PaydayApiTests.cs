@@ -1162,7 +1162,11 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
 
         // December starts the day it landed, and November ends the day before; the paycheck counts in December.
         var month = await Month();
-        Assert.Equal((new DateOnly(2026, 12, 5), new DateOnly(2027, 1, 6), "December 2026"), (month.Start, month.End, month.Label));
+        Assert.Equal((new DateOnly(2026, 12, 5), new DateOnly(2027, 1, 6), "December 2026", (DateOnly?)new DateOnly(2026, 12, 7)), (month.Start, month.End, month.Label, month.UsualStart));
+
+        // Everywhere says so (DECISIONS.md 383): the check says the day it landed, and the next payday is the one after it.
+        Assert.Equal(new DateOnly(2026, 12, 5), (await Payday(c)).Checks[0].LandedOn);
+        Assert.Equal(new DateOnly(2026, 12, 22), (await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.NextPayday!.PayDate);
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -1174,6 +1178,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         }
         await Payday(c);
         month = await Month();
-        Assert.Equal((new DateOnly(2026, 11, 6), new DateOnly(2026, 12, 6)), (month.Start, month.End));
+        Assert.Equal((new DateOnly(2026, 11, 6), new DateOnly(2026, 12, 6), (DateOnly?)null), (month.Start, month.End, month.UsualStart));
+        Assert.Equal(new DateOnly(2026, 12, 7), (await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.NextPayday!.PayDate);
     }
 }

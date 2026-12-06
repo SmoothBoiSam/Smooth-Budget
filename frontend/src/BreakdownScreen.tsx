@@ -28,6 +28,7 @@ import CategoryEditSheet from './CategoryEditSheet'
 import { ArchivedCategories, ResetCategories, UnusedCategories } from './CategoryTools'
 import BillSheet from './BillSheet'
 import { formatCents, formatDay, formatSigned, ordinal, parseDollars, titleCase, spendingBar, isMaxed } from './format'
+import { weekday } from './paycheck'
 import { TransactionEditSheet } from './ReviewScreen'
 
 // Sub-views of the Budget tab, from the URL hash:
@@ -316,6 +317,7 @@ function Overview({
       )}
 
       {s.lastMonth && <LastMonthCard last={s.lastMonth} />}
+      {(s.lastMonth || s.budgetMonth.usualStart) && <ThisMonthCard s={s} />}
 
       {/* What needs a category or a confirmation is on the Review tab's badge, not here (DECISIONS.md 171). */}
       {s.auto && !s.auto.on && <AutoBudgetOff />}
@@ -1089,6 +1091,37 @@ function LastMonthCard({ last }: { last: LastMonth }) {
             </div>
           ))}
       </dl>
+    </section>
+  )
+}
+
+/**
+ * The month you're in, under the one that ended (DECISIONS.md 383): its days, when it started (and that it started early,
+ * when a paycheck landed before its usual day), and what's left to spend in it.
+ */
+function ThisMonthCard({ s }: { s: BudgetSummary }) {
+  const m = s.budgetMonth
+  return (
+    <section aria-labelledby="this-h" className="mt-4 rounded-3xl neu p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="this-h" className="text-sm font-semibold">
+          {m.label}
+        </h2>
+        <span className="text-xs text-ink-soft">
+          {formatDay(m.start)} – {formatDay(m.end)}
+        </span>
+      </div>
+      <p className="mt-1 text-sm">
+        {m.usualStart ? (
+          <>
+            Started {weekday(m.start)}, when your paycheck landed early. It usually starts {weekday(m.usualStart)}.
+          </>
+        ) : (
+          <>Started {weekday(m.start)}.</>
+        )}{' '}
+        <span className="font-semibold tabular-nums">{formatCents(Math.max(0, s.leftToSpendCents))}</span> left to spend, {s.daysRemaining}{' '}
+        {s.daysRemaining === 1 ? 'day' : 'days'} to go.
+      </p>
     </section>
   )
 }

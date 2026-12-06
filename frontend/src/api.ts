@@ -20,7 +20,7 @@ export interface MonthOverview {
 }
 
 export interface HomeSummary {
-  budgetMonth: { start: string; end: string; label: string }
+  budgetMonth: { start: string; end: string; label: string; usualStart?: string | null }
   today: string
   leftToSpendCents: number
   status: Status
@@ -407,7 +407,7 @@ export interface BudgetGroup {
 }
 
 export interface BudgetSummary {
-  budgetMonth: { start: string; end: string; label: string }
+  budgetMonth: { start: string; end: string; label: string; usualStart?: string | null }
   today: string
   leftToSpendCents: number
   status: Status
@@ -1269,6 +1269,8 @@ export interface PayCheck {
   isCurrent: boolean
   /** What actually landed for it. */
   landedNetCents: number | null
+  /** The day its paycheck landed, once it has: before payday when it came early (DECISIONS.md 383). */
+  landedOn?: string | null
 }
 export interface PayHistory {
   payDate: string

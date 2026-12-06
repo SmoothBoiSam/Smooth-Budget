@@ -4,7 +4,7 @@ import { icons } from './icons'
 import { useRemembered, useResume } from './offline'
 import { Caret, Chevron, Row as MenuRow } from './ui'
 import { formatCents, formatDay } from './format'
-import { finished, weekday } from './paycheck'
+import { earlyNote, finished, paidTitle, weekday } from './paycheck'
 
 const monthName = (iso: string) => {
   const [y, m] = iso.split('-').map(Number)
@@ -172,7 +172,7 @@ function CheckCard({ c }: { c: PayCheck }) {
         className="flex w-full items-center gap-3 rounded-3xl neu px-4 py-3 text-left"
       >
         <span className="min-w-0 flex-1">
-          <span className="block font-semibold">{c.isCurrent ? `Paid ${weekday(c.payDate)}` : weekday(c.payDate)}</span>
+          <span className="block font-semibold">{paidTitle(c)}</span>
           <span className="block truncate text-xs text-ink-soft">
             {finished(c)
               ? `All ${c.plan!.items.length} done`
@@ -189,11 +189,12 @@ function CheckCard({ c }: { c: PayCheck }) {
     <article className="animate-rise-in rounded-3xl neu p-4">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
-          {c.isCurrent ? `Paid ${weekday(c.payDate)}` : weekday(c.payDate)}
+          {paidTitle(c)}
           {c.isCurrent && <span className="whitespace-nowrap rounded-full bg-ink/[0.06] px-2 py-0.5 text-xs font-medium text-good">You're on this check</span>}
         </h2>
         <span className="shrink-0 text-xs text-ink-soft">
           Covers {formatDay(c.periodStart)}–{formatDay(c.periodEnd)}
+          {earlyNote(c)}
           {(!c.isCurrent || finished(c)) && (
             <button type="button" onClick={() => setFolded(true)} className="ml-2 font-medium text-accent">
               Fold

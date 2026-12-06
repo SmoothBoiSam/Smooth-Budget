@@ -4,7 +4,7 @@ import { Caret, ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } f
 import { formatCents, formatDay } from './format'
 import { HOME_BACK } from './nav'
 import { useResume } from './offline'
-import { finished, weekday } from './paycheck'
+import { earlyNote, finished, paidTitle, weekday } from './paycheck'
 
 const hasPlan = (c: PayCheck) => !!c.plan && c.plan.items.length > 0
 
@@ -107,7 +107,7 @@ function TaskCard({ c, onSkip }: { c: PayCheck; onSkip: (item: PlanItem, skipped
   const [folded, setFolded] = useState(!c.isCurrent)
   const plan = c.plan!
   const doneCount = plan.items.filter((i) => i.done || i.skipped).length
-  const title = c.isCurrent ? `Paid ${weekday(c.payDate)}` : weekday(c.payDate)
+  const title = paidTitle(c)
   const amount = `${c.landedNetCents === null ? 'about ' : ''}${formatCents(c.landedNetCents ?? c.netCents)}`
 
   if (folded)
@@ -141,6 +141,7 @@ function TaskCard({ c, onSkip }: { c: PayCheck; onSkip: (item: PlanItem, skipped
       </div>
       <p className="text-xs text-ink-soft">
         {amount} · covers {formatDay(c.periodStart)}–{formatDay(c.periodEnd)}
+        {earlyNote(c)}
       </p>
       {plan.shortCents > 0 && (
         <p className="mt-2 rounded-lg neu-inset px-3 py-2 text-xs text-danger">This check is {formatCents(plan.shortCents)} short of everything planned for it.</p>

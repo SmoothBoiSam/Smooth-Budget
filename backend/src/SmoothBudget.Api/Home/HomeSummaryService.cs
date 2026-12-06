@@ -7,7 +7,8 @@ using SmoothBudget.Core.Transactions;
 
 namespace SmoothBudget.Api.Home;
 
-public record BudgetMonthDto(DateOnly Start, DateOnly End, string Label);
+/// <param name="UsualStart">The day the month would have started, when a paycheck landing early started it sooner (DECISIONS.md 383).</param>
+public record BudgetMonthDto(DateOnly Start, DateOnly End, string Label, DateOnly? UsualStart = null);
 
 public record HomeSummaryDto(
     BudgetMonthDto BudgetMonth,
@@ -97,7 +98,8 @@ public sealed record CurrentMonthData(
     int ReviewCount,
     IReadOnlyList<ContributionStatus>? Contributions = null,
     long PartnerShortfallCents = 0,
-    CashInput? Cash = null)
+    CashInput? Cash = null,
+    DateOnly? UsualStart = null)
 {
     public IReadOnlyList<BudgetCategory> CalculatorCategories => Categories.Select(c => c.ForCalculator).ToList();
 
@@ -105,7 +107,7 @@ public sealed record CurrentMonthData(
         LeftToSpendCalculator.Calculate(Month, Today, CalculatorCategories, Transactions, CarriedInDeficitCents, PartnerShortfallCents,
             MonthData.MoneyIn(Row, Contributions), Cash);
 
-    public BudgetMonthDto MonthDto => new(Month.Start, Month.End, Month.Label.ToString("MMMM yyyy", CultureInfo.InvariantCulture));
+    public BudgetMonthDto MonthDto => new(Month.Start, Month.End, Month.Label.ToString("MMMM yyyy", CultureInfo.InvariantCulture), UsualStart);
 
     public static string StatusName(LeftToSpendStatus s) => s switch
     {
@@ -155,7 +157,8 @@ public class CurrentMonthLoader(AppDbContext db, BudgetMonthService months, Time
             pendingSweeps.Select(s => new PendingSweepDto(s.Id, s.Kind.ToString(), s.AmountCents, AccountNames.Current(named, s.Destination),
                 calendar.MonthContaining(s.StartDate).Label.ToString("MMMM yyyy", CultureInfo.InvariantCulture))).ToList(),
             reviewCount, month.Contributions, month.PartnerShortfallCents,
-            await CashAsync(householdId, today, month, pendingSweeps.Sum(s => s.AmountCents), ct));
+            await CashAsync(householdId, today, month, pendingSweeps.Sum(s => s.AmountCents), ct),
+            new BudgetMonthCalendar(household.BudgetMonthStartDay).MonthOf(month.Range.Label.Year, month.Range.Label.Month).Start is var usual && usual != month.Range.Start ? usual : null);
     }
 
     /// <summary>

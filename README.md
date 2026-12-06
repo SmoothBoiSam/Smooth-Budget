@@ -30,7 +30,7 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
     - Budget settings (the gear): **Extra money**, how the money your pay leaves over after bills, spending and minimums is shared: Auto (the highest-APR card first, then savings goals by how much each still needs) or your own percent for each card, loan and savings account, saved only when they add up to 100%. Each paycheck sends its share, and anything unspent when a month closes is shared the same way. It says when your percentages cost more interest than paying the highest rate first. Also income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
   - **Income:** your paychecks. Import the monthly SkedPlus+ schedule (the detailed text export, or the older CSV) and past pay stub PDFs. Stubs are reviewed before saving, and the app learns your taxes and deductions from them.
     - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
-    - A pay period starts when its paycheck actually lands, and so does a budget month: the paycheck due on its first day that lands early starts it that day.
+    - A pay period starts when its paycheck actually lands, and so does a budget month: the paycheck due on its first day that lands early starts it that day. The check then says the day it landed, the next paycheck shown is the one after it, and Breakdown shows the new month under the one that ended.
     - Pay stubs are listed by month and schedules by year, the newest open.
     - Past and expected income, including bonuses you expect.
   - **Debit:** checking and cash.
