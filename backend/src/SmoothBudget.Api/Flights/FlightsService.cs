@@ -1,0 +1,369 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using SmoothBudget.Api.Data;
+using SmoothBudget.Api.Payday;
+using SmoothBudget.Core.Flights;
+using SmoothBudget.Core.Pay;
+using SmoothBudget.Core.Security;
+
+namespace SmoothBudget.Api.Flights;
+
+public sealed record AirportDto(string Code, double? Lat, double? Lon, string? City);
+public sealed record LegDto(
+    int Seq, string Flight, string Origin, string Destination, string Departure, string Arrival, int BlockMinutes, bool Deadhead,
+    string? Tail, int? TurnMinutes, string? Aircraft, int? Miles);
+public sealed record OvernightRefDto(Guid Id, string Airport, string? City, string? Hotel, int? LayoverMinutes);
+public sealed record TripDayDto(
+    DateOnly Date, string Report, string Release, int DutyMinutes, int BlockMinutes, int CreditMinutes, IReadOnlyList<LegDto> Legs, OvernightRefDto? Overnight);
+public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether);
+public sealed record TripPayDto(long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long TotalCents, int TafbMinutes, long PerDiemCentsPerHour);
+/// <param name="Status">"upcoming", "now" or "done", from the household's clock.</param>
+public sealed record TripSummaryDto(
+    int Year, int Month, string Key, string Code, DateTime Report, DateTime End, DateOnly FirstDay, DateOnly LastDay, int Days, int Legs,
+    IReadOnlyList<string> Overnights, int CreditMinutes, string Status, bool Dropped);
+public sealed record TripDto(
+    TripSummaryDto Trip, int BlockMinutes, int TafbMinutes, IReadOnlyList<TripDayDto> Days, IReadOnlyList<TripCrewDto> Crew, TripPayDto? Pay,
+    IReadOnlyList<AirportDto> Airports);
+public sealed record TripMonthDto(int Year, int Month, IReadOnlyList<TripSummaryDto> Trips);
+public sealed record FlightsHomeDto(
+    bool HasSchedule, TripSummaryDto? Now, TripDayDto? Today, TripSummaryDto? Next, int? MinutesToReport, string? LeaveBy, int? LeaveMinutes,
+    int Overnights, int Crew);
+public sealed record FlightSettingsRequest(int? LeaveMinutes);
+public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int Trips, DateOnly? Last, DateOnly? Next);
+public sealed record CrewTripDto(int Year, int Month, string Key, string Code, DateOnly FirstDay, DateOnly LastDay, string Position, string Legs);
+public sealed record CrewDetailDto(Guid Id, string Name, IReadOnlyList<CrewTripDto> Trips);
+public sealed record OvernightListItemDto(Guid Id, string Airport, string? City, string? Hotel, int Nights, DateOnly? Last, DateOnly? Next, int Places);
+public sealed record PlaceDto(Guid Id, string Name, string Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
+public sealed record StayDto(DateOnly Night, int Year, int Month, string Key, string Code, int? LayoverMinutes);
+public sealed record OvernightDto(
+    Guid Id, string Airport, string? City, string? Hotel, IReadOnlyList<string> Amenities, string? ShuttlePhone, string? Notes, double? Lat, double? Lon,
+    AirportDto Where, IReadOnlyList<PlaceDto> Places, IReadOnlyList<StayDto> Stays, IReadOnlyList<OvernightListItemDto> OtherHotels);
+public sealed record OvernightRequest(IReadOnlyList<string>? Amenities, string? ShuttlePhone, string? Notes, double? Lat, double? Lon);
+public sealed record PlaceRequest(string? Name, string? Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
+
+/// <summary>A trip from an imported month, with whether you dropped it.</summary>
+public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Dropped)
+{
+    public DateOnly FirstDay => Pairing.Days[0].Date;
+    public DateOnly LastDay => Pairing.Days[^1].Date;
+    public DateTime End => Pairing.Days[^1].Date.ToDateTime(Pairing.Days[^1].Release) is var e && e > Pairing.Start ? e : Pairing.End;
+
+    /// <summary>Each night away: the day's last arrival airport and the hotel printed after it (every day but the last).</summary>
+    public IEnumerable<(DateOnly Night, string Airport, string Hotel, int? Layover)> Nights =>
+        Pairing.Days.Take(Pairing.Days.Count - 1).Where(d => d.Legs.Count > 0)
+            .Select(d => (d.Date, d.Legs[^1].Destination.ToUpperInvariant(), d.Hotel ?? "", d.LayoverMinutes));
+}
+
+/// <summary>
+/// Smooth Flights (plan 5.4, L5; DECISIONS.md 390–393): your trips from the imported schedules, each trip's days, legs,
+/// overnights, crew and pay; the crew you've flown with (owner-only, names decrypted only here); overnight pages kept
+/// across trips; and the Flights settings.
+/// </summary>
+public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBox secrets, PaydayService pay)
+{
+    public static readonly string[] AmenityList = ["gym", "pool", "breakfast", "shuttle", "laundry", "kitchenette"];
+    public static readonly string[] PlaceKinds = ["food", "coffee", "gym", "walk", "shop", "other"];
+    public static readonly string[] GoBackValues = ["yes", "maybe", "no"];
+
+    public async Task<List<FlownTrip>> TripsAsync(Guid householdId, CancellationToken ct)
+    {
+        var months = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct);
+        return months.SelectMany(m =>
+        {
+            var input = PaydayService.Input(m);
+            return input.Schedule.Pairings.Where(p => p.Days.Count > 0)
+                .Select(p => new FlownTrip(m.Year, m.Month, p, input.DroppedKeys?.Contains(p.Key) == true));
+        }).OrderBy(t => t.Pairing.Start).ToList();
+    }
+
+    public async Task<DateTime> NowLocalAsync(Guid householdId, CancellationToken ct)
+    {
+        var tz = await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct);
+        var zone = ScheduleCsvParser.FindZone(tz) ?? TimeZoneInfo.Utc;
+        return TimeZoneInfo.ConvertTimeFromUtc(clock.GetUtcNow().UtcDateTime, zone);
+    }
+
+    public static TripSummaryDto Summary(FlownTrip t, DateTime now) => new(
+        t.Year, t.Month, t.Pairing.Key, t.Pairing.Code, t.Pairing.Start, t.End, t.FirstDay, t.LastDay, t.Pairing.Days.Count,
+        t.Pairing.Days.Sum(d => d.Legs.Count(l => l.Flight.All(char.IsAsciiDigit))), t.Nights.Select(n => n.Airport).ToList(), t.Pairing.CreditMinutes,
+        now < t.Pairing.Start ? "upcoming" : now <= t.End ? "now" : "done", t.Dropped);
+
+    // ---------------------------------------------------------------- home
+
+    public async Task<FlightsHomeDto> HomeAsync(Guid householdId, CancellationToken ct)
+    {
+        var trips = (await TripsAsync(householdId, ct)).Where(t => !t.Dropped).ToList();
+        var now = await NowLocalAsync(householdId, ct);
+        var settings = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(s => s.HouseholdId == householdId, ct);
+        var current = trips.FirstOrDefault(t => t.Pairing.Start <= now && now <= t.End);
+        var next = trips.FirstOrDefault(t => t.Pairing.Start > now);
+        var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
+        TripDayDto? today = null;
+        if (current is not null && current.Pairing.Days.FirstOrDefault(d => d.Date == DateOnly.FromDateTime(now)) is { } day)
+            today = Day(current, day, overnights);
+        int? minutes = next is null ? null : (int)Math.Ceiling((next.Pairing.Start - now).TotalMinutes);
+        string? leaveBy = next is not null && settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", CultureInfo.InvariantCulture) : null;
+        var crew = await db.CrewMembers.CountAsync(c => c.HouseholdId == householdId, ct);
+        return new FlightsHomeDto(trips.Count > 0, current is null ? null : Summary(current, now), today, next is null ? null : Summary(next, now), minutes, leaveBy,
+            settings?.LeaveMinutes, overnights.Count, crew);
+    }
+
+    public async Task<string?> SaveSettingsAsync(Guid householdId, FlightSettingsRequest req, CancellationToken ct)
+    {
+        if (req.LeaveMinutes is < 0 or > 600) return "Pick from 0 to 600 minutes before report.";
+        var s = await db.FlightSettings.SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        if (s is null) db.FlightSettings.Add(s = new FlightSettings { HouseholdId = householdId });
+        s.LeaveMinutes = req.LeaveMinutes;
+        s.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        return null;
+    }
+
+    // ---------------------------------------------------------------- trips
+
+    public async Task<List<TripMonthDto>> MonthsAsync(Guid householdId, CancellationToken ct)
+    {
+        var now = await NowLocalAsync(householdId, ct);
+        return (await TripsAsync(householdId, ct)).GroupBy(t => (t.Year, t.Month)).OrderByDescending(g => g.Key.Year * 12 + g.Key.Month)
+            .Select(g => new TripMonthDto(g.Key.Year, g.Key.Month, g.Select(t => Summary(t, now)).ToList())).ToList();
+    }
+
+    public async Task<TripDto?> TripAsync(Guid householdId, int year, int month, string key, CancellationToken ct)
+    {
+        var trips = await TripsAsync(householdId, ct);
+        var t = trips.FirstOrDefault(x => x.Year == year && x.Month == month && x.Pairing.Key == key);
+        if (t is null) return null;
+        var now = await NowLocalAsync(householdId, ct);
+        var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
+        var days = t.Pairing.Days.Select(d => Day(t, d, overnights)).ToList();
+
+        var c = await pay.ContextAsync(householdId, ct);
+        var overtime = c.Months.TryGetValue((year, month), out var m) && m.OvertimeKeys.Contains(key);
+        var tp = PayEngine.Trip(t.Pairing, overtime, c.InputOn(t.FirstDay), c.Rules);
+
+        var airports = t.Pairing.Days.SelectMany(d => d.Legs).SelectMany(l => new[] { l.Origin, l.Destination })
+            .Select(a => a.ToUpperInvariant()).Distinct().Select(Where).ToList();
+        return new TripDto(Summary(t, now), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, year, month, key, ct),
+            new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, t.Pairing.TafbMinutes, c.Rules.PerDiemCentsPerHour),
+            airports);
+    }
+
+    public static AirportDto Where(string code) => Airports.Find(code) is { } a ? new(a.Code, a.Lat, a.Lon, a.City) : new(code.ToUpperInvariant(), null, null, null);
+
+    private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights)
+    {
+        var legs = d.Legs.Select(l => new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
+            l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.Aircraft,
+            l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination))).ToList();
+        OvernightRefDto? night = null;
+        if (t.Nights.FirstOrDefault(n => n.Night == d.Date) is { Airport: not null } n && overnights.TryGetValue((n.Airport, Cut(n.Hotel, 60)), out var o))
+            night = new OvernightRefDto(o.Id, n.Airport, Airports.Find(n.Airport)?.City, n.Hotel.Length > 0 ? n.Hotel : null, n.Layover);
+        return new TripDayDto(d.Date, d.Report.ToString("HH:mm", CultureInfo.InvariantCulture), d.Release.ToString("HH:mm", CultureInfo.InvariantCulture),
+            d.DutyMinutes, d.BlockMinutes, d.CreditMinutes, legs, night);
+    }
+
+    // ---------------------------------------------------------------- crew (owner-only, DECISIONS.md 390)
+
+    /// <summary>
+    /// Saves a month's crew from its import (plan D1): the month's seats are replaced, and each name is matched to someone
+    /// you've flown with before by its keyed hash, or added, sealed. Nothing here is logged.
+    /// </summary>
+    public async Task SaveCrewAsync(Guid householdId, ParsedSchedule parsed, CancellationToken ct)
+    {
+        await db.TripCrewSeats.Where(s => s.HouseholdId == householdId && s.Year == parsed.Year && s.Month == parsed.Month).ExecuteDeleteAsync(ct);
+        if (parsed.Crew.Count == 0) return;
+        var byKey = await db.CrewMembers.Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.NameKey, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        foreach (var trip in parsed.Crew.Where(c => parsed.Pairings.Any(p => p.Key == c.PairingKey)))
+            foreach (var person in trip.Seats.GroupBy(s => CrewNames.Normal(s.Name)))
+            {
+                var nameKey = secrets.Fingerprint(person.Key);
+                if (!byKey.TryGetValue(nameKey, out var member))
+                {
+                    member = new CrewMember { Id = Guid.NewGuid(), HouseholdId = householdId, NameEncrypted = secrets.Encrypt(person.First().Name), NameKey = nameKey, CreatedUtc = now };
+                    db.CrewMembers.Add(member);
+                    byKey[nameKey] = member;
+                }
+                foreach (var seat in person.GroupBy(s => s.Position))
+                    db.TripCrewSeats.Add(new TripCrewSeat
+                    {
+                        Id = Guid.NewGuid(), HouseholdId = householdId, Year = parsed.Year, Month = parsed.Month, PairingKey = trip.PairingKey,
+                        CrewMemberId = member.Id, Position = seat.Key, Legs = string.Join(',', seat.Select(s => s.LegSeq).Distinct().Order()),
+                    });
+            }
+        await db.SaveChangesAsync(ct);
+    }
+
+    public Task ForgetCrewAsync(Guid householdId, int year, int month, CancellationToken ct) =>
+        db.TripCrewSeats.Where(s => s.HouseholdId == householdId && s.Year == year && s.Month == month).ExecuteDeleteAsync(ct);
+
+    internal async Task<Dictionary<Guid, string>> NamesAsync(Guid householdId, IEnumerable<Guid>? only, CancellationToken ct)
+    {
+        var q = db.CrewMembers.AsNoTracking().Where(c => c.HouseholdId == householdId);
+        if (only is not null)
+        {
+            var ids = only.ToList();
+            q = q.Where(c => ids.Contains(c.Id));
+        }
+        return (await q.ToListAsync(ct)).ToDictionary(c => c.Id, c => secrets.Decrypt(c.NameEncrypted));
+    }
+
+    private async Task<List<TripCrewDto>> CrewOnAsync(Guid householdId, int year, int month, string key, CancellationToken ct)
+    {
+        var seats = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId && s.Year == year && s.Month == month && s.PairingKey == key).ToListAsync(ct);
+        if (seats.Count == 0) return [];
+        var ids = seats.Select(s => s.CrewMemberId).Distinct().ToList();
+        var names = await NamesAsync(householdId, ids, ct);
+        var together = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId && ids.Contains(s.CrewMemberId))
+            .Select(s => new { s.CrewMemberId, s.Year, s.Month, s.PairingKey }).Distinct().GroupBy(s => s.CrewMemberId)
+            .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        return seats.OrderBy(s => PositionOrder(s.Position)).ThenBy(s => s.Legs)
+            .Select(s => new TripCrewDto(s.CrewMemberId, names.GetValueOrDefault(s.CrewMemberId, "?"), s.Position, s.Legs, together.GetValueOrDefault(s.CrewMemberId))).ToList();
+    }
+
+    public static int PositionOrder(string p) => p switch { "CA" => 0, "FO" => 1, "FA" => 2, "FF" => 3, _ => 4 };
+
+    public async Task<List<CrewListItemDto>> CrewAsync(Guid householdId, CancellationToken ct)
+    {
+        var trips = (await TripsAsync(householdId, ct)).ToDictionary(t => (t.Year, t.Month, t.Pairing.Key));
+        var seats = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId).ToListAsync(ct);
+        var names = await NamesAsync(householdId, null, ct);
+        var today = DateOnly.FromDateTime(await NowLocalAsync(householdId, ct));
+        return seats.GroupBy(s => s.CrewMemberId).Where(g => names.ContainsKey(g.Key)).Select(g =>
+        {
+            var days = g.Select(s => trips.GetValueOrDefault((s.Year, s.Month, s.PairingKey))).Where(t => t is not null).Select(t => t!).DistinctBy(t => (t.Year, t.Month, t.Pairing.Key)).ToList();
+            return new CrewListItemDto(g.Key, names[g.Key], string.Join(", ", g.Select(s => s.Position).Distinct().OrderBy(PositionOrder)), days.Count,
+                days.Where(t => t.FirstDay <= today).Select(t => (DateOnly?)t.LastDay).Max(), days.Where(t => t.FirstDay > today).Select(t => (DateOnly?)t.FirstDay).Min());
+        }).OrderByDescending(c => c.Trips).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    public async Task<CrewDetailDto?> CrewMemberAsync(Guid householdId, Guid id, CancellationToken ct)
+    {
+        var names = await NamesAsync(householdId, [id], ct);
+        if (!names.TryGetValue(id, out var name)) return null;
+        var trips = (await TripsAsync(householdId, ct)).ToDictionary(t => (t.Year, t.Month, t.Pairing.Key));
+        var seats = await db.TripCrewSeats.AsNoTracking().Where(s => s.HouseholdId == householdId && s.CrewMemberId == id).ToListAsync(ct);
+        var list = seats.Select(s => (s, t: trips.GetValueOrDefault((s.Year, s.Month, s.PairingKey)))).Where(x => x.t is not null)
+            .Select(x => new CrewTripDto(x.s.Year, x.s.Month, x.s.PairingKey, x.t!.Pairing.Code, x.t.FirstDay, x.t.LastDay, x.s.Position, x.s.Legs))
+            .OrderByDescending(x => x.FirstDay).ToList();
+        return new CrewDetailDto(id, name, list);
+    }
+
+    // ---------------------------------------------------------------- overnights (DECISIONS.md 391)
+
+    /// <summary>Every overnight in your schedules has its page: one per airport and hotel, made the first time it shows up.</summary>
+    public async Task<Dictionary<(string, string), Overnight>> OvernightsByKeyAsync(Guid householdId, IReadOnlyList<FlownTrip> trips, CancellationToken ct)
+    {
+        var existing = await db.Overnights.Where(o => o.HouseholdId == householdId).ToListAsync(ct);
+        var map = existing.ToDictionary(o => (o.Airport, o.Hotel));
+        var added = false;
+        foreach (var (airport, hotel) in trips.Where(t => !t.Dropped).SelectMany(t => t.Nights).Select(n => (n.Airport, Hotel: Cut(n.Hotel, 60))).Distinct())
+        {
+            if (map.ContainsKey((airport, hotel))) continue;
+            var o = new Overnight { Id = Guid.NewGuid(), HouseholdId = householdId, Airport = Cut(airport, 4), Hotel = hotel, UpdatedUtc = clock.GetUtcNow().UtcDateTime };
+            db.Overnights.Add(o);
+            map[(airport, hotel)] = o;
+            added = true;
+        }
+        if (added) await db.SaveChangesAsync(ct);
+        return map;
+    }
+
+    private static string Cut(string s, int n) => s.Length <= n ? s : s[..n];
+
+    public async Task<List<OvernightListItemDto>> OvernightsAsync(Guid householdId, CancellationToken ct)
+    {
+        var trips = await TripsAsync(householdId, ct);
+        var map = await OvernightsByKeyAsync(householdId, trips, ct);
+        var today = DateOnly.FromDateTime(await NowLocalAsync(householdId, ct));
+        var places = await db.OvernightPlaces.AsNoTracking().Where(p => p.HouseholdId == householdId).GroupBy(p => p.OvernightId)
+            .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var nights = trips.Where(t => !t.Dropped).SelectMany(t => t.Nights).ToList();
+        return map.Values.Select(o => Item(o, nights, today, places.GetValueOrDefault(o.Id)))
+            .OrderByDescending(o => o.Next is not null).ThenBy(o => o.Next).ThenByDescending(o => o.Last).ThenBy(o => o.Airport).ToList();
+    }
+
+    private static OvernightListItemDto Item(Overnight o, IEnumerable<(DateOnly Night, string Airport, string Hotel, int? Layover)> nights, DateOnly today, int places)
+    {
+        var here = nights.Where(n => n.Airport == o.Airport && Cut(n.Hotel, 60) == o.Hotel).Select(n => n.Night).ToList();
+        return new OvernightListItemDto(o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null, here.Count(d => d < today),
+            here.Where(d => d < today).Select(d => (DateOnly?)d).Max(), here.Where(d => d >= today).Select(d => (DateOnly?)d).Min(), places);
+    }
+
+    public async Task<OvernightDto?> OvernightAsync(Guid householdId, Guid id, CancellationToken ct)
+    {
+        var trips = await TripsAsync(householdId, ct);
+        var map = await OvernightsByKeyAsync(householdId, trips, ct);
+        var o = map.Values.FirstOrDefault(x => x.Id == id);
+        if (o is null) return null;
+        var today = DateOnly.FromDateTime(await NowLocalAsync(householdId, ct));
+        var places = await db.OvernightPlaces.AsNoTracking().Where(p => p.HouseholdId == householdId && p.OvernightId == id).OrderBy(p => p.CreatedUtc).ToListAsync(ct);
+        var stays = trips.Where(t => !t.Dropped).SelectMany(t => t.Nights.Where(n => n.Airport == o.Airport && Cut(n.Hotel, 60) == o.Hotel)
+                .Select(n => new StayDto(n.Night, t.Year, t.Month, t.Pairing.Key, t.Pairing.Code, n.Layover)))
+            .OrderByDescending(s => s.Night).ToList();
+        var nights = trips.Where(t => !t.Dropped).SelectMany(t => t.Nights).ToList();
+        var placeCounts = await db.OvernightPlaces.AsNoTracking().Where(p => p.HouseholdId == householdId).GroupBy(p => p.OvernightId)
+            .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        var others = map.Values.Where(x => x.Airport == o.Airport && x.Id != o.Id).Select(x => Item(x, nights, today, placeCounts.GetValueOrDefault(x.Id))).ToList();
+        return new OvernightDto(o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null,
+            o.Amenities.Split(',', StringSplitOptions.RemoveEmptyEntries), o.ShuttlePhone, o.Notes, o.Lat, o.Lon, Where(o.Airport),
+            places.Select(Place).ToList(), stays, others);
+    }
+
+    private static PlaceDto Place(OvernightPlace p) => new(p.Id, p.Name, p.Kind, p.Notes, p.Lat, p.Lon, p.GoBack);
+
+    private static string? Spot(double? lat, double? lon) =>
+        (lat is null) != (lon is null) ? "Give both a latitude and a longitude, or neither."
+        : lat is < -90 or > 90 || lon is < -180 or > 180 ? "That spot isn't on the map."
+        : null;
+
+    private static string? Text(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > max ? s.Trim()[..max] : s.Trim();
+
+    public async Task<(bool Found, string? Problem)> UpdateOvernightAsync(Guid householdId, Guid id, OvernightRequest req, CancellationToken ct)
+    {
+        var o = await db.Overnights.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
+        if (o is null) return (false, null);
+        if (Spot(req.Lat, req.Lon) is { } bad) return (true, bad);
+        var amenities = (req.Amenities ?? []).Select(a => a.Trim().ToLowerInvariant()).Where(AmenityList.Contains).Distinct();
+        o.Amenities = string.Join(',', AmenityList.Where(amenities.Contains));
+        o.ShuttlePhone = Text(req.ShuttlePhone, 30);
+        o.Notes = Text(req.Notes, 2000);
+        (o.Lat, o.Lon) = (req.Lat, req.Lon);
+        o.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        return (true, null);
+    }
+
+    private static string? Check(PlaceRequest req) =>
+        string.IsNullOrWhiteSpace(req.Name) ? "Give the place a name."
+        : req.Kind is null || !PlaceKinds.Contains(req.Kind) ? "Pick what kind of place it is."
+        : req.GoBack is not null && !GoBackValues.Contains(req.GoBack) ? "Go back? is yes, maybe or no."
+        : Spot(req.Lat, req.Lon);
+
+    public async Task<(PlaceDto? Place, string? Problem)> AddPlaceAsync(Guid householdId, Guid overnightId, PlaceRequest req, CancellationToken ct)
+    {
+        if (!await db.Overnights.AnyAsync(o => o.HouseholdId == householdId && o.Id == overnightId, ct)) return (null, null);
+        if (Check(req) is { } bad) return (null, bad);
+        var p = new OvernightPlace
+        {
+            Id = Guid.NewGuid(), HouseholdId = householdId, OvernightId = overnightId, Name = Text(req.Name, 80)!, Kind = req.Kind!, Notes = Text(req.Notes, 1000),
+            Lat = req.Lat, Lon = req.Lon, GoBack = req.GoBack, CreatedUtc = clock.GetUtcNow().UtcDateTime,
+        };
+        db.OvernightPlaces.Add(p);
+        await db.SaveChangesAsync(ct);
+        return (Place(p), null);
+    }
+
+    public async Task<(PlaceDto? Place, string? Problem)> UpdatePlaceAsync(Guid householdId, Guid id, PlaceRequest req, CancellationToken ct)
+    {
+        var p = await db.OvernightPlaces.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
+        if (p is null) return (null, null);
+        if (Check(req) is { } bad) return (null, bad);
+        (p.Name, p.Kind, p.Notes, p.Lat, p.Lon, p.GoBack) = (Text(req.Name, 80)!, req.Kind!, Text(req.Notes, 1000), req.Lat, req.Lon, req.GoBack);
+        await db.SaveChangesAsync(ct);
+        return (Place(p), null);
+    }
+
+    public async Task<bool> DeletePlaceAsync(Guid householdId, Guid id, CancellationToken ct) =>
+        await db.OvernightPlaces.Where(x => x.HouseholdId == householdId && x.Id == id).ExecuteDeleteAsync(ct) > 0;
+}

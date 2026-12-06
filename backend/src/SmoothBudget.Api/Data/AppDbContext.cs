@@ -48,6 +48,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Milestone> Milestones => Set<Milestone>();
     public DbSet<QuestCheckIn> QuestCheckIns => Set<QuestCheckIn>();
     public DbSet<XpEntry> XpEntries => Set<XpEntry>();
+    public DbSet<CrewMember> CrewMembers => Set<CrewMember>();
+    public DbSet<TripCrewSeat> TripCrewSeats => Set<TripCrewSeat>();
+    public DbSet<FlightSettings> FlightSettings => Set<FlightSettings>();
+    public DbSet<Overnight> Overnights => Set<Overnight>();
+    public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -279,6 +284,52 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Key).HasMaxLength(120);
             e.Property(x => x.Label).HasMaxLength(120);
             e.HasIndex(x => new { x.HouseholdId, x.Key }).IsUnique();
+        });
+
+        b.Entity<CrewMember>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.NameKey).HasMaxLength(64);
+            e.Property(x => x.NameEncrypted).HasMaxLength(400);
+            e.HasIndex(x => new { x.HouseholdId, x.NameKey }).IsUnique();
+        });
+
+        b.Entity<TripCrewSeat>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CrewMember>().WithMany().HasForeignKey(x => x.CrewMemberId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.PairingKey).HasMaxLength(40);
+            e.Property(x => x.Position).HasMaxLength(4);
+            e.Property(x => x.Legs).HasMaxLength(100);
+            e.HasIndex(x => new { x.HouseholdId, x.Year, x.Month });
+        });
+
+        b.Entity<FlightSettings>(e =>
+        {
+            e.HasKey(x => x.HouseholdId);
+            e.HasOne<Household>().WithOne().HasForeignKey<FlightSettings>(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Overnight>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Airport).HasMaxLength(4);
+            e.Property(x => x.Hotel).HasMaxLength(60);
+            e.Property(x => x.Amenities).HasMaxLength(200);
+            e.Property(x => x.ShuttlePhone).HasMaxLength(30);
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.HasIndex(x => new { x.HouseholdId, x.Airport, x.Hotel }).IsUnique();
+        });
+
+        b.Entity<OvernightPlace>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Overnight>().WithMany().HasForeignKey(x => x.OvernightId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.Kind).HasMaxLength(12);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.GoBack).HasMaxLength(8);
+            e.HasIndex(x => new { x.HouseholdId, x.OvernightId });
         });
 
         b.Entity<TaskSnooze>(e =>

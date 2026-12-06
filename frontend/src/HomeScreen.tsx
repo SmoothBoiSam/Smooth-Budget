@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, lifeApi, mine, petsApi, type HomeSummary, type LifeTask, type Me, type PetsOverview, type Timeline } from './api'
+import { ApiError, api, flightsApi, lifeApi, mine, petsApi, type FlightsHome, type HomeSummary, type LifeTask, type Me, type PetsOverview, type Timeline } from './api'
 import { addDays, dayLabel, isoDay, lastDay, timeText } from './days'
 import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
@@ -14,19 +14,39 @@ function widgetLine(h: HomeSummary) {
   return left < 0 ? `${formatCents(-left)} over this month` : `${formatCents(left)} ${h.safeToSpend ? 'safe to spend' : 'left to spend'}`
 }
 
+/** Flights' widget: the next flight today while you're on a trip, else your next trip and its report. */
+function flightWidget(f: FlightsHome | null): { title: string; sub: string; extra?: string } | null {
+  if (!f) return null
+  if (f.now && f.today) {
+    const now = new Date()
+    const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    const leg = f.today.legs.find((l) => l.departure >= hhmm)
+    return leg
+      ? { title: `${leg.origin} → ${leg.destination}`, sub: `${leg.flight} at ${leg.departure}`, extra: leg.tail ?? undefined }
+      : { title: f.today.overnight ? `Overnight in ${f.today.overnight.city ?? f.today.overnight.airport}` : 'Done flying today', sub: `Trip ${f.now.code}` }
+  }
+  if (f.next) {
+    const day = new Date(f.next.firstDay + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+    return { title: `Trip ${f.next.code}`, sub: `${day} · report ${f.next.report.slice(11, 16)}`, extra: f.leaveBy ? `Leave by ${f.leaveBy}` : undefined }
+  }
+  return null
+}
+
 const longToday = () => new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
 
 /**
  * Home (Smooth Life plan 3, DECISIONS.md 334, 337): the app's front door, at the bare address. Tasks first (everything
  * from every app that needs you), then a widget for each app, half the screen wide, with the one thing that app is
  * about; tapping it opens the app: Budget, Pets (DECISIONS.md 340), Days (DECISIONS.md 370), which shows what's next
- * today and tomorrow, and Quests (DECISIONS.md 384), with your next to-do. The gear opens Settings for the whole app.
+ * today and tomorrow, Quests (DECISIONS.md 384), with your next to-do, and Flights (DECISIONS.md 390), with the flight
+ * you're on today or your next trip. The gear opens Settings for the whole app.
  */
 export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
   const [home, setHome] = useState<HomeSummary | null>(() => saved.home(me.householdId)?.summary ?? null)
   const [error, setError] = useState<string | null>(null)
   const [pets, setPets] = useState<PetsOverview | null>(null)
+  const [flights, setFlights] = useState<FlightsHome | null>(null)
   const [soon, setSoon] = useState<Timeline | null>(null)
   const [stamp, setStamp] = useState('') // when it loaded, as "2026-12-04T15:30", for what's still to come
   const [again, setAgain] = useState(0)
@@ -56,6 +76,10 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       .overview()
       .then(setPets)
       .catch(() => undefined) // the widget shows its plain line
+    flightsApi
+      .home()
+      .then(setFlights)
+      .catch(() => undefined) // the widget shows its plain line
     const from = isoDay(new Date())
     lifeApi
       .timeline(from, addDays(from, 1))
@@ -82,6 +106,8 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   // Days: what's on today and tomorrow, from now on; something already going (a trip) counts until it ends.
   const upcoming = soon?.items.filter((i) => (i.allDay ? lastDay(i) >= soon.today : (i.end ?? i.start) >= stamp)) ?? []
   const nextUp = upcoming.find((i) => !i.allDay) ?? upcoming[0]
+
+  const flightLine = flightWidget(flights)
 
   return (
     <Page>
@@ -213,6 +239,26 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                   </>
                 ) : (
                   <span className="block py-4 text-center text-xs text-ink-soft">{tasks ? 'Add a to-do' : 'Your tasks and to-dos'}</span>
+                )}
+              </span>
+            </a>
+          </li>
+          <li>
+            <a href="#/flights" aria-label={`Flights${flightLine ? `, ${flightLine.title}, ${flightLine.sub}` : ''}`} className="neu flex h-full flex-col rounded-3xl p-4">
+              <span className="flex items-center gap-2">
+                <span className="w-7 shrink-0">{icons.plane}</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Flights</span>
+              </span>
+              {/* Today's next flight while you're on a trip, or your next trip and when you report (plan 3). */}
+              <span className="mt-3 block min-w-0">
+                {flightLine ? (
+                  <>
+                    <span className="block truncate text-sm font-semibold">{flightLine.title}</span>
+                    <span className="block truncate text-xs text-ink-soft">{flightLine.sub}</span>
+                    {flightLine.extra && <span className="mt-1 block truncate text-xs font-semibold text-gold-ink">{flightLine.extra}</span>}
+                  </>
+                ) : (
+                  <span className="block py-4 text-center text-xs text-ink-soft">{flights && !flights.hasSchedule ? 'Upload a schedule' : 'Your trips and overnights'}</span>
                 )}
               </span>
             </a>

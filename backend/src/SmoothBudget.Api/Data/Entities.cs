@@ -1003,3 +1003,77 @@ public class CalendarFeed
     /// <summary>When a calendar app last read it.</summary>
     public DateTime? LastReadUtc { get; set; }
 }
+
+/// <summary>
+/// Someone you've flown with (plan D1, DECISIONS.md 390), read from your schedule's crew list. Only the name, encrypted at
+/// rest; never an employee number. Owner-only: never shared with linked people, never logged. Kept across months so
+/// crew review (L6) can match them.
+/// </summary>
+public class CrewMember
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    /// <summary>The name, sealed with the app's key (SecretBox).</summary>
+    public required string NameEncrypted { get; set; }
+    /// <summary>A keyed hash of the name (case and spacing ignored), to match the same person across months without decrypting.</summary>
+    public required string NameKey { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>A crew member's seat on one of a month's trips: their position and the legs they're on ("1,2,3").</summary>
+public class TripCrewSeat
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public required string PairingKey { get; set; }
+    public Guid CrewMemberId { get; set; }
+    public required string Position { get; set; }
+    public required string Legs { get; set; }
+}
+
+/// <summary>Flights settings (plan 5.4): how long before report you leave home, for "Leave by".</summary>
+public class FlightSettings
+{
+    public Guid HouseholdId { get; set; }
+    public int? LeaveMinutes { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>
+/// An overnight city and hotel (plan 5.4, DECISIONS.md 391), kept across trips: amenities you check off, the shuttle's
+/// phone, notes and where the hotel is on the map. Made the first time a schedule puts you there.
+/// </summary>
+public class Overnight
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public required string Airport { get; set; }
+    /// <summary>As the schedule prints it (cut short), or "" when it says Tbd or nothing.</summary>
+    public required string Hotel { get; set; }
+    /// <summary>Comma-separated: gym, pool, breakfast, shuttle, laundry, kitchenette.</summary>
+    public string Amenities { get; set; } = "";
+    public string? ShuttlePhone { get; set; }
+    public string? Notes { get; set; }
+    public double? Lat { get; set; }
+    public double? Lon { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>A place you saved on an overnight: food, coffee, gym, a walk, a shop. Pinned on the map if you placed it.</summary>
+public class OvernightPlace
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid OvernightId { get; set; }
+    public required string Name { get; set; }
+    /// <summary>food, coffee, gym, walk, shop or other.</summary>
+    public required string Kind { get; set; }
+    public string? Notes { get; set; }
+    public double? Lat { get; set; }
+    public double? Lon { get; set; }
+    /// <summary>Go back? yes, maybe or no.</summary>
+    public string? GoBack { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}

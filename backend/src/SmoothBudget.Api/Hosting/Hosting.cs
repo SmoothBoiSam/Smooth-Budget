@@ -45,6 +45,7 @@ public static class HostingSetup
         app.UseDefaultFiles();
         var types = new FileExtensionContentTypeProvider();
         types.Mappings[".webmanifest"] = "application/manifest+json";
+        types.Mappings[".mjs"] = "text/javascript"; // the map library's worker (DECISIONS.md 392)
         app.UseStaticFiles(new StaticFileOptions
         {
             ContentTypeProvider = types,

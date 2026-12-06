@@ -40,6 +40,16 @@ public sealed class SecretBox
         return Convert.ToBase64String(output);
     }
 
+    /// <summary>
+    /// A keyed hash (HMAC-SHA256, hex) for finding the same value again without storing it in the clear, such as a crew
+    /// member's name across months. Without the key it can't be checked against a guess.
+    /// </summary>
+    public string Fingerprint(string text)
+    {
+        using var mac = new HMACSHA256(_key);
+        return Convert.ToHexString(mac.ComputeHash(Encoding.UTF8.GetBytes("fingerprint:" + text)));
+    }
+
     public string Decrypt(string sealedText)
     {
         var data = Convert.FromBase64String(sealedText);

@@ -53,6 +53,30 @@ public class PrivateSampleTests(ITestOutputHelper output)
         foreach (var c in text.Checks.Concat(csv.Checks)) output.WriteLine(c);
     }
 
+    /// <summary>The real export's crew list (DECISIONS.md 390): no digit survives and you're never among them. Prints counts only.</summary>
+    [PrivateSamplesFact]
+    public void The_real_crew_list_gives_names_without_numbers_or_you()
+    {
+        var raw = File.ReadAllText(Path.Combine(Folder!, "schedule.txt"));
+        var text = ScheduleTextParser.Parse(raw, Rules);
+        var you = CrewNames.Normal(System.Text.RegularExpressions.Regex.Match(raw.Split('\n')[0], @"^\s*\d+\s+(.+?)\s{2,}").Groups[1].Value);
+        var csv = ScheduleCsvParser.Parse(File.ReadAllText(Path.Combine(Folder!, "schedule.csv")), Rules, ScheduleCsvParser.FindZone);
+        foreach (var parsed in new[] { text, csv })
+        {
+            var names = parsed.Crew.SelectMany(c => c.Seats).Select(s => s.Name).ToList();
+            Assert.NotEmpty(names);
+            Assert.All(names, n => Assert.DoesNotContain(n, char.IsDigit));
+            Assert.DoesNotContain(names, n => CrewNames.Normal(n) == you);
+            output.WriteLine($"{parsed.Source}: {parsed.Crew.Count} trips with crew, {names.Distinct().Count()} people");
+        }
+        Assert.Contains(text.Pairings.SelectMany(p => p.Days), d => d.Hotel is not null && d.LayoverMinutes > 0);
+        // Tails are printed once the plane is assigned, so the first trip has them and later ones may not.
+        Assert.All(text.Pairings[0].Days.SelectMany(d => d.Legs), l => Assert.NotNull(l.Tail));
+        var unknown = text.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs).SelectMany(l => new[] { l.Origin, l.Destination })
+            .Distinct().Where(a => SmoothBudget.Core.Flights.Airports.Find(a) is null).ToList();
+        Assert.Empty(unknown); // every airport in the sample is on the maps
+    }
+
     [PrivateSamplesFact]
     public void The_learned_withholding_model_reproduces_every_stub()
     {

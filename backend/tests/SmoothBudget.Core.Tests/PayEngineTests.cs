@@ -77,10 +77,11 @@ public class PayEngineTests
     }
 
     [Fact]
-    public void Nothing_from_the_header_or_crew_list_is_kept()
+    public void Nothing_from_the_header_or_crew_list_is_kept_in_the_stored_month()
     {
+        // Crew names are read now (DECISIONS.md 390), but only into Crew, which never goes into the month's JSON.
         var json = JsonSerializer.Serialize(ScheduleTextParser.Parse(PayFixtures.Text, Rules));
-        foreach (var personal in new[] { "Pretend", "Test Attendant", "000001", "000002", "000000", "Test Hotel" })
+        foreach (var personal in new[] { "Pretend", "Test Attendant", "000001", "000002", "000000" })
             Assert.DoesNotContain(personal, json);
         json = JsonSerializer.Serialize(ScheduleCsvParser.Parse(PayFixtures.Csv, Rules, ScheduleCsvParser.FindZone));
         foreach (var personal in new[] { "Pretend", "Test Attendant", "000001" })

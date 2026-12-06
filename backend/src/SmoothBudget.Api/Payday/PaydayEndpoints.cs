@@ -173,7 +173,7 @@ public static class PaydayEndpoints
         });
 
         // Schedule import (SPEC 5.2): preview the grouped trips, then confirm. Re-importing replaces the month.
-        g.MapPost("/schedule", async (IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] bool? confirm, HttpContext ctx, PaydayService svc, AppDbContext db, TimeProvider clock, CancellationToken ct) =>
+        g.MapPost("/schedule", async (IFormFile file, [Microsoft.AspNetCore.Mvc.FromForm] bool? confirm, HttpContext ctx, PaydayService svc, AppDbContext db, TimeProvider clock, Flights.FlightsService flights, CancellationToken ct) =>
         {
             if (file.Length is 0 or > MaxFileBytes) return Results.Problem("Choose a schedule file up to 5 MB.", statusCode: 400);
             string text;
@@ -210,6 +210,8 @@ public static class PaydayEndpoints
             existing.DroppedKeys = string.Join('\n', PaydayService.Keys(existing.DroppedKeys).Where(k => parsed.Pairings.Any(p => p.Key == k)));
             (existing.Source, existing.Json, existing.ImportedUtc) = (parsed.Source, JsonSerializer.Serialize(parsed, PaydayService.Json), clock.GetUtcNow().UtcDateTime);
             await db.SaveChangesAsync(ct);
+            // Crew names go to their own encrypted, owner-only table, never into the month's JSON (plan D1, DECISIONS.md 390).
+            await flights.SaveCrewAsync(householdId, parsed, ct);
             return Results.Ok(new { month = MonthDto(PaydayService.Input(existing), existing.ImportedUtc, c), replaces = false });
         }).DisableAntiforgery();
 
@@ -234,9 +236,10 @@ public static class PaydayEndpoints
             return Results.NoContent();
         });
 
-        g.MapDelete("/schedule/{year:int}/{month:int}", async (int year, int month, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
+        g.MapDelete("/schedule/{year:int}/{month:int}", async (int year, int month, HttpContext ctx, AppDbContext db, Flights.FlightsService flights, CancellationToken ct) =>
         {
             var n = await db.ScheduleMonths.Where(x => x.HouseholdId == ctx.User.HouseholdId() && x.Year == year && x.Month == month).ExecuteDeleteAsync(ct);
+            await flights.ForgetCrewAsync(ctx.User.HouseholdId(), year, month, ct);
             return n == 0 ? Results.NotFound() : Results.NoContent();
         });
 

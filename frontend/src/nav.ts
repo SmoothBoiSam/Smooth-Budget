@@ -6,6 +6,7 @@ import { useEffect } from 'react'
  */
 export const HOME_BACK = { href: '#/', label: 'Home' }
 export const QUESTS_BACK = { href: '#/quests', label: 'Quests' }
+export const FLIGHTS_BACK = { href: '#/flights', label: 'Flights' }
 /** Back to Budget's home page (#/home, kept from when it was Budget's Home tab). */
 export const BUDGET_BACK = { href: '#/home', label: 'Budget' }
 /** Back to Settings (#/more): People, appearance, notifications and your account, for the whole app. */

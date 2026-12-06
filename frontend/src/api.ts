@@ -2116,3 +2116,147 @@ export const daysApi = {
 }
 export type FeedStatus = { on: boolean; createdUtc: string | null; lastReadUtc: string | null }
 export type FeedLink = { url: string; createdUtc: string }
+
+// ---- Smooth Flights (plan 5.4, L5; DECISIONS.md 390–393) ----
+
+export type AirportInfo = { code: string; lat: number | null; lon: number | null; city: string | null }
+export type FlightLeg = {
+  seq: number
+  flight: string
+  origin: string
+  destination: string
+  departure: string
+  arrival: string
+  blockMinutes: number
+  deadhead: boolean
+  tail: string | null
+  turnMinutes: number | null
+  aircraft: string | null
+  miles: number | null
+}
+export type OvernightRef = { id: string; airport: string; city: string | null; hotel: string | null; layoverMinutes: number | null }
+export type TripDay = {
+  date: string
+  report: string
+  release: string
+  dutyMinutes: number
+  blockMinutes: number
+  creditMinutes: number
+  legs: FlightLeg[]
+  overnight: OvernightRef | null
+}
+export type TripStatus = 'upcoming' | 'now' | 'done'
+export type TripSummary = {
+  year: number
+  month: number
+  key: string
+  code: string
+  report: string
+  end: string
+  firstDay: string
+  lastDay: string
+  days: number
+  legs: number
+  overnights: string[]
+  creditMinutes: number
+  status: TripStatus
+  dropped: boolean
+}
+export type TripCrewMember = { id: string; name: string; position: string; legs: string; tripsTogether: number }
+export type TripPayInfo = { creditCents: number; overtimeCents: number; boardingCents: number; perDiemCents: number; totalCents: number; tafbMinutes: number; perDiemCentsPerHour: number }
+export type TripInfo = {
+  trip: TripSummary
+  blockMinutes: number
+  tafbMinutes: number
+  days: TripDay[]
+  crew: TripCrewMember[]
+  pay: TripPayInfo | null
+  airports: AirportInfo[]
+}
+export type TripMonth = { year: number; month: number; trips: TripSummary[] }
+export type FlightsHome = {
+  hasSchedule: boolean
+  now: TripSummary | null
+  today: TripDay | null
+  next: TripSummary | null
+  minutesToReport: number | null
+  leaveBy: string | null
+  leaveMinutes: number | null
+  overnights: number
+  crew: number
+}
+export type CrewListItem = { id: string; name: string; positions: string; trips: number; last: string | null; next: string | null }
+export type CrewTrip = { year: number; month: number; key: string; code: string; firstDay: string; lastDay: string; position: string; legs: string }
+export type CrewDetail = { id: string; name: string; trips: CrewTrip[] }
+export type OvernightListItem = { id: string; airport: string; city: string | null; hotel: string | null; nights: number; last: string | null; next: string | null; places: number }
+export type PlaceKind = 'food' | 'coffee' | 'gym' | 'walk' | 'shop' | 'other'
+export type GoBack = 'yes' | 'maybe' | 'no'
+export type OvernightPlace = { id: string; name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
+export type OvernightStay = { night: string; year: number; month: number; key: string; code: string; layoverMinutes: number | null }
+export type OvernightInfo = {
+  id: string
+  airport: string
+  city: string | null
+  hotel: string | null
+  amenities: string[]
+  shuttlePhone: string | null
+  notes: string | null
+  lat: number | null
+  lon: number | null
+  where: AirportInfo
+  places: OvernightPlace[]
+  stays: OvernightStay[]
+  otherHotels: OvernightListItem[]
+}
+export type OvernightInput = { amenities: string[]; shuttlePhone: string | null; notes: string | null; lat: number | null; lon: number | null }
+export type PlaceInput = { name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
+export type StatsRange = 'month' | 'year' | '12m' | 'all'
+export type StatCount = { label: string; count: number }
+export type AirportVisit = { code: string; city: string | null; lat: number | null; lon: number | null; visits: number; first: string; last: string }
+export type RouteStat = { from: string; to: string; times: number; miles: number | null }
+export type MonthStat = { year: number; month: number; flights: number; blockMinutes: number; creditMinutes: number; dutyDays: number; daysAway: number }
+export type FlightRef = { flight: string; origin: string; destination: string; date: string; blockMinutes: number; miles: number }
+export type FlightStats = {
+  range: StatsRange
+  from: string | null
+  to: string
+  trips: number
+  flights: number
+  deadheads: number
+  blockMinutes: number
+  creditMinutes: number
+  dutyDays: number
+  daysAway: number
+  miles: number
+  months: MonthStat[]
+  aircraft: StatCount[]
+  tails: StatCount[]
+  airports: AirportVisit[]
+  overnightCities: StatCount[]
+  overnightHotels: StatCount[]
+  routes: RouteStat[]
+  longest: FlightRef | null
+  shortest: FlightRef | null
+  longestDuty: { date: string; dutyMinutes: number; code: string } | null
+  crew: StatCount[]
+}
+
+/** A trip's page: its month and its key (which has spaces and a slash, so it's encoded). */
+export const tripHref = (t: { year: number; month: number; key: string }) =>
+  `#/flights/trip/${t.year}-${String(t.month).padStart(2, '0')}/${encodeURIComponent(t.key)}`
+
+export const flightsApi = {
+  home: () => request<FlightsHome>('GET', '/flights'),
+  settings: (leaveMinutes: number | null) => request<void>('PUT', '/flights/settings', { leaveMinutes }),
+  trips: () => request<TripMonth[]>('GET', '/flights/trips'),
+  trip: (year: number, month: number, key: string) => request<TripInfo>('GET', `/flights/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
+  crew: () => request<CrewListItem[]>('GET', '/flights/crew'),
+  crewMember: (id: string) => request<CrewDetail>('GET', `/flights/crew/${id}`),
+  overnights: () => request<OvernightListItem[]>('GET', '/flights/overnights'),
+  overnight: (id: string) => request<OvernightInfo>('GET', `/flights/overnights/${id}`),
+  updateOvernight: (id: string, o: OvernightInput) => request<OvernightInfo>('PUT', `/flights/overnights/${id}`, o),
+  addPlace: (overnightId: string, p: PlaceInput) => request<OvernightPlace>('POST', `/flights/overnights/${overnightId}/places`, p),
+  updatePlace: (id: string, p: PlaceInput) => request<OvernightPlace>('PUT', `/flights/places/${id}`, p),
+  removePlace: (id: string) => request<void>('DELETE', `/flights/places/${id}`),
+  stats: (range: StatsRange) => request<FlightStats>('GET', `/flights/stats?range=${range}`),
+}

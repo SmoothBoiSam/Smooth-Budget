@@ -162,6 +162,31 @@ export const icons = {
       <path d="M17.2 4.8h8.3l-2.4 3.4 2.4 3.4h-8.3z" fill={C.coin} stroke={C.coinRim} strokeWidth={1} strokeLinejoin="round" />
     </>,
   ),
+  /** A bed with a gold pillow: Overnights on Flights (DECISIONS.md 391). */
+  hotel: art(
+    <>
+      {outlined(
+        <>
+          <rect x="4" y="8" width="4.5" height="19" rx="1.5" fill={C.body} />
+          <rect x="4" y="15.5" width="24" height="7.5" rx="2" fill={C.body} />
+          <rect x="23.5" y="21" width="4.5" height="6" rx="1.5" fill={C.body} />
+        </>,
+      )}
+      <rect x="10" y="11.5" width="8" height="4" rx="2" fill={C.coin} />
+    </>,
+  ),
+  /** Three bars, the tallest gold: Stats on Flights (DECISIONS.md 393). */
+  stats: art(
+    <>
+      {outlined(
+        <>
+          <rect x="4.5" y="16" width="6" height="11" rx="1.5" fill={C.body} />
+          <rect x="13" y="10" width="6" height="17" rx="1.5" fill={C.body} />
+          <rect x="21.5" y="4.5" width="6" height="22.5" rx="1.5" fill={C.coin} />
+        </>,
+      )}
+    </>,
+  ),
   /** An open notebook: the care log on Pets. */
   log: art(
     <>

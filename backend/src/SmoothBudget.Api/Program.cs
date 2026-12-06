@@ -116,6 +116,8 @@ builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Q
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Quests.UserTaskTimelineSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Quests.QuestsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Quests.QuestService>();
+builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightsService>();
+builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightStatsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Quests.QuestTaskSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITimelineSource, SmoothBudget.Api.Quests.QuestTimelineSource>();
 builder.Services.AddScoped<SmoothBudget.Api.Pets.PetsService>();
@@ -226,6 +228,7 @@ SmoothBudget.Api.Days.DaysEndpoints.MapDaysEndpoints(app);
 SmoothBudget.Api.Days.CalendarFeedEndpoints.MapCalendarFeedEndpoints(app);
 SmoothBudget.Api.Quests.QuestsEndpoints.MapQuestsEndpoints(app);
 SmoothBudget.Api.Quests.QuestEndpoints.MapQuestEndpoints(app);
+SmoothBudget.Api.Flights.FlightsEndpoints.MapFlightsEndpoints(app);
 app.MapGet("/api/home/summary", (HttpContext ctx, HomeSummaryService svc, CancellationToken ct) => svc.GetAsync(ctx.User.HouseholdId(), ct))
     .RequireAuthorization();
 

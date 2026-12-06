@@ -67,7 +67,7 @@ public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
     public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var items = new List<TimelineItem>();
-        foreach (var p in await PairingsAsync(db, householdId, from, to, ct))
+        foreach (var (year, month, p) in await PairingsAsync(db, householdId, from, to, ct))
         {
             var legs = p.Days.Sum(d => d.Legs.Count);
             var days = p.Days.Count;
@@ -77,11 +77,11 @@ public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
             var flights = Flights(p);
             items.Add(new TimelineItem("budget", $"trip:{p.Key}", "trip", $"Trip {p.Code}", p.Start, flights.Count > 0 ? flights[^1].End : p.End, false,
                 $"{days} {(days == 1 ? "day" : "days")} · {legs} {(legs == 1 ? "leg" : "legs")}{(route.Length > 0 ? " · " + route : "")}",
-                "#/income/schedules", "trip", Parts: flights));
+                TripLink(year, month, p.Key), "trip", Parts: flights));
         }
         // Read through the one sharing filter (plan 4.4): only accepted shares, only on links still active.
         foreach (var sharer in await SharingService.SharedWithAsync(db, householdId, "flights", ct))
-            foreach (var p in await PairingsAsync(db, sharer.HouseholdId, from, to, ct))
+            foreach (var (_, _, p) in await PairingsAsync(db, sharer.HouseholdId, from, to, ct))
             {
                 var days = p.Days.Count;
                 items.Add(new TimelineItem("people", $"trip:{sharer.HouseholdId:N}:{p.Key}", "trip", $"{sharer.Name}’s trip", p.Start, p.End, false,
@@ -104,15 +104,18 @@ public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
         })).OrderBy(f => f.Start).ToList();
 
     /// <summary>One household's trips that touch the range (a trip can start in the month before it).</summary>
-    private static async Task<List<Pairing>> PairingsAsync(AppDbContext db, Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)
+    /// <summary>The trip's page in Flights (DECISIONS.md 390).</summary>
+    public static string TripLink(int year, int month, string key) => $"#/flights/trip/{year}-{month:00}/{Uri.EscapeDataString(key)}";
+
+    private static async Task<List<(int Year, int Month, Pairing Pairing)>> PairingsAsync(AppDbContext db, Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var first = from.AddMonths(-1);
         var months = await db.ScheduleMonths.AsNoTracking()
             .Where(m => m.HouseholdId == householdId
                         && (m.Year * 12 + m.Month) >= first.Year * 12 + first.Month && (m.Year * 12 + m.Month) <= to.Year * 12 + to.Month)
             .ToListAsync(ct);
-        return months.Select(PaydayService.Input)
-            .SelectMany(input => input.Schedule.Pairings.Where(p => input.DroppedKeys?.Contains(p.Key) != true)).ToList();
+        return months.Select(m => (m.Year, m.Month, Input: PaydayService.Input(m)))
+            .SelectMany(x => x.Input.Schedule.Pairings.Where(p => x.Input.DroppedKeys?.Contains(p.Key) != true).Select(p => (x.Year, x.Month, p))).ToList();
     }
 }
 

@@ -1,0 +1,211 @@
+import { useEffect, useRef, useState } from 'react'
+import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
+
+// Flights' maps (plan 5.4, D9, DECISIONS.md 392): MapLibre GL with OpenFreeMap's free vector tiles (no key, no cost), in a
+// light or dark style to match the app. The library loads only when a map is on screen, so the rest of the app stays light.
+
+export type Spot = { lat: number; lon: number }
+export type MapLine = { from: Spot; to: Spot; highlight?: boolean; times?: number }
+export type MapPin = {
+  at: Spot
+  label: string
+  /** airport: a code in a dot; hotel: the hotel; place: a saved place; visit: an airport sized by visits. */
+  kind: 'airport' | 'hotel' | 'place' | 'visit'
+  size?: number
+  href?: string
+  title?: string
+}
+
+const STYLE = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' }
+const isDark = () => document.documentElement.classList.contains('dark')
+
+/** A gentle arc from one airport to the next, so a route reads as a flight and two legs between the same airports don't sit on top of each other. */
+function arc(a: Spot, b: Spot, bend = 0.18): [number, number][] {
+  const mx = (a.lon + b.lon) / 2
+  const my = (a.lat + b.lat) / 2
+  const dx = b.lon - a.lon
+  const dy = b.lat - a.lat
+  const c = { lon: mx - dy * bend, lat: my + dx * bend }
+  const out: [number, number][] = []
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24
+    const u = 1 - t
+    out.push([u * u * a.lon + 2 * u * t * c.lon + t * t * b.lon, u * u * a.lat + 2 * u * t * c.lat + t * t * b.lat])
+  }
+  return out
+}
+
+function lineData(lines: MapLine[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: lines.map((l) => ({
+      type: 'Feature' as const,
+      properties: { highlight: l.highlight ? 1 : 0, width: Math.min(6, 1.5 + (l.times ?? 1) * 0.35) },
+      geometry: { type: 'LineString' as const, coordinates: arc(l.from, l.to) },
+    })),
+  }
+}
+
+function pinElement(p: MapPin, onOpen?: (href: string) => void) {
+  const el = document.createElement(p.href ? 'button' : 'div')
+  el.setAttribute('aria-label', p.title ?? p.label)
+  if (p.title) el.title = p.title
+  if (p.kind === 'visit') {
+    const d = Math.round(p.size ?? 14)
+    el.className = 'flex items-center justify-center rounded-full border-2 border-white bg-accent/85 text-[9px] font-bold text-white shadow'
+    el.style.width = el.style.height = `${d}px`
+    if (d >= 26) el.textContent = p.label
+  } else if (p.kind === 'airport') {
+    el.className = 'rounded-full border-2 border-white bg-accent px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow'
+    el.textContent = p.label
+  } else if (p.kind === 'hotel') {
+    el.className = 'rounded-full border-2 border-white bg-gold px-2 py-1 text-[11px] font-bold leading-none text-[#3a2c00] shadow'
+    el.textContent = '🛏 ' + p.label
+  } else {
+    el.className = 'max-w-[9rem] truncate rounded-full border-2 border-white bg-good px-2 py-1 text-[11px] font-semibold leading-none text-white shadow'
+    el.textContent = p.label
+  }
+  if (p.href && onOpen) {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation()
+      onOpen(p.href!)
+    })
+  }
+  return el
+}
+
+/**
+ * An interactive map: pan, zoom and rotate like a maps app. Lines are flights (gold when highlighted), pins are airports,
+ * the hotel and saved places. With onPick, a tap on the map picks a spot (to pin a place or the hotel).
+ */
+export default function FlightsMap({
+  lines = [],
+  pins = [],
+  center,
+  zoom,
+  height = 240,
+  onPick,
+  label,
+}: {
+  lines?: MapLine[]
+  pins?: MapPin[]
+  center?: Spot
+  zoom?: number
+  height?: number
+  onPick?: (s: Spot) => void
+  label: string
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const map = useRef<MapLibreMap | null>(null)
+  const markers = useRef<Marker[]>([])
+  const lib = useRef<typeof import('maplibre-gl') | null>(null)
+  const pick = useRef(onPick)
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const data = JSON.stringify({ lines, pins })
+  const drawn = useRef(data)
+  const start = useRef({ center, zoom })
+
+  useEffect(() => {
+    pick.current = onPick
+    drawn.current = data
+  }, [onPick, data])
+
+  // Make the map once; it follows the app's light or dark theme.
+  useEffect(() => {
+    const life = { gone: false }
+    let observer: MutationObserver | null = null
+    // The worker is its own file; MapLibre is told where the build put it.
+    Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl-worker.mjs?url'), import('maplibre-gl/dist/maplibre-gl.css')])
+      .then(([m, worker]) => {
+        if (life.gone || !box.current) return
+        if (m.getWorkerUrl() !== worker.default) m.setWorkerUrl(worker.default)
+        lib.current = m
+        let dark = isDark()
+        const created = new m.Map({
+          container: box.current,
+          style: dark ? STYLE.dark : STYLE.light,
+          center: start.current.center ? [start.current.center.lon, start.current.center.lat] : [-104.67, 39.86],
+          zoom: start.current.zoom ?? 4,
+          attributionControl: { compact: true },
+          cooperativeGestures: true,
+        })
+        created.addControl(new m.NavigationControl({ showCompass: true, visualizePitch: false }), 'top-right')
+        created.on('click', (e) => pick.current?.({ lat: +e.lngLat.lat.toFixed(5), lon: +e.lngLat.lng.toFixed(5) }))
+        created.on('error', () => {
+          if (!created.isStyleLoaded()) setState('failed')
+        })
+        created.on('style.load', () => {
+          // Again after a theme change, which swaps the style and its layers.
+          if (!created.getSource('legs')) {
+            created.addSource('legs', { type: 'geojson', data: lineData([]) })
+            created.addLayer({
+              id: 'legs',
+              type: 'line',
+              source: 'legs',
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: {
+                'line-color': ['case', ['==', ['get', 'highlight'], 1], '#F2B533', '#4a8af4'],
+                'line-width': ['case', ['==', ['get', 'highlight'], 1], 4, ['get', 'width']],
+                'line-opacity': 0.9,
+              },
+            })
+          }
+          ;(created.getSource('legs') as GeoJSONSource).setData(lineData((JSON.parse(drawn.current) as { lines: MapLine[] }).lines))
+          setState('ready')
+        })
+        // The credit line opens itself as the map loads; fold it once the map settles, so it doesn't cover a small map.
+        created.once('idle', () => box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'))
+        map.current = created
+        // The theme can change while the map is open.
+        observer = new MutationObserver(() => {
+          if (isDark() === dark) return
+          dark = isDark()
+          created.setStyle(dark ? STYLE.dark : STYLE.light)
+        })
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+      })
+      .catch(() => setState('failed'))
+    return () => {
+      life.gone = true
+      observer?.disconnect()
+      markers.current.forEach((mk) => mk.remove())
+      markers.current = []
+      map.current?.remove()
+      map.current = null
+    }
+    // Made once; what's drawn follows below.
+  }, [])
+
+  // Draw the lines and pins, and fit them in view.
+  useEffect(() => {
+    const m = map.current
+    const L = lib.current
+    if (!m || !L || state !== 'ready') return
+    const { lines: ls, pins: ps } = JSON.parse(data) as { lines: MapLine[]; pins: MapPin[] }
+    ;(m.getSource('legs') as GeoJSONSource | undefined)?.setData(lineData(ls))
+    markers.current.forEach((mk) => mk.remove())
+    markers.current = ps.map((p) =>
+      new L.Marker({ element: pinElement(p, (href) => (window.location.hash = href.replace(/^#/, ''))), anchor: 'center' }).setLngLat([p.at.lon, p.at.lat]).addTo(m),
+    )
+    const spots = [...ps.map((p) => p.at), ...ls.flatMap((l) => [l.from, l.to])]
+    m.resize() // the box may have changed size since the map was made
+    if (center && zoom) return
+    if (spots.length === 1) m.jumpTo({ center: [spots[0].lon, spots[0].lat], zoom: zoom ?? 13 })
+    else if (spots.length > 1) {
+      const b = new L.LngLatBounds()
+      spots.forEach((s) => b.extend([s.lon, s.lat]))
+      m.fitBounds(b, { padding: 36, maxZoom: 14, duration: 0 })
+    }
+  }, [data, state, center, zoom])
+
+  return (
+    <div className="relative overflow-hidden rounded-3xl neu" style={{ height }}>
+      <div ref={box} className="h-full w-full" role="region" aria-label={label} />
+      {state !== 'ready' && (
+        <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-ink-soft">
+          {state === 'failed' ? 'The map needs a connection. Everything else here works without it.' : 'Loading the map…'}
+        </div>
+      )}
+    </div>
+  )
+}
