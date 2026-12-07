@@ -187,21 +187,20 @@ function CheckCard({ c }: { c: PayCheck }) {
     )
   return (
     <article className="animate-rise-in rounded-3xl neu p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
-          {paidTitle(c)}
-          {c.isCurrent && <span className="whitespace-nowrap rounded-full bg-ink/[0.06] px-2 py-0.5 text-xs font-medium text-good">You're on this check</span>}
-        </h2>
-        <span className="shrink-0 text-xs text-ink-soft">
-          Covers {formatDay(c.periodStart)}–{formatDay(c.periodEnd)}
-          {earlyNote(c)}
-          {(!c.isCurrent || finished(c)) && (
-            <button type="button" onClick={() => setFolded(true)} className="ml-2 font-medium text-accent">
-              Fold
-            </button>
-          )}
-        </span>
-      </div>
+      {/* The title, then what it covers on its own line, so a longer line ("· came early") wraps instead of running off. */}
+      <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold">
+        {paidTitle(c)}
+        {c.isCurrent && <span className="whitespace-nowrap rounded-full bg-ink/[0.06] px-2 py-0.5 text-xs font-medium text-good">You're on this check</span>}
+      </h2>
+      <p className="mt-0.5 text-xs text-ink-soft">
+        Covers {formatDay(c.periodStart)}–{formatDay(c.periodEnd)}
+        {earlyNote(c)}
+        {(!c.isCurrent || finished(c)) && (
+          <button type="button" onClick={() => setFolded(true)} className="ml-2 font-medium text-accent">
+            Fold
+          </button>
+        )}
+      </p>
       {!c.hasSchedule && c.landedNetCents === null ? (
         <p className="mt-2 text-sm text-ink-soft">
           Import your {monthName(c.periodStart)} schedule to forecast this check.{' '}
@@ -217,22 +216,24 @@ function CheckCard({ c }: { c: PayCheck }) {
               ? `Landed${c.hasSchedule ? ` · forecast was ${formatCents(c.netCents)}` : ''}`
               : `Likely take-home${c.lowNetCents === c.highNetCents ? '' : ` · range ${formatCents(c.lowNetCents)}–${formatCents(c.highNetCents)}`} · gross ${formatCents(c.grossCents)}`}
           </p>
-          {c.lowConfidence && c.landedNetCents === null && (
+          {/* The card keeps to the number; what's behind it (and any notes) is in the Breakdown (DECISIONS.md 396). */}
+          {(c.hasSchedule || c.notes.length > 0) && (
+            <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-2 text-xs font-medium text-accent">
+              {open ? 'Hide the breakdown' : 'Breakdown'}
+            </button>
+          )}
+          {open && c.lowConfidence && c.landedNetCents === null && (
             <p className="mt-2 rounded-lg neu-inset px-3 py-2 text-xs text-gold-ink">
               <span className="font-semibold">Low confidence.</span> {c.reasons.join(' ')}
             </p>
           )}
-          {c.notes.map((n) => (
-            <p key={n} className="mt-2 text-xs text-ink-soft">
-              {n}
-            </p>
-          ))}
-          {c.hasSchedule && (
-          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-2 text-xs font-medium text-accent">
-            {open ? 'Hide' : 'How this is figured'}
-          </button>
-          )}
-          {open && (
+          {open &&
+            c.notes.map((n) => (
+              <p key={n} className="mt-2 text-xs text-ink-soft">
+                {n}
+              </p>
+            ))}
+          {open && c.hasSchedule && (
             <dl className="mt-2 space-y-1 text-sm">
               {c.lines.map((l) => (
                 <Row key={l.name + l.note} label={l.name} cents={l.cents} note={l.note} />
@@ -251,9 +252,9 @@ function CheckCard({ c }: { c: PayCheck }) {
           {/* The steps for this check are checked off in Pay period tasks (DECISIONS.md 206, 337). */}
           {c.plan && c.plan.items.length > 0 && (
             <a href="#/tasks/payday" className="mt-3 flex items-center justify-between gap-3 border-t border-ink/10 pt-3 text-sm">
-              <span className="font-semibold">Payday plan</span>
+              <span className="font-semibold">Pay period tasks</span>
               <span className="flex items-center gap-1 text-xs text-ink-soft">
-                {c.plan.items.filter((i) => i.done || i.skipped).length} of {c.plan.items.length} done in Pay period tasks
+                {c.plan.items.filter((i) => i.done || i.skipped).length} of {c.plan.items.length} done
                 <Chevron />
               </span>
             </a>

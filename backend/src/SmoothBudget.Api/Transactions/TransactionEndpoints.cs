@@ -24,7 +24,10 @@ public record TransactionDto(
     // What kind of income (DECISIONS.md 254): yours or, while it waits in Review, the most likely kind; null when not known.
     string? IncomeType = null,
     // A transfer's other account, or the savings account that paid interest (DECISIONS.md 259); the debt it paid or charged it.
-    Guid? TransferAccountId = null, string? TransferAccountName = null, Guid? DebtAccountId = null, string? DebtAccountName = null);
+    Guid? TransferAccountId = null, string? TransferAccountName = null, Guid? DebtAccountId = null, string? DebtAccountName = null,
+    // On a credit card, and whether you pay it back from this month's money (DECISIONS.md 397). Payback only matters for
+    // a purchase or refund filed as spending (or not filed yet).
+    bool OnCard = false, bool Payback = false);
 
 /// <param name="As">"paycheck", "friend" (with <paramref name="FriendId"/> or <paramref name="NewFriendName"/>), "bonus" (with
 /// <paramref name="ExpectedIncomeId"/> or <paramref name="NewBonusName"/>) or "other" (DECISIONS.md 259).</param>
@@ -69,7 +72,8 @@ public record TransactionListDto(DateOnly From, DateOnly To, IReadOnlyList<Trans
 /// <param name="RulePattern">Ignored: merchant rules are gone (DECISIONS.md 259).</param>
 /// <param name="PartnerPurpose">"contribution" for money from your partner that's her contribution or just money from her. To say it paid you
 /// back for something, send the category instead (DECISIONS.md 100).</param>
-public record UpdateTransactionRequest(Guid? CategoryId, bool IsTransfer, string? RulePattern, string? PartnerPurpose = null);
+/// <param name="Payback">A card charge you pay back from this month's money (DECISIONS.md 397); null leaves it as it is.</param>
+public record UpdateTransactionRequest(Guid? CategoryId, bool IsTransfer, string? RulePattern, string? PartnerPurpose = null, bool? Payback = null);
 
 /// <param name="Total">How many matched, even beyond the ones listed.</param>
 /// <param name="NetCents">What the matches add up to: money out minus refunds, leaving out transfers and money coming in.</param>
@@ -430,6 +434,8 @@ public static partial class TransactionEndpoints
             t.NeedsReview = false;
             t.CategoryUnsure = false;
             t.CategoryReason = "You chose this.";
+            if (req.Payback is { } payback)
+                t.Payback = payback;
             // Money between you, labeled with what it was for: from her it pays back that category (like a refund);
             // to her it's your share of something, spending in that category.
             if (t.Kind == TransactionKind.PartnerTransfer && req.CategoryId is not null)
@@ -754,5 +760,6 @@ public static partial class TransactionEndpoints
                 t.FriendId, t.Friend != null ? t.Friend.Name : null,
                 t.IncomeType == IncomeType.Paycheck ? "paycheck" : t.IncomeType == IncomeType.Other ? "other" : t.IncomeType == IncomeType.Friend ? "friend" : null,
                 t.TransferAccountId, t.TransferAccount != null ? (t.TransferAccount.Nickname != null ? t.TransferAccount.Nickname : t.TransferAccount.Mask != null ? t.TransferAccount.Name + " ••" + t.TransferAccount.Mask : t.TransferAccount.Name) : null,
-                t.DebtAccountId, t.DebtAccount != null ? (t.DebtAccount.Account != null && t.DebtAccount.Account.Nickname != null ? t.DebtAccount.Account.Nickname : t.DebtAccount.Name) : null));
+                t.DebtAccountId, t.DebtAccount != null ? (t.DebtAccount.Account != null && t.DebtAccount.Account.Nickname != null ? t.DebtAccount.Account.Nickname : t.DebtAccount.Name) : null,
+                t.Account.Type == AccountType.CreditCard, t.Payback ?? t.Date < PaybackRule.Since));
 }

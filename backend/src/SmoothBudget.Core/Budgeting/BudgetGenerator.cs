@@ -84,7 +84,7 @@ public static class BudgetGenerator
         var calcCategories = categories.Select(c => new BudgetCategory(c.Id, c.Type, 0)).ToList();
 
         var spentByMonth = months.Select(m => CategoryBreakdownCalculator.Calculate(m, calcCategories, transactions)
-            .ToDictionary(l => l.CategoryId, l => l.SpentCents)).ToList();
+            .ToDictionary(l => l.CategoryId, l => l.SpentCents + l.CardKeptCents)).ToList(); // spending left on a card is still spending to plan for (DECISIONS.md 397)
 
         var incomeByMonth = months.Select(m => transactions
             .Where(t => m.Contains(t.Date) && !t.IsTransfer && t.Kind == TransactionKind.Income && t.AmountCents < 0)

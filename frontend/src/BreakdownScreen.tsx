@@ -469,6 +469,9 @@ function BillItemRow({ b, month, today, onOpen }: { b: RecurringItem; month: { s
 function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; spending: boolean; status?: [string, string] | null }) {
   // Bar width is display only: how much of the limit is used, capped at full.
   const used = c.limitCents > 0 ? Math.min(1, Math.max(0, c.spentCents / c.limitCents)) : c.spentCents > 0 ? 1 : 0
+  // Spending left on a card (Payback off, DECISIONS.md 397): a grey part after what counts, in the room still left.
+  const kept = c.cardKeptCents ?? 0
+  const keptShare = kept > 0 && c.limitCents > 0 ? Math.min(1 - used, kept / c.limitCents) : 0
   // Spending: red once it's maxed (DECISIONS.md 280). Card payments and savings: green once they're paid in full.
   const barColor = spending
     ? spendingBar(c.health, c.spentCents, c.remainingCents)
@@ -494,8 +497,9 @@ function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; 
         {status && <span className={`shrink-0 whitespace-nowrap text-xs ${status[1]}`}>{status[0]}</span>}
       </div>
       <div className="mt-1 flex items-center gap-3">
-        <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full neu-inset" aria-hidden>
-          <div className={`h-full rounded-full ${barColor}`} style={{ width: `${used * 100}%` }} />
+        <div className="flex h-2 min-w-0 flex-1 gap-0.5 overflow-hidden rounded-full neu-inset" aria-hidden>
+          {used > 0 && <div className={`h-full shrink-0 rounded-full ${barColor}`} style={{ width: `${used * 100}%` }} />}
+          {keptShare > 0 && <div className="h-full shrink-0 rounded-full bg-ink/20" style={{ width: `${keptShare * 100}%` }} />}
         </div>
         {/* A set width, so the bars line up from row to row. */}
         <span className="min-w-26 shrink-0 text-right text-sm leading-5">
@@ -508,6 +512,11 @@ function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; 
         </p>
       )}
       {c.heldNote && <p className="mt-0.5 text-xs text-ink-soft">{c.heldNote}</p>}
+      {kept > 0 && (
+        <p className="mt-0.5 text-xs tabular-nums text-ink-soft">
+          Plus {formatCents(kept)} left on a card <span className="text-ink-faint">· not counted</span>
+        </p>
+      )}
     </>
   )
 }

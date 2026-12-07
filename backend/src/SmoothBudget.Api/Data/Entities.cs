@@ -291,6 +291,12 @@ public class Transaction
     /// <summary>Income you marked in Review as a paycheck or other income (DECISIONS.md 254). Null: the app decides from your pay dates.</summary>
     public IncomeType? IncomeType { get; set; }
 
+    /// <summary>
+    /// A credit card purchase or refund you pay back from this month's money (DECISIONS.md 397). Null: the default, Payback
+    /// off, except for charges dated before the switch (see Transactions.PaybackRule).
+    /// </summary>
+    public bool? Payback { get; set; }
+
     public long PartnerOffsetCents { get; set; }
     public DataSource Source { get; set; }
     public DateTime CreatedUtc { get; set; }

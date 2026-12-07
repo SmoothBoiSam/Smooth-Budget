@@ -10,7 +10,7 @@ All ten milestones in the spec are done. Work since then is follow-ups and fixes
 ## What it does
 
 The app shows the name **Smooth Life** (the first step toward the apps in "What's next") and opens on **Home**:
-- **Tasks:** everything that needs you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, someone asking to share with you, pet care that's due or overdue, your crew to review after a trip, and your own to-dos. It lists what's yours and due this week or has no day; later ones and snoozed ones wait in Quests. Done things drop off.
+- **Quests:** a widget as wide as the screen with the top 5 tasks that need you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, someone asking to share with you, pet care that's due or overdue, your crew to review after a trip, and your own to-dos. It previews what's yours and due this week or has no day, then "N more"; the rest, later ones and snoozed ones wait in Quests (tap its title). Done things drop off.
 - **Apps:** a widget per app, two to a row and all the same size, each showing the one thing that app is about; tap it to open the app. Budget's shows Left to Spend in a small ring, Pets' shows the care that's next, Days' shows what's next today or tomorrow, and Flights' shows your next trip (or today's flying) with when to leave. Each has a count of its tasks.
 - Inside an app, a round tasks button at the top right of its home page shows how many of that app's tasks are waiting; it opens them in a sheet, each a tap from where it's done.
 - A gear at the top opens **Settings** for the whole app.
@@ -24,7 +24,7 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - Pull to refresh.
 - Rows for **Breakdown**, **Debit**, **Debt**, **Savings**, **Income**, **Transactions** and **Accounts**:
   - **Breakdown:**
-    - Spending categories, bills (one bill per line, always: bills never share a category), debt payments and savings, each with spent vs limit and a "Maxed" state.
+    - Spending categories, bills (one bill per line, always: bills never share a category), debt payments and savings, each with spent vs limit and a "Maxed" state. Card spending left on the card (Payback off) shows as a grey part of its category's bar and doesn't count.
     - The **automatic budget** proposes limits from your history and your expected pay. It squeezes the least important spending first when a month brings in less. Limits you set yourself stay.
     - Every card, loan and savings account has a **monthly amount**: one you type, which is always planned, or **Auto**. For a card or loan you type only the extra: its minimum or payment is fixed and comes first. An account with an amount set gets exactly that; the money left over goes to the ones on Auto. Auto works from your expected pay and your budget, with no dates to pick: a card gets its minimum and a loan its payment, plus its share of the money left over; a savings account gets its share. Each says why ("The $115 minimum, plus $152 of the money left over"). A plan beyond the month's money shows on Home and is never cut on its own. When the month brings in less, extra card payments give way before any spending is squeezed.
     - Budget settings (the gear): **Extra money**, how the money your pay leaves over after bills, spending and minimums is shared: Auto (the highest-APR card first, then savings goals by how much each still needs) or your own percent for each card, loan and savings account, saved only when they add up to 100%. Each paycheck sends its share, and anything unspent when a month closes is shared the same way. It says when your percentages cost more interest than paying the highest rate first. Also income; archived and unused categories; and **Refresh categories from bank**. The demo leaves that last one out.
@@ -32,7 +32,9 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
     - You get the next 3 checks with a low/likely/high range, predicted vs actual once a check lands, and editable pay rules.
     - A pay period starts when its paycheck actually lands, and so does a budget month: the paycheck due on its first day that lands early starts it that day. The check then says the day it landed, the next paycheck shown is the one after it, and Breakdown shows the new month under the one that ended.
     - Pay stubs are listed by month and schedules by year, the newest open.
-    - Past and expected income, including bonuses you expect.
+    - Past and expected income, including bonuses you expect (a section that folds away).
+    - Each paycheck card has a **Breakdown** of how it's figured and a link to its **Pay period tasks**.
+    - **Income settings** (the gear): pay stub uploads and the pay profile.
   - **Debit:** checking and cash.
   - **Debt:** an Accounts list of cards followed from their accounts and loans entered by hand, APR and minimums from the bank (Plaid Liabilities), and expected interest. Tapping one opens its page in Accounts, where cards and loans are added and edited.
     - **Credit**: what your cards owe against their combined limit, with a chart up to that limit: the total and each card as its own line, the last year solid and this month's amounts carried forward dashed. **Loans** gets the same card when you have any; loans never count toward the credit limit. Each card and loan shows its monthly amount box.
@@ -90,11 +92,13 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 
 Opened from Home's Tasks:
 - **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
+  - **Payback** (above Confirm, for spending on a credit card, off by default): off leaves the charge on the card, tracked in its category but not counted in the budget or Left to Spend; on counts it and has the pay period tasks send it to the card. Bills on a card always count. Charges from before Dec 6, 2026 count as Payback unless you change them. The same card edits any transaction.
 - **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings.
   - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one. A card whose minimum is paid but whose payment includes extra money says so, and what the rest is for. A move follows your budget until money goes toward it; from then on it keeps that amount for the rest of the pay period, and a move seen done stays done (though if its payment is undone, the money still counts as owed in what checking can spare); anything that changes after that is picked up by the next check. The budget's card payment and savings lines follow what the tasks send: never below what's sent or on its way, and on the month's last check, once that side's payments have started, they stay put and a change starts next month (the Budget tab, Debt and Savings pages say so).
   - Each task shows how far along it is: how far over or short an account is for its bills, or how much of a move has been sent and how much is left, with a bar.
   - A later check in the month sends what the earlier ones left of the month's card payment and savings, not just an even share.
   - They never ask for more than checking can spare right now. The rest waits for a bonus still to come, or for room in checking, and the task says when.
+  - **Pay off what you charged** sends each card its Payback charges and bills from the pay period before; spending left on the card stays there.
 
 **Settings** (the gear on Home), for the whole app:
 - **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, paydayApi, type PayCheck, type PaydaySummary, type PlanItem } from './api'
-import { Caret, ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { Caret, ErrorNotice, Loading, Page, PageHeader, smallBtnOn } from './ui'
 import { formatCents, formatDay } from './format'
 import { HOME_BACK } from './nav'
 import { useResume } from './offline'
@@ -41,7 +41,8 @@ export default function PayTasksScreen({ onSignedOut }: { onSignedOut: () => voi
   }, [fail])
   useResume(load)
 
-  // Tasks check themselves off from your accounts (DECISIONS.md 313); the one choice left is skipping paying off a card.
+  // Tasks check themselves off from your accounts (DECISIONS.md 313). Payback on each card charge now decides what's paid
+  // off (397); a skip from before can still be undone here.
   async function skip(check: PayCheck, item: PlanItem, skipped: boolean) {
     try {
       await paydayApi.setSkipped(check.payDate, item.key, skipped)
@@ -172,15 +173,15 @@ function TaskCard({ c, onSkip }: { c: PayCheck; onSkip: (item: PlanItem, skipped
 function PlanRow({ item, live, onSkip }: { item: PlanItem; live: boolean; onSkip: (item: PlanItem, skipped: boolean) => void }) {
   const [billsOpen, setBillsOpen] = useState(false)
   const keeps = item.kind === 'keep' || item.kind === 'hold'
-  // Paying off what you charged can be skipped, on its own or as part of a card's payment.
-  const skippable = (item.parts ?? [item]).filter((p) => p.skippable && !p.done)
+  // Skipping is gone (Payback on each charge decides, DECISIONS.md 397); one skipped before can still be undone.
+  const skippable = (item.parts ?? [item]).filter((p) => p.skippable && p.skipped && !p.done)
   return (
     <div className="flex gap-3 px-1 py-3">
       <DoneMark item={item} />
       <div className="min-w-0 flex-1">
         {keeps ? <KeepLines item={item} live={live} /> : <SendLines item={item} live={live} />}
         {skippable.map((p) => (
-          <SkipButton key={p.key} item={p} onSkip={(skipped) => onSkip(p, skipped)} />
+          <SkipButton key={p.key} onSkip={(skipped) => onSkip(p, skipped)} />
         ))}
         {item.bills && item.bills.length > 0 && (
           <div className="mt-1.5">
@@ -334,14 +335,13 @@ function breakdown(i: PlanItem) {
   return [...terms].map(([what, cents]) => `${formatCents(cents)} ${what}`)
 }
 
-/** "Skip this time" for paying off what you charged (DECISIONS.md 195). */
-function SkipButton({ item, onSkip }: { item: PlanItem; onSkip: (skipped: boolean) => void }) {
+/** Undoing a "Skip this time" from before Payback (DECISIONS.md 195, 397). */
+function SkipButton({ onSkip }: { onSkip: (skipped: boolean) => void }) {
   return (
     <div className="mt-2">
-      <button type="button" onClick={() => onSkip(!item.skipped)} className={item.skipped ? smallBtnOn : `${smallBtn} text-danger`}>
-        {item.skipped ? 'Pay off what you charged after all' : 'Skip paying off what you charged'}
+      <button type="button" onClick={() => onSkip(false)} className={smallBtnOn}>
+        Pay off what you charged after all
       </button>
-      {!item.skipped && <p className="mt-1 text-xs text-ink-faint">The charges stay on the card as debt.</p>}
     </div>
   )
 }

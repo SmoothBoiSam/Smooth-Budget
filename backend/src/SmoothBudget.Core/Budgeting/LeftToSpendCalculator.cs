@@ -22,7 +22,14 @@ public sealed record BudgetTransaction(
     decimal SplitFactor = 1m,
     TransactionKind Kind = TransactionKind.Purchase,
     // Charged to a credit card account (its purchases are what the card payments pay for).
-    bool OnCreditCard = false);
+    bool OnCreditCard = false,
+    // A card purchase or refund with Payback off (DECISIONS.md 397): left on the card, so it doesn't count against a
+    // spending category or Left to Spend, and nothing is sent to the card for it. A bill on a card still counts.
+    bool KeptOnCard = false)
+{
+    /// <summary>Left on the card under this category type: spending (or not filed yet), never a bill, debt or savings line.</summary>
+    public bool KeptUnder(CategoryType? type) => KeptOnCard && type is null or CategoryType.Variable;
+}
 
 public enum LeftToSpendStatus
 {
@@ -154,11 +161,11 @@ public static class LeftToSpendCalculator
             if (t.CategoryId is null || !knownCategoryIds.Contains(t.CategoryId.Value))
             {
                 if (TransactionRules.NeedsCategory(hasKnownCategory: false, t.IsTransfer, t.Kind, t.AmountCents))
-                    uncategorized++;
+                    uncategorized++; // still waits for a category, even left on a card
                 continue;
             }
 
-            if (spentByCategory.TryGetValue(t.CategoryId.Value, out var spent))
+            if (spentByCategory.TryGetValue(t.CategoryId.Value, out var spent) && !t.KeptOnCard)
                 spentByCategory[t.CategoryId.Value] = spent + OwnerShare(t);
         }
 
@@ -227,7 +234,7 @@ public static class LeftToSpendCalculator
     {
         var known = categories.Select(c => c.Id).ToHashSet();
         var total = transactions
-            .Where(t => month.Contains(t.Date) && !t.IsTransfer && (t.CategoryId is null || !known.Contains(t.CategoryId.Value))
+            .Where(t => month.Contains(t.Date) && !t.IsTransfer && !t.KeptOnCard && (t.CategoryId is null || !known.Contains(t.CategoryId.Value))
                         && (TransactionRules.NeedsCategory(false, t.IsTransfer, t.Kind, t.AmountCents)
                             || (t.Kind == TransactionKind.PartnerTransfer && t.AmountCents > 0)))
             .Sum(OwnerShare);

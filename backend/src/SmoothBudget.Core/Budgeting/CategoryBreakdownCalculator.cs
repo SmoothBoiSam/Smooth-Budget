@@ -13,7 +13,9 @@ public enum CategoryHealth
 }
 
 /// <param name="SpentCents">For spending categories, what was spent. For bills, debt and savings, what was paid in.</param>
-public sealed record CategoryStatus(Guid CategoryId, CategoryType Type, long LimitCents, long SpentCents, int TransactionCount)
+/// <param name="CardKeptCents">Spending left on a card with Payback off (DECISIONS.md 397): tracked here, never counted in
+/// <paramref name="SpentCents"/> or against the limit.</param>
+public sealed record CategoryStatus(Guid CategoryId, CategoryType Type, long LimitCents, long SpentCents, int TransactionCount, long CardKeptCents = 0)
 {
     /// <summary>Limit minus spent. Negative means over.</summary>
     public long RemainingCents => LimitCents - SpentCents;
@@ -44,12 +46,20 @@ public static class CategoryBreakdownCalculator
         var count = cats.ToDictionary(c => c.Id, _ => 0);
 
         var cardPayments = cats.ToDictionary(c => c.Id, _ => 0L);
+        var kept = cats.ToDictionary(c => c.Id, _ => 0L);
         long cardPurchases = 0;
         foreach (var t in transactions)
         {
             if (t.CategoryId is not { } id || !byId.TryGetValue(id, out var c) || !CountsToward(month, c.Type, t))
                 continue;
             count[id]++;
+            // Left on the card: tracked in its category, but not spent from this month's money and not what a card
+            // payment pays for.
+            if (t.KeptUnder(c.Type))
+            {
+                kept[id] += LeftToSpendCalculator.OwnerShare(t);
+                continue;
+            }
             if (c.Type == CategoryType.DebtPayment && t.Kind == TransactionKind.CardPayment)
                 cardPayments[id] += t.AmountCents;
             else
@@ -69,7 +79,8 @@ public static class CategoryBreakdownCalculator
             spent[c.Id] += cardPayments[c.Id] - used;
         }
 
-        return cats.Select(c => new CategoryStatus(c.Id, c.Type, c.MonthlyLimitCents, LeftToSpendCalculator.FloorAtZero(spent[c.Id]), count[c.Id])).ToList();
+        return cats.Select(c => new CategoryStatus(c.Id, c.Type, c.MonthlyLimitCents, LeftToSpendCalculator.FloorAtZero(spent[c.Id]), count[c.Id],
+            LeftToSpendCalculator.FloorAtZero(kept[c.Id]))).ToList();
     }
 
     /// <summary>The debt lines and the Card interest line: one pot of money for the cards (DECISIONS.md 254).</summary>
@@ -87,7 +98,7 @@ public static class CategoryBreakdownCalculator
         long paid = 0, cardPayments = 0, cardPurchases = 0;
         foreach (var t in transactions)
         {
-            if (t.CategoryId is not { } id || !byId.TryGetValue(id, out var c) || !CountsToward(month, c.Type, t))
+            if (t.CategoryId is not { } id || !byId.TryGetValue(id, out var c) || !CountsToward(month, c.Type, t) || t.KeptUnder(c.Type))
                 continue;
             if (c.Type == CategoryType.DebtPayment && t.Kind == TransactionKind.CardPayment)
                 cardPayments += t.AmountCents;

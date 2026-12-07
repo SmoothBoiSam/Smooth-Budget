@@ -243,7 +243,7 @@ public static class BudgetEndpoints
             }
             return Results.Ok(new CategoryHistoryDto(ranges.Where(r => firstSeen is { } first && r.End >= first).Select(r =>
                 new CategoryMonthDto(r.Label, r.Start, r.End,
-                    CategoryBreakdownCalculator.Calculate(r, cats, txns.Where(t => t.Date >= r.Start && t.Date <= r.End)).Single(s => s.CategoryId == id).SpentCents,
+                    CategoryBreakdownCalculator.Calculate(r, cats, txns.Where(t => t.Date >= r.Start && t.Date <= r.End)).Single(s => s.CategoryId == id) is var line ? line.SpentCents + line.CardKeptCents : 0, // with what's left on a card (DECISIONS.md 397)
                     r == current)).ToList(), unsqueezed));
         });
 

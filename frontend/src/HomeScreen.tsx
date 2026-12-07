@@ -6,7 +6,10 @@ import { formatCents } from './format'
 import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
 import { myCare } from './pets'
-import { Card, CountBubble, ErrorNotice, GearLink, Loading, Remember, Notice, Page, PageHeader, Row, Rows } from './ui'
+import { Chevron, CountBubble, ErrorNotice, GearLink, Loading, Remember, Notice, Page, PageHeader, Row, Rows } from './ui'
+
+/** How many tasks the Quests widget shows before "N more". */
+const PREVIEW = 5
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */
 function widgetLine(h: HomeSummary) {
@@ -35,11 +38,12 @@ function flightWidget(f: FlightsHome | null): { title: string; sub: string; extr
 const longToday = () => new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
 
 /**
- * Home (Smooth Life plan 3, DECISIONS.md 334, 337): the app's front door, at the bare address. Tasks first (everything
- * from every app that needs you), then a widget for each app, half the screen wide, with the one thing that app is
- * about; tapping it opens the app: Budget, Pets (DECISIONS.md 340), Days (DECISIONS.md 370), which shows what's next
- * today and tomorrow, Quests (DECISIONS.md 384), with your next to-do, and Flights (DECISIONS.md 390), with the flight
- * you're on today or your next trip. The gear opens Settings for the whole app.
+ * Home (Smooth Life plan 3, DECISIONS.md 334, 337): the app's front door, at the bare address. Quests first, a widget as
+ * wide as the screen with the top tasks from every app that need you (DECISIONS.md 398: Home's task list and Quests were
+ * the same thing), then a widget for each other app, half the screen wide, with the one thing that app is about; tapping
+ * it opens the app: Budget, Pets (DECISIONS.md 340), Days (DECISIONS.md 370), which shows what's next today and
+ * tomorrow, and Flights (DECISIONS.md 390), with the flight you're on today or your next trip. The gear opens Settings
+ * for the whole app.
  */
 export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
@@ -96,10 +100,9 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const weekEnd = addDays(today, 6)
   const open = tasks?.filter((t) => t.status === 'todo' && mine(t)) ?? []
   const todo = open.filter((t) => !t.due || t.due <= weekEnd)
-  const later = open.length - todo.length
-  const todos = open.filter((t) => t.source === 'quests')
-  const todosNow = todos.filter((t) => t.due && t.due <= today).length
-  const nextTodo = todos.find((t) => t.due) ?? todos[0]
+  // The Quests widget previews the top few; the rest, and later ones, are a tap away.
+  const preview = todo.slice(0, PREVIEW)
+  const more = open.length - preview.length
   const budgetCount = todo.filter((t) => t.source === 'budget').reduce((n, t) => n + Math.max(t.count, 1), 0)
   const petsCount = todo.filter((t) => t.source === 'pets').length
   const flightsCount = todo.filter((t) => t.source === 'flights').length
@@ -121,21 +124,30 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       )}
       {!tasks && !error && <Loading shape="list" id="home.tasks" />}
 
-      {/* Anything that needs you, from every app (plan 4.3). Only what's waiting; done things drop off. */}
+      {/* Quests, as wide as the screen (DECISIONS.md 398): the top tasks from every app that need you (plan 4.3). Only
+          what's waiting; done things drop off. Its title opens Quests. */}
       {tasks && (
         <Remember id="home.tasks">
-          <Card title="Tasks">
+          <section aria-labelledby="quests-h" className="neu mt-6 rounded-3xl">
+            <a href="#/quests" className="flex items-center gap-2 px-4 pt-4 pb-2" aria-label={`Quests${todo.length ? `, ${todo.length} to do` : ''}`}>
+              <span className="w-7 shrink-0">{icons.quests}</span>
+              <h2 id="quests-h" className="min-w-0 flex-1 truncate text-sm font-semibold">
+                Quests
+              </h2>
+              <CountBubble n={todo.length} small />
+              <Chevron />
+            </a>
             <Rows>
-              {todo.length === 0 ? (
+              {preview.length === 0 ? (
                 <Row icon={icons.tasks} label={<span className="font-semibold">All caught up</span>} hint="Nothing needs you right now" />
               ) : (
-                todo.map((t) => (
+                preview.map((t) => (
                   <Row key={t.key} icon={taskIcon(t)} label={<span className="font-semibold">{t.title}</span>} hint={t.detail ?? undefined} badge={t.count} href={t.link} />
                 ))
               )}
-              {later > 0 && <Row icon={icons.quests} label={<span className="font-semibold">{later} more later</span>} hint="In Quests" href="#/quests" />}
+              {more > 0 && <Row icon={icons.quests} label={<span className="font-semibold">{more} more</span>} hint="In Quests" href="#/quests" />}
             </Rows>
-          </Card>
+          </section>
         </Remember>
       )}
 
@@ -211,35 +223,6 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                   </>
                 ) : (
                   <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing today or tomorrow' : 'Your calendar, with everything in it'}</span>
-                )}
-              </span>
-            </a>
-          </li>
-          <li>
-            <a
-              href="#/quests"
-              aria-label={`Quests${nextTodo ? `, next: ${nextTodo.title}` : ''}${todosNow ? `, ${todosNow} to do` : ''}`}
-              className="neu flex h-full flex-col rounded-3xl p-4"
-            >
-              <span className="flex items-center gap-2">
-                <span className="w-7 shrink-0">{icons.quests}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Quests</span>
-                <CountBubble n={todosNow} small />
-              </span>
-              {/* Your next to-do (plan 5.3), when it's due, and how much is on your list. */}
-              <span className="mt-3 block min-w-0">
-                {nextTodo ? (
-                  <>
-                    <span className="block truncate text-sm font-semibold">{nextTodo.title}</span>
-                    <span className={`block truncate text-xs ${nextTodo.due && nextTodo.due < today ? 'font-semibold text-danger' : 'text-ink-soft'}`}>
-                      {!nextTodo.due ? 'Whenever' : nextTodo.due < today ? 'Overdue' : dayLabel(nextTodo.due, today)}
-                    </span>
-                    <span className="mt-1 block text-xs font-semibold text-ink-soft">
-                      {open.length} {open.length === 1 ? 'task' : 'tasks'} in all
-                    </span>
-                  </>
-                ) : (
-                  <span className="block py-4 text-center text-xs text-ink-soft">{tasks ? 'Add a to-do' : 'Your tasks and to-dos'}</span>
                 )}
               </span>
             </a>

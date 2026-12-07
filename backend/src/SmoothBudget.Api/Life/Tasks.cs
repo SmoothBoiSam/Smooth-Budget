@@ -92,7 +92,7 @@ public sealed class PayTaskSource(PaydayService payday) : ITaskSource
         }
         foreach (var u in p.UploadsDue ?? [])
             items.Add(new TaskItem("budget", $"upload:{u.Kind}:{u.Date:yyyy-MM-dd}", u.Kind == "schedule" ? $"Upload your {u.Label}" : $"Upload the {char.ToLowerInvariant(u.Label[0])}{u.Label[1..]}",
-                u.Kind == "schedule" ? "Keeps the paycheck forecast right" : "So the forecast learns from what you were paid", u.Date, "todo", null, "#/income", false, 1));
+                u.Kind == "schedule" ? "Keeps the paycheck forecast right" : "So the forecast learns from what you were paid", u.Date, "todo", null, u.Kind == "schedule" ? "#/income" : "#/income/settings", false, 1));
         return items;
     }
 }

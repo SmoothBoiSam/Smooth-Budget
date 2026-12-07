@@ -82,7 +82,7 @@ function findBar(): { left: number; mid: number; span: number } | null {
   const root = document.getElementById('root')
   if (!root) return null
   const fits = [...root.querySelectorAll<HTMLElement>('.neu-inset.rounded-full.overflow-hidden')].filter((el) => {
-    if (el.closest('nav, [role="dialog"], .fixed')) return false
+    if (el.closest('nav, [role="dialog"], .fixed, [data-loading]')) return false
     const r = el.getBoundingClientRect()
     return r.width >= 110 && r.height > 0 && r.height <= 12
   })
@@ -105,7 +105,7 @@ function findPerch(minWidth: number): HTMLElement | null {
   const root = document.getElementById('root')
   if (!root) return null
   const fits = [...root.querySelectorAll<HTMLElement>('.neu, .neu-sm, .shadow-neu-sm, a, button')].filter((el) => {
-    if (el.closest('nav, [role="dialog"], [role="alert"], .fixed, summary, li, .lola')) return false
+    if (el.closest('nav, [role="dialog"], [role="alert"], .fixed, summary, li, .lola, [data-loading]')) return false
     const r = el.getBoundingClientRect()
     if (r.width < minWidth || r.height < 28) return false
     // A link or button only when it looks like one: raised or filled, not plain text.

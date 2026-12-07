@@ -588,13 +588,15 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         var nowUtc = clock.GetUtcNow().UtcDateTime;
         PaydayChecklistItem Row(DateOnly pay, string key, long? cents, string? note) =>
             new() { Id = Guid.NewGuid(), HouseholdId = householdId, PayDate = pay, Key = key, Cents = cents, Note = note, CreatedUtc = nowUtc };
-        // What you put on each card lately (purchases less refunds, not payments): it already counts in its spending or bill
-        // category, so the plan pays it off from the spending money left in checking, or the card would grow (DECISIONS.md 179).
+        // What you put on each card lately (purchases less refunds, not payments) and said to pay back, and bills: it already
+        // counts in its spending or bill category, so the plan pays it off from the spending money left in checking, or the
+        // card would grow (DECISIONS.md 179). Spending left on a card (Payback off, 397) isn't here.
         var cardAccounts = accounts.Where(a => a.Type == AccountType.CreditCard).ToList();
         var cardIds = cardAccounts.Select(a => a.Id).ToList();
         var since = c.Today.AddDays(-62);
         var charged = await db.Transactions.AsNoTracking()
             .Where(t => t.HouseholdId == householdId && cardIds.Contains(t.AccountId) && t.Date >= since && !t.IsTransfer && t.Kind != TransactionKind.CardPayment)
+            .Where(Transactions.PaybackRule.PaidFromChecking) // only what you said to pay back, and bills (DECISIONS.md 397)
             .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct);
         DateOnly PaydayBefore(DateOnly pay) => PaydayService.PaydayBefore(pay, c.Rules);
         // A friend's fixed contribution that has already arrived is sitting in the account, waiting for its bill
@@ -798,9 +800,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                     if (cents <= 0) continue;
                     transfers.Add(new PlanTransfer($"cardspend:{card.Id}", current ? "Pay off what you charged" : "Charged so far", cents, Label(card),
                         (current
-                            ? $"What you put on this card from {spendFrom:MMM d} to {spendTo:MMM d}."
-                            : $"What you've put on this card since {spendFrom:MMM d}; it'll be more by payday.")
-                        + " Already in your spending, so pay it from checking.",
+                            ? $"What you put on this card from {spendFrom:MMM d} to {spendTo:MMM d} with Payback on, and bills."
+                            : $"What you've put on this card since {spendFrom:MMM d} with Payback on, and bills; it may be more by payday.")
+                        + " Already in your budget, so pay it from checking.",
                         FromEarlierCents: cents));
                 }
             }

@@ -323,9 +323,9 @@ function QuickLog({ pet, today, run, busy }: { pet: PetInfo; today: string; run:
   ].filter(Boolean)
   return (
     <Card title="Log">
-      <div className="p-5 pt-3 text-sm">
-        {facts.length > 0 && <p className="text-ink-soft">{facts.join(' · ')}</p>}
-        <div className={`flex flex-wrap gap-2 ${facts.length ? 'mt-3' : ''}`}>
+      <div className="p-5 text-sm">
+        {facts.length > 0 && <p className="text-center text-ink-soft">{facts.join(' · ')}</p>}
+        <div className={`flex flex-wrap justify-center gap-2 ${facts.length ? 'mt-3' : ''}`}>
           <button type="button" onClick={() => setKind(kind === 'weight' ? null : 'weight')} className={kind === 'weight' ? smallBtnOn : smallBtn}>
             Weight
           </button>

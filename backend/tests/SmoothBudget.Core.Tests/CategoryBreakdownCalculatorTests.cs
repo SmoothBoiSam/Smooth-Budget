@@ -169,4 +169,37 @@ public class CategoryBreakdownCalculatorTests
         Assert.Equal(100_00, Line(lines, RainyDay).SpentCents);
         Assert.Equal(300_00, Line(lines, CardPayment).SpentCents);
     }
+
+    // ---- Payback (DECISIONS.md 397) ------------------------------------------------------------------
+
+    private static BudgetTransaction Kept(Guid? cat, long cents) => OnCard(cat, cents) with { KeptOnCard = true };
+
+    [Fact]
+    public void Spending_left_on_a_card_is_tracked_in_its_category_but_not_counted()
+    {
+        var lines = CategoryBreakdownCalculator.Calculate(Nov, Categories,
+            [OnCard(Groceries, 100_00), Kept(Groceries, 80_00), Kept(Groceries, -5_00), Kept(Streaming, 15_00), Payment(115_00)]);
+        var groceries = Line(lines, Groceries);
+        Assert.Equal((100_00L, 75_00L, 3, 350_00L), (groceries.SpentCents, groceries.CardKeptCents, groceries.TransactionCount, groceries.RemainingCents));
+        Assert.Equal(15_00, Line(lines, Streaming).SpentCents); // a bill on a card is always paid
+        Assert.Equal(0, Line(lines, CardPayment).SpentCents); // the payment covers the Payback groceries and the bill
+        Assert.Equal(0, CategoryBreakdownCalculator.DebtPaid(Nov, Categories, [OnCard(Groceries, 100_00), Kept(Groceries, 80_00), Kept(Streaming, 15_00), Payment(115_00)]));
+    }
+
+    [Fact]
+    public void Paying_the_card_for_charges_left_on_it_pays_down_the_balance()
+    {
+        var lines = CategoryBreakdownCalculator.Calculate(Nov, Categories, [Kept(Groceries, 80_00), Payment(80_00)]);
+        Assert.Equal(80_00, Line(lines, CardPayment).SpentCents);
+    }
+
+    [Fact]
+    public void Left_to_Spend_leaves_out_spending_left_on_a_card_filed_or_not()
+    {
+        var month = Nov;
+        var lts = LeftToSpendCalculator.Calculate(month, month.Start, Categories, [OnCard(Groceries, 100_00), Kept(Groceries, 80_00), Kept(null, 20_00)], 0);
+        Assert.Equal(450_00 + 150_00 - 100_00, lts.LeftToSpendCents);
+        Assert.Equal(0, lts.UnfiledSpendingCents);
+        Assert.Equal(1, lts.UncategorizedSpendingCount); // it still waits for a category
+    }
 }

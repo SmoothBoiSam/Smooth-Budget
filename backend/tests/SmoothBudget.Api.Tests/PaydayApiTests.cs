@@ -353,7 +353,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         Transaction T(Account a, DateOnly d, long cents, TransactionKind kind, Guid? to = null) => new()
         {
             Id = Guid.NewGuid(), HouseholdId = h, AccountId = a.Id, Date = d, AmountCents = cents, Merchant = "TEST", Description = "TEST",
-            Kind = kind, IsTransfer = kind != TransactionKind.Purchase, TransferAccountId = to, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+            Kind = kind, IsTransfer = kind != TransactionKind.Purchase, TransferAccountId = to, Payback = true, // paid back (DECISIONS.md 397) Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
         };
         using (var scope = app.Services.CreateScope())
         {
@@ -723,7 +723,7 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
             Transaction OnCard(DateOnly d, long cents, TransactionKind kind = TransactionKind.Purchase, bool transfer = false) => new()
             {
                 Id = Guid.NewGuid(), HouseholdId = me.HouseholdId, AccountId = card.Id, Date = d, AmountCents = cents, Merchant = "TEST SHOP", Description = "TEST",
-                Kind = kind, IsTransfer = transfer, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+                Kind = kind, IsTransfer = transfer, Payback = true, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow, // paid back (DECISIONS.md 397)
             };
             db.Transactions.AddRange(
                 OnCard(new DateOnly(2027, 2, 5), 99_00),   // before the last payday: an earlier check's

@@ -2195,6 +2195,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<long>("PartnerOffsetCents")
                         .HasColumnType("bigint");
 
+                    b.Property<bool?>("Payback")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("Pending")
                         .HasColumnType("boolean");
 

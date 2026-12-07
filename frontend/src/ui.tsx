@@ -312,14 +312,16 @@ function reserved(id?: string) {
  * What shows while something loads (DECISIONS.md 378): a card with three dots, as tall as the thing was the last time it
  * showed here (given an id, see Remember), so nothing above or below it moves when it comes in. With nothing remembered:
  * "cards", a big card (Home, Debt, Savings, Income), or "list", a list's worth (Budget, the history pages, Friends).
+ * The dots sit in the middle of the card, whatever its height, and no Easter egg perches on it (it goes when the thing
+ * loads; DECISIONS.md 396).
  */
 export function Loading({ label = 'Loading', shape = 'cards', id }: { label?: string; shape?: 'cards' | 'list'; id?: string }) {
   const [height] = useState(() => reserved(id))
   return (
-    <div role="status" aria-live="polite" className="flow-root" style={{ height: height || undefined }}>
+    <div role="status" aria-live="polite" data-loading className="flow-root" style={{ height: height || undefined }}>
       <span className="sr-only">{label}…</span>
       <div
-        className={`neu mt-6 flex justify-center rounded-3xl pt-[min(40%,7rem)] ${height ? '' : shape === 'list' ? 'h-44' : 'h-64'}`}
+        className={`neu mt-6 flex items-center justify-center rounded-3xl ${height ? '' : shape === 'list' ? 'h-44' : 'h-64'}`}
         style={height ? { height: 'calc(100% - 1.5rem)' } : undefined}
       >
         <Dots />

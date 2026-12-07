@@ -311,6 +311,8 @@ function ReviewCard({
   const [adding, setAdding] = useState(false)
   const [busy, setBusy] = useState(false)
   const [applyAll, setApplyAll] = useState(false)
+  // Payback (DECISIONS.md 397): a card charge filed as spending is left on the card unless you say to pay it back.
+  const [payback, setPayback] = useState(!!t.payback)
   const [context, setContext] = useState<TransactionContext | null>(null)
   // Accounts, loans, debts, friends and bonuses for the dropdowns.
   const [choices, setChoices] = useState<TransactionChoices | null>(null)
@@ -516,7 +518,7 @@ function ReviewCard({
       if (billPick === NEW) await onCategoryCreated()
       return [`${pickedBill ? pickedBill.name : pickedLine ? `${pickedLine.name}: your bill there` : `New bill: ${billName.trim()}`}.${moved}`, true]
     }
-    const r = await budgetApi.updateTransaction(t.id, spendingPick, false)
+    const r = await budgetApi.updateTransaction(t.id, spendingPick, false, t.onCard ? { payback } : {})
     const moved = r.billChargesMoved > 0 ? ` ${r.billChargesMoved} earlier ${r.billChargesMoved === 1 ? 'charge' : 'charges'} of this bill moved there too.` : ''
     const name = r.transaction.categoryName ?? selected?.name ?? 'Saved'
     return [
@@ -946,6 +948,37 @@ function ReviewCard({
                   : null}
             </>
           )}
+        </div>
+      )}
+
+      {/* Payback (DECISIONS.md 397), right above Confirm: off leaves a card charge on the card, tracked in its category
+          but not counted; on counts it and adds it to what the pay tasks send the card. */}
+      {tab === 'spending' && t.onCard && (
+        <div className="mt-4 px-1">
+          <div className="flex items-center justify-between gap-3">
+            <span id={`payback-${t.id}`} className="text-sm font-medium">
+              Payback
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={payback}
+              aria-labelledby={`payback-${t.id}`}
+              onClick={() => setPayback((x) => !x)}
+              className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${payback ? 'bg-accent' : 'bg-ink/15'}`}
+            >
+              <span
+                aria-hidden
+                className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-all ${payback ? 'left-[1.125rem]' : 'left-0.5'}`}
+                style={{ backgroundColor: '#fff' }}
+              />
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-ink-faint">
+            {payback
+              ? 'Counts in your budget and Left to Spend, and the pay tasks send it to the card.'
+              : 'Left on the card: tracked in its category, but not counted in your budget or Left to Spend.'}
+          </p>
         </div>
       )}
 

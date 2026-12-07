@@ -13,7 +13,7 @@ import { byMonth, byYear } from './groups'
 import { useRemembered } from './offline'
 import { Paychecks } from './Paychecks'
 import { BonusIncome, IncomeCard } from './Income'
-import { Caret, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows, Sections } from './ui'
+import { Caret, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, Sections } from './ui'
 import { BUDGET_BACK } from './nav'
 import { formatCents, formatDay } from './format'
 
@@ -22,9 +22,10 @@ const monthLabel = (y: number, m: number) => new Date(y, m - 1, 1).toLocaleDateS
 
 /**
  * Income (DECISIONS.md 254), once Schedule & pay stubs: a card of what's come in with a chart and Past income, your
- * paychecks, then where they're forecast from. Payday setup (SPEC 4.6, 4.9): the monthly schedule import, pay stub upload with a review before saving, and your pay
- * profile. The schedules and stubs already in are each on their own page (DECISIONS.md 184). The withholding model and
- * pay rules work on their own, so they aren't shown.
+ * paychecks, then where they're forecast from: the monthly schedule import and bonus income (folded until you open it).
+ * Its gear opens Income settings (DECISIONS.md 396): pay stub upload with a review before saving, and your pay profile.
+ * The schedules and stubs already in are each on their own page (DECISIONS.md 184). The withholding model and pay rules
+ * work on their own, so they aren't shown.
  */
 export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [summary, setSummary] = useState<PaydaySummary | null>(null)
@@ -38,6 +39,7 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
   const [review, setReview] = useState<StubReview | null>(null)
   const [busy, setBusy] = useState(false)
   const [sub, setSub] = useState(subFromHash)
+  const [bonusOpen, setBonusOpen] = useRemembered('income.bonus', false)
   useEffect(() => {
     const onHash = () => {
       setSub(subFromHash())
@@ -115,9 +117,9 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
     }
   }
 
-  const header = (back: string, backLabel: string, title: string) => (
+  const header = (back: string, backLabel: string, title: string, action?: ReactNode) => (
     <>
-      <PageHeader title={title} back={{ href: back, label: backLabel }} />
+      <PageHeader title={title} back={{ href: back, label: backLabel }} action={action} />
       {notice && (
         <p role="status" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-good">
           {notice}
@@ -187,7 +189,7 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
   if (sub === 'stubs')
     return (
       <Page>
-        {header('#/income', 'Income', 'Pay stubs')}
+        {header('#/income/settings', 'Income settings', 'Pay stubs')}
         {stubs.length === 0 ? (
           <p className="mt-4 text-sm text-ink-soft">No pay stubs uploaded yet.</p>
         ) : (
@@ -221,9 +223,32 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
       </Page>
     )
 
+  const stubsSection = (
+    <Section title="Pay stubs" hint="Pay advice PDFs: 2 at least, 6 is better. You check the numbers first; the file isn’t kept.">
+      <FileButton label="Upload a pay stub" accept=".pdf,application/pdf" onChange={pickStub} />
+      {review && <StubReviewCard r={review} busy={busy} onCancel={() => setReview(null)} onSave={() => void act(async () => {
+        const saved = await paydayApi.confirmStub(review.stub)
+        setReview(null)
+        if (saved.varianceCents !== null) setNotice(`Saved. The app had predicted ${formatCents(saved.predictedNetCents ?? 0)}; it was ${formatCents(saved.actualNetCents)}.`)
+      }, 'Saved. Your forecast learned from it.')} />}
+      <SubLink href="#/income/stubs" title="View pay stubs" detail={stubs.length === 0 ? 'None uploaded yet' : `${stubs.length} ${stubs.length === 1 ? 'stub' : 'stubs'}, latest paid ${formatDay(stubs.reduce((a, b) => (a.payDate > b.payDate ? a : b)).payDate)}`} />
+    </Section>
+  )
+
+  // Income settings (DECISIONS.md 396): what the forecast learns from that you rarely change.
+  if (sub === 'settings')
+    return (
+      <Page>
+        {header('#/income', 'Income', 'Income settings')}
+        {!summary && !error && <Loading />}
+        {summary && stubsSection}
+        {profile && <ProfileSection p={profile} busy={busy} act={act} />}
+      </Page>
+    )
+
   return (
     <Page>
-      {header(BUDGET_BACK.href, BUDGET_BACK.label, 'Income')}
+      {header(BUDGET_BACK.href, BUDGET_BACK.label, 'Income', <GearLink href="#/income/settings" label="Income settings" />)}
       {!summary && !error && <Loading />}
       {income && <IncomeCard s={income} />}
 
@@ -240,22 +265,23 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
         <SubLink href="#/income/schedules" title="View schedules" detail={months.length === 0 ? 'None imported yet' : `${months.length} ${months.length === 1 ? 'month' : 'months'}: ${months.map((m) => monthLabel(m.year, m.month).split(' ')[0]).join(', ')}`} />
       </Section>
 
-      <Section title="Pay stubs" hint="Pay advice PDFs: 2 at least, 6 is better. You check the numbers first; the file isn’t kept.">
-        <FileButton label="Upload a pay stub" accept=".pdf,application/pdf" onChange={pickStub} />
-        {review && <StubReviewCard r={review} busy={busy} onCancel={() => setReview(null)} onSave={() => void act(async () => {
-          const saved = await paydayApi.confirmStub(review.stub)
-          setReview(null)
-          if (saved.varianceCents !== null) setNotice(`Saved. The app had predicted ${formatCents(saved.predictedNetCents ?? 0)}; it was ${formatCents(saved.actualNetCents)}.`)
-        }, 'Saved. Your forecast learned from it.')} />}
-        <SubLink href="#/income/stubs" title="View pay stubs" detail={stubs.length === 0 ? 'None uploaded yet' : `${stubs.length} ${stubs.length === 1 ? 'stub' : 'stubs'}, latest paid ${formatDay(stubs.reduce((a, b) => (a.payDate > b.payDate ? a : b)).payDate)}`} />
-      </Section>
-
-      {/* A bonus or other pay you expect apart from your checks (DECISIONS.md 256). */}
-      <Section title="Bonus income" hint="A bonus or other pay you expect. Your budget counts it in the month it’s due until it lands.">
-        <BonusIncome onSignedOut={onSignedOut} />
-      </Section>
-
-      {profile && <ProfileSection p={profile} busy={busy} act={act} />}
+      {/* A bonus or other pay you expect apart from your checks (DECISIONS.md 256), folded until you open it (396). */}
+      <section className="mt-6">
+        <h2>
+          <button type="button" onClick={() => setBonusOpen(!bonusOpen)} aria-expanded={bonusOpen} className="flex items-center gap-1 px-1 text-sm font-semibold text-ink-soft">
+            <Caret open={bonusOpen} />
+            Bonus income
+          </button>
+        </h2>
+        {bonusOpen && (
+          <>
+            <p className="px-1 text-xs text-ink-faint">A bonus or other pay you expect. Your budget counts it in the month it’s due until it lands.</p>
+            <div className="mt-2">
+              <BonusIncome onSignedOut={onSignedOut} />
+            </div>
+          </>
+        )}
+      </section>
     </Page>
   )
 }
@@ -273,7 +299,7 @@ function SubLink({ href, title, detail }: { href: string; title: string; detail:
 
 const subFromHash = () => {
   const h = window.location.hash
-  return h.startsWith('#/income/stubs') ? 'stubs' : h.startsWith('#/income/schedules') ? 'schedules' : null
+  return h.startsWith('#/income/stubs') ? 'stubs' : h.startsWith('#/income/schedules') ? 'schedules' : h.startsWith('#/income/settings') ? 'settings' : null
 }
 
 type Act = (action: () => Promise<unknown>, message: string) => Promise<void>

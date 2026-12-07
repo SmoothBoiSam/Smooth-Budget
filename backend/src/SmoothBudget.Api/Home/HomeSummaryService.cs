@@ -220,6 +220,7 @@ public class CurrentMonthLoader(AppDbContext db, BudgetMonthService months, Time
         var cardCharges = cardIds.Count == 0 ? [] : await db.Transactions.AsNoTracking()
             .Where(t => t.HouseholdId == householdId && cardIds.Contains(t.AccountId) && !t.IsTransfer && t.Kind != TransactionKind.CardPayment
                         && t.Date >= cardsFrom && t.Date <= today)
+            .Where(Transactions.PaybackRule.PaidFromChecking) // spending left on a card stays there (DECISIONS.md 397)
             .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct);
         var charged = cardCharges.Sum(t => t.AmountCents);
         // A skipped "Pay off what you charged" (DECISIONS.md 195): those charges stay on the card as debt, so checking

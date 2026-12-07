@@ -19,29 +19,13 @@ export type MapPin = {
 const STYLE = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' }
 const isDark = () => document.documentElement.classList.contains('dark')
 
-/** A gentle arc from one airport to the next, so a route reads as a flight and two legs between the same airports don't sit on top of each other. */
-function arc(a: Spot, b: Spot, bend = 0.18): [number, number][] {
-  const mx = (a.lon + b.lon) / 2
-  const my = (a.lat + b.lat) / 2
-  const dx = b.lon - a.lon
-  const dy = b.lat - a.lat
-  const c = { lon: mx - dy * bend, lat: my + dx * bend }
-  const out: [number, number][] = []
-  for (let i = 0; i <= 24; i++) {
-    const t = i / 24
-    const u = 1 - t
-    out.push([u * u * a.lon + 2 * u * t * c.lon + t * t * b.lon, u * u * a.lat + 2 * u * t * c.lat + t * t * b.lat])
-  }
-  return out
-}
-
 function lineData(lines: MapLine[]) {
   return {
     type: 'FeatureCollection' as const,
     features: lines.map((l) => ({
       type: 'Feature' as const,
       properties: { highlight: l.highlight ? 1 : 0, width: Math.min(6, 1.5 + (l.times ?? 1) * 0.35) },
-      geometry: { type: 'LineString' as const, coordinates: arc(l.from, l.to) },
+      geometry: { type: 'LineString' as const, coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, // straight, airport to airport
     })),
   }
 }

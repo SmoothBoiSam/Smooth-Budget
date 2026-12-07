@@ -216,6 +216,9 @@ export interface Transaction {
   /** The card or loan a payment went to, or that charged interest. */
   debtAccountId: string | null
   debtAccountName: string | null
+  /** On a credit card, and whether you pay it back from this month's money (DECISIONS.md 397). */
+  onCard?: boolean
+  payback?: boolean
 }
 
 /** Everything the review and edit card's dropdowns offer (DECISIONS.md 259). */
@@ -355,12 +358,13 @@ export const budgetApi = {
     }),
   autoCategorize: () => request<AutoCategorizeResult>('POST', '/transactions/auto-categorize'),
   suggestedCategories: () => request<SuggestedCategory[]>('GET', '/transactions/suggested-categories'),
-  updateTransaction: (id: string, categoryId: string | null, isTransfer: boolean, extra: { partnerPurpose?: PartnerPurpose } = {}) =>
+  updateTransaction: (id: string, categoryId: string | null, isTransfer: boolean, extra: { partnerPurpose?: PartnerPurpose; payback?: boolean } = {}) =>
     request<{ transaction: Transaction; billChargesMoved: number }>('PATCH', `/transactions/${id}`, {
       categoryId,
       isTransfer,
       rulePattern: null,
       partnerPurpose: extra.partnerPurpose ?? null,
+      payback: extra.payback ?? null,
     }),
   importCsv: (accountId: string, file: File) => {
     const form = new FormData()
@@ -388,6 +392,8 @@ export interface BudgetCategoryLine {
   expectedInterest?: { card: string; cents: number; aprBps: number }[] | null
   /** Why the pay tasks hold this line this month (DECISIONS.md 362): what's already sent, or a change that starts next month. */
   heldNote?: string | null
+  /** Spending left on a card with Payback off (DECISIONS.md 397): tracked, not counted against the limit. */
+  cardKeptCents?: number
   transactionCount: number
   /** What the partner's fixed contribution covers of this line (Rent: the $800). */
   partnerOffsetCents: number
