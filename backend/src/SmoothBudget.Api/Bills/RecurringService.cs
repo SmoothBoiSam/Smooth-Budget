@@ -368,9 +368,13 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                 cat = await BillLineAsync(householdId, name, own?.Dto.MonthlyCents ?? Math.Max(0, t.AmountCents), ct);
                 reason = "You made this its own bill.";
             }
-            if (own is not null && name != own.Dto.Name)
+            if (own is not null && name != own.Dto.Name && !Apart(own, cat))
                 await UpdateAsync(householdId, new RecurringUpdateRequest(own.Dto.Key, Name: name), ct);
         }
+        // The app saw it as part of a bill that's already in another line (DECISIONS.md 399): it's a different bill from
+        // the same merchant (two subscriptions at one store). Only it and that bill's charges at its price move; the bill
+        // keeps its name and the rest of its charges.
+        var apart = Apart(own, cat);
         cat.IsHidden = false;
         var before = await db.Transactions.CountAsync(x => x.HouseholdId == householdId && x.CategoryId == cat.Id && x.Id != t.Id, ct);
 
@@ -380,7 +384,17 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             t.Kind = t.AmountCents < 0 ? TransactionKind.Refund : TransactionKind.Purchase;
         await db.SaveChangesAsync(ct);
 
-        if (bill is not null)
+        if (apart)
+        {
+            var samePrice = own!.Series.TransactionIds.Where(id => id != t.Id).ToList();
+            await db.Transactions
+                .Where(x => x.HouseholdId == householdId && samePrice.Contains(x.Id) && x.AmountCents == t.AmountCents && x.CategoryId != cat.Id)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(x => x.CategoryId, cat.Id).SetProperty(x => x.CategorySource, CategorySource.User)
+                    .SetProperty(x => x.NeedsReview, false).SetProperty(x => x.CategoryUnsure, false)
+                    .SetProperty(x => x.CategoryReason, $"Same price as the one you filed under {cat.Name}."), ct);
+        }
+        else if (bill is not null)
         {
             // The app saw this charge repeat as a bill of its own: that's this bill (a new price, a new card), so they join.
             if (own is not null && own.Dto.Key != bill.Dto.Key)
@@ -388,7 +402,8 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
         }
         else if (own is not null)
             await FileUnderAsync(householdId, own, cat.Id, reason, ct);
-        await KeepBillsTogetherAsync(householdId, ct, t.Id);
+        if (!apart)
+            await KeepBillsTogetherAsync(householdId, ct, t.Id);
 
         var after = await db.Transactions.CountAsync(x => x.HouseholdId == householdId && x.CategoryId == cat.Id && x.Id != t.Id, ct);
         return new FiledAsBillDto(cat.Id, cat.Name, Math.Max(0, after - before), 0);
@@ -399,7 +414,8 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
     /// you, its other charges follow (and a merchant rule sends future ones), so that bill line's budget sees the whole
     /// bill. With <paramref name="filedId"/> (the charge you just filed) every other charge of that bill follows, and if
     /// it isn't part of a detected bill yet, earlier charges from the same merchant for the same amount do. Without it
-    /// (the regular check), only charges you haven't filed yourself move.
+    /// (the regular check), only charges you haven't filed yourself move. Either way a charge you filed in another bill line
+    /// at a different price stays: two bills from one merchant (DECISIONS.md 399).
     /// </summary>
     /// <returns>How many charges moved.</returns>
     public async Task<int> KeepBillsTogetherAsync(Guid householdId, CancellationToken ct, Guid? filedId = null)
@@ -421,7 +437,11 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                 ? charges.FirstOrDefault(c => c.Id == f)
                 : charges.Where(c => c.Source == CategorySource.User && c.InBill).MaxBy(c => c.Date);
             if (anchor is not { InBill: true, CategoryId: { } categoryId }) continue;
-            var move = charges.Where(c => c.CategoryId != categoryId && (filedId is not null || c.Source != CategorySource.User)).Select(c => c.Id).ToList();
+            // A charge you filed yourself in another bill line at a different price is a different bill from the same
+            // merchant (DECISIONS.md 399): it stays.
+            var move = charges.Where(c => c.CategoryId != categoryId
+                                          && (filedId is not null ? !(c.Source == CategorySource.User && c.InBill && c.AmountCents != anchor.AmountCents) : c.Source != CategorySource.User))
+                .Select(c => c.Id).ToList();
             if (move.Count == 0) continue;
             await FileUnderAsync(householdId, item, categoryId, $"Same bill as the one you filed under {anchor.CategoryName}.", ct, move);
             moved += move.Count;
@@ -440,6 +460,9 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
         }
         return moved;
     }
+
+    /// <summary>A bill the app saw that's already in another bill line than <paramref name="cat"/> (DECISIONS.md 399).</summary>
+    private static bool Apart(Item? own, Category cat) => own is { Dto.InBillCategory: true, Dto.CategoryId: { } line } && line != cat.Id;
 
     private sealed record BillCharge(Guid Id, DateOnly Date, long AmountCents, string Merchant, Guid? CategoryId, CategorySource Source, bool InBill, string? CategoryName);
 

@@ -122,6 +122,52 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task Two_bills_from_one_merchant_come_apart_without_moving_the_other()
+    {
+        // DECISIONS.md 399: a cloud plan every month and a newer assistant plan, both billed by one store and both filed
+        // in one bill line, read as one bill (their prices are close). Filing an assistant charge as its own bill moves it
+        // and the assistant's other charges, not the cloud plan's, and from then on they're two bills.
+        var (c, household, checking, _) = await NewHouseholdAsync();
+        Guid line = Guid.NewGuid();
+        var cloud = Enumerable.Range(0, 7).Select(i => T(household, checking, new DateOnly(2026, 7, 11).AddMonths(i), line, 29_84, "TEST APPS")).ToList();
+        var assistant = new[] { new DateOnly(2026, 12, 15), new DateOnly(2027, 1, 15), new DateOnly(2027, 2, 6) }
+            .Select(d => T(household, checking, d, line, 21_45, "TEST APPS")).ToList();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Categories.Add(new Category { Id = line, HouseholdId = household, Name = "Test Apps", Type = CategoryType.FixedBill, MonthlyLimitCents = 29_84 });
+            db.Transactions.AddRange([.. cloud, .. assistant]);
+            await db.SaveChangesAsync();
+        }
+        var choices = (await c.GetFromJsonAsync<Bills.ChargeBillChoicesDto>($"/api/recurring/for/{assistant[^1].Id}", Json))!;
+        Assert.NotNull(choices.Current); // seen as one bill with the cloud plan
+
+        var res = await c.PostAsJsonAsync("/api/recurring/file-charge", new Bills.FileChargeAsBillRequest(assistant[^1].Id, Name: "Assistant"), Json);
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        var filed = (await res.Content.ReadFromJsonAsync<Bills.FiledAsBillDto>(Json))!;
+        Assert.Equal(("Assistant", 2), (filed.CategoryName, filed.Moved)); // its two earlier charges at its price
+
+        async Task<Dictionary<Guid, Guid?>> Lines()
+        {
+            using var scope = app.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Transactions.Where(t => t.HouseholdId == household && t.Merchant == "TEST APPS")
+                .ToDictionaryAsync(t => t.Id, t => t.CategoryId);
+        }
+        var after = await Lines();
+        Assert.All(assistant, t => Assert.Equal(filed.CategoryId, after[t.Id]));
+        Assert.All(cloud, t => Assert.Equal(line, after[t.Id]));
+
+        // Filing a cloud charge in its line again leaves the assistant alone: they're two bills now.
+        var again = (await c.GetFromJsonAsync<Bills.ChargeBillChoicesDto>($"/api/recurring/for/{cloud[^1].Id}", Json))!;
+        Assert.NotNull(again.Current);
+        (await c.PostAsJsonAsync("/api/recurring/file-charge", new Bills.FileChargeAsBillRequest(cloud[^1].Id, BillKey: again.Current), Json)).EnsureSuccessStatusCode();
+        await c.PatchAsJsonAsync($"/api/transactions/{cloud[0].Id}", new UpdateTransactionRequest(line, false, null), Json);
+        var last = await Lines();
+        Assert.All(assistant, t => Assert.Equal(filed.CategoryId, last[t.Id]));
+        Assert.All(cloud, t => Assert.Equal(line, last[t.Id]));
+    }
+
+    [Fact]
     public async Task Review_files_a_charge_as_a_new_bill_or_one_you_already_have()
     {
         // DECISIONS.md 225: a repeating charge the app found is offered as a new bill, named after it; saying so gives it

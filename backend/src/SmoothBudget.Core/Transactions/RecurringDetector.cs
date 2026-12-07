@@ -41,6 +41,7 @@ public sealed record RecurringSeries(
 /// grocery runs aren't mistaken for a bill). A price change is allowed: steady before, different after.</item>
 /// <item>A merchant that isn't recurring as a whole is tried again per exact amount, which finds several
 /// subscriptions billed by one merchant (e.g. two app subscriptions).</item>
+/// <item>A merchant whose charges you filed in two or more bill lines is one bill per line (DECISIONS.md 399).</item>
 /// </list>
 /// Status: <b>price changed</b> when the latest charge differs from the steady price before it by at least 2% and 50¢;
 /// <b>possibly canceled</b> when the next charge is overdue beyond a grace period (a third of the interval, at least
@@ -68,6 +69,24 @@ public static class RecurringDetector
             if (SpendingThemes.Match(merchant.First().Merchant)?.Name is "Fees & interest" or CardInterest.CategoryName)
                 continue;
             var all = merchant.OrderBy(t => t.Date).ThenBy(t => t.Id).ToList();
+            // Filed in two or more bill lines (DECISIONS.md 399): that many bills from one merchant (two subscriptions at
+            // one store), kept apart by the lines you put them in, even when their prices are close. A charge not in one
+            // of them goes with the line most of its exact price is in.
+            var lines = all.Where(t => t.CategoryType == CategoryType.FixedBill && t.CategoryId is not null).Select(t => t.CategoryId!.Value).Distinct().ToList();
+            if (lines.Count > 1)
+            {
+                var lineOfPrice = all.Where(t => t.CategoryType == CategoryType.FixedBill && t.CategoryId is not null).GroupBy(t => t.AmountCents)
+                    .ToDictionary(g => g.Key, g => g.GroupBy(t => t.CategoryId!.Value).OrderByDescending(x => x.Count()).ThenBy(x => x.Key).First().Key);
+                foreach (var line in lines)
+                {
+                    var charges = all.Where(t => t.CategoryType == CategoryType.FixedBill
+                        ? t.CategoryId == line
+                        : lineOfPrice.TryGetValue(t.AmountCents, out var l) && l == line).ToList();
+                    if (Series($"{merchant.Key}~{line:N}", merchant.Key, charges, today) is { } apart)
+                        found.Add(apart);
+                }
+                continue;
+            }
             if (Series(merchant.Key, merchant.Key, all, today) is { } whole)
             {
                 // Billed on more than one account, and each is regular on its own (two monthly charges on two cards
