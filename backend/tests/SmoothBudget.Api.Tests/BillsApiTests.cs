@@ -106,7 +106,8 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
     public async Task Any_two_bills_can_be_joined_split_apart_again_or_turned_into_spending()
     {
         // DECISIONS.md 197. Joining two bills the app never suggested (here the $2.99 one into the $11.99 one): the latest
-        // charges don't share a price, so the next is expected at the latest charge (DECISIONS.md 400) and isn't a price change.
+        // charges don't share a price, so it's planned at the median of its last 6 charges, the latest 3 counting double
+        // (DECISIONS.md 402), and isn't a price change.
         var c = await AppStoreAsync();
         var s = (await Bills(c))!;
         var small = s.Items.Single(i => i.AmountCents == 2_99);

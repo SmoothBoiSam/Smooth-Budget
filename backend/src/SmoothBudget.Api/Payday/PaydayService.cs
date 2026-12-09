@@ -288,11 +288,30 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
     /// The day each recent check's paycheck landed: the deposit matched to it, which can come up to 2 days early or 3 late
     /// (DECISIONS.md 270, 303). A check with one is the one you're on from then, even before its payday.
     /// </summary>
-    public static async Task<Dictionary<DateOnly, DateOnly>> LandedOnAsync(AppDbContext db, Guid householdId, DateOnly today, CancellationToken ct) =>
-        await db.PayPeriodForecasts.AsNoTracking()
-            .Where(f => f.HouseholdId == householdId && f.PayDate > today.AddDays(-80) && f.PayDate <= today.AddDays(3) && f.DepositTransactionId != null)
-            .Join(db.Transactions, f => f.DepositTransactionId, t => t.Id, (f, t) => new { f.PayDate, t.Date })
-            .ToDictionaryAsync(x => x.PayDate, x => x.Date, ct);
+    public static async Task<Dictionary<DateOnly, DateOnly>> LandedOnAsync(AppDbContext db, Guid householdId, DateOnly today, CancellationToken ct)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct));
+        return (await db.PayPeriodForecasts.AsNoTracking()
+                .Where(f => f.HouseholdId == householdId && f.PayDate > today.AddDays(-80) && f.PayDate <= today.AddDays(3) && f.DepositTransactionId != null)
+                .Join(db.Transactions, f => f.DepositTransactionId, t => t.Id, (f, t) => new { f.PayDate, t.Date, t.Source, t.CreatedUtc })
+                .ToListAsync(ct))
+            .ToDictionary(x => x.PayDate, x => LandedDay(x.Date, x.Source, x.CreatedUtc, zone));
+    }
+
+    /// <summary>How far before its date a deposit's first sighting still counts as the day it landed (DECISIONS.md 403).</summary>
+    public const int SeenEarlyDays = 7;
+
+    /// <summary>
+    /// The day a deposit landed (DECISIONS.md 403): its date, or the day the bank first showed it if that's earlier. A bank
+    /// can re-date a deposit when it posts (it showed up Saturday, posted dated Monday), and the money was there from the
+    /// day it showed. Only for bank-synced deposits, and at most <see cref="SeenEarlyDays"/> before their date.
+    /// </summary>
+    public static DateOnly LandedDay(DateOnly date, DataSource source, DateTime createdUtc, TimeZoneInfo zone)
+    {
+        if (source != DataSource.Plaid) return date;
+        var seen = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(createdUtc, DateTimeKind.Utc), zone));
+        return seen < date && seen >= date.AddDays(-SeenEarlyDays) ? seen : date;
+    }
 
     /// <summary>
     /// Where a check's pay period starts (DECISIONS.md 303): its payday, assumed from your schedule, until its paycheck lands;

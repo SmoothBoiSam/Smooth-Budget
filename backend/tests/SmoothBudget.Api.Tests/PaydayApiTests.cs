@@ -1181,4 +1181,52 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal((new DateOnly(2026, 11, 6), new DateOnly(2026, 12, 6), (DateOnly?)null), (month.Start, month.End, month.UsualStart));
         Assert.Equal(new DateOnly(2026, 12, 7), (await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.NextPayday!.PayDate);
     }
+    [Fact]
+    public async Task A_paycheck_the_bank_redates_when_it_posts_still_starts_the_month_the_day_it_showed()
+    {
+        // DECISIONS.md 403: the Dec 7 check showed up Saturday Dec 5 and posted dated Monday Dec 7, its payday. The month
+        // still starts Dec 5, so the spending from Dec 5 and 6 doesn't land in November after November's limits froze.
+        var c = await NewUserAsync(new DateTimeOffset(2026, 12, 5, 19, 0, 0, TimeSpan.Zero));
+        var nov = PayFixtures.Csv.Replace("/2027", "/2026").Replace(",02/", ",11/");
+        Assert.Equal(HttpStatusCode.OK, (await Schedule(c, nov, "schedule.csv", confirm: true)).StatusCode);
+        var check = (await Payday(c)).Checks.Single(x => x.PayDate == new DateOnly(2026, 12, 7));
+        var checking = (await (await c.PostAsJsonAsync("/api/accounts", new { name = "Test Checking", type = "Checking", mask = "1111" }, Json)).Content.ReadFromJsonAsync<AccountDto>(Json))!.Id;
+        Guid household;
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            household = (await db.Accounts.SingleAsync(a => a.Id == checking)).HouseholdId;
+            db.Transactions.Add(new Transaction
+            {
+                Id = Guid.NewGuid(), HouseholdId = household, AccountId = checking, Date = new DateOnly(2026, 12, 7), AmountCents = -check.NetCents,
+                Merchant = "TEST AIRLINE PAYROLL", Description = "TEST AIRLINE PAYROLL", Kind = TransactionKind.Income, Source = DataSource.Plaid,
+                CreatedUtc = new DateTime(2026, 12, 5, 15, 20, 0, DateTimeKind.Utc), // first synced Saturday morning
+            });
+            await db.SaveChangesAsync();
+        }
+        app.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 9, 19, 0, 0, TimeSpan.Zero));
+        Assert.Equal(new DateOnly(2026, 12, 5), (await Payday(c)).Checks.Single(x => x.PayDate == new DateOnly(2026, 12, 7)).LandedOn);
+        var month = (await c.GetFromJsonAsync<SmoothBudget.Api.Budget.BudgetSummaryDto>("/api/budget/summary", Json))!.BudgetMonth;
+        Assert.Equal((new DateOnly(2026, 12, 5), (DateOnly?)new DateOnly(2026, 12, 7)), (month.Start, month.UsualStart));
+
+        // A charge from November filed after it ended in a bill line made since counts in that line, not as never filed.
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var line = new Category { Id = Guid.NewGuid(), HouseholdId = household, Name = "Test New Bill", Type = SmoothBudget.Core.Budgeting.CategoryType.FixedBill };
+            db.Categories.Add(line);
+            db.Transactions.Add(new Transaction
+            {
+                Id = Guid.NewGuid(), HouseholdId = household, AccountId = checking, Date = new DateOnly(2026, 11, 20), AmountCents = 21_00,
+                Merchant = "TEST APPS", Description = "TEST APPS", Kind = TransactionKind.Purchase, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+                CategoryId = line.Id, CategorySource = CategorySource.User,
+            });
+            await db.SaveChangesAsync();
+            var months = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Budget.BudgetMonthService>();
+            var ended = (await months.LastEndedAsync(household, await months.EnsureCurrentAsync(household, default), default))!;
+            Assert.Equal(new DateOnly(2026, 12, 4), ended.Range.End);
+            Assert.Equal(0L, ended.Result.UnfiledSpendingCents);
+            Assert.Equal((0L, 21_00L), ended.Result.Categories.Where(l => l.CategoryId == line.Id).Select(l => (l.LimitCents, l.SpentCents)).Single());
+        }
+    }
 }

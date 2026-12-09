@@ -62,15 +62,19 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
 
     /// <summary>
     /// The household's budget months (DECISIONS.md 377): they start on its start day, or on the day the paycheck due then
-    /// landed, when it came early. The deposit matched to a check (Payday) says when it landed.
+    /// landed, when it came early. The deposit matched to a check (Payday) says when it landed: the day the bank first
+    /// showed it, if it re-dated it later when it posted (DECISIONS.md 403).
     /// </summary>
     public static async Task<BudgetMonthCalendar> CalendarAsync(AppDbContext db, Household h, CancellationToken ct)
     {
-        var early = await db.PayPeriodForecasts.AsNoTracking()
-            .Where(f => f.HouseholdId == h.Id && f.PayDate >= EarlyStartsFrom && f.DepositTransactionId != null)
-            .Join(db.Transactions, f => f.DepositTransactionId, t => t.Id, (f, t) => new { f.PayDate, t.Date })
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(h.TimeZoneId);
+        var early = (await db.PayPeriodForecasts.AsNoTracking()
+                .Where(f => f.HouseholdId == h.Id && f.PayDate >= EarlyStartsFrom && f.DepositTransactionId != null)
+                .Join(db.Transactions, f => f.DepositTransactionId, t => t.Id, (f, t) => new { f.PayDate, t.Date, t.Source, t.CreatedUtc })
+                .ToListAsync(ct))
+            .Select(x => new { x.PayDate, Date = Payday.PaydayService.LandedDay(x.Date, x.Source, x.CreatedUtc, zone) })
             .Where(x => x.Date < x.PayDate)
-            .ToListAsync(ct);
+            .ToList();
         return new BudgetMonthCalendar(h.BudgetMonthStartDay, early.GroupBy(x => x.PayDate).ToDictionary(g => g.Key, g => g.Min(x => x.Date)));
     }
 
@@ -190,10 +194,12 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
         List<MonthCategory> categories;
         if (perMonth.Any(p => p.ClosingLimitCents is not null))
         {
-            // Ended: use the limits frozen when it ended, including categories hidden since.
+            // Ended: use the limits frozen when it ended, including categories hidden since. One made since (a new bill
+            // line, say) is there at $0 when one of this month's charges was filed in it later, so that charge counts as
+            // its spending, not as spending never filed (DECISIONS.md 403).
             var ids = perMonth.Where(p => p.ClosingLimitCents is not null).Select(p => p.CategoryId).ToList();
-            var cats = await db.Categories.AsNoTracking().Where(c => ids.Contains(c.Id)).ToListAsync(ct);
-            categories = cats.Select(c => new MonthCategory(c.Id, c.Name, c.Type, perMonth.Single(p => p.CategoryId == c.Id).ClosingLimitCents!.Value,
+            var cats = await db.Categories.AsNoTracking().Where(c => ids.Contains(c.Id) || (c.HouseholdId == householdId && !c.IsHidden)).ToListAsync(ct);
+            categories = cats.Select(c => new MonthCategory(c.Id, c.Name, c.Type, perMonth.SingleOrDefault(p => p.CategoryId == c.Id)?.ClosingLimitCents ?? 0,
                 c.Priority, c.SortOrder, false)).ToList();
         }
         else
@@ -216,6 +222,12 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
         categories = categories.OrderBy(c => c.SortOrder).ThenBy(c => c.Name).ToList();
 
         var transactions = await TransactionsAsync(db, householdId, range.Start, range.End, ct);
+        if (perMonth.Any(p => p.ClosingLimitCents is not null))
+        {
+            var frozen = perMonth.Where(p => p.ClosingLimitCents is not null).Select(p => p.CategoryId).ToHashSet();
+            var used = transactions.Where(t => t.CategoryId is not null).Select(t => t.CategoryId!.Value).ToHashSet();
+            categories = categories.Where(c => frozen.Contains(c.Id) || used.Contains(c.Id)).ToList();
+        }
 
         // A month still running: a line that's overspent has its limit raised to what's spent (DECISIONS.md 268), so it
         // isn't over and the money comes out of the plan instead: the automatic budget squeezes the other lines, or

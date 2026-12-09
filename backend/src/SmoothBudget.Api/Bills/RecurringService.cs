@@ -560,8 +560,8 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
     /// <summary>
     /// Bills you said are one bill (DECISIONS.md 181) become one: the newest keeps its key, takes every charge, starts
     /// at the first, and shows the old price as the one before. A chain (a second price change) joins up the same way.
-    /// When the latest charges don't share a price (a bill whose amount varies), the next one is expected at the latest
-    /// charge (DECISIONS.md 400) and never flagged as a price change (DECISIONS.md 197).
+    /// When the latest charges don't share a price (a bill whose amount varies), it's planned at the median of its last 6
+    /// charges, the latest 3 counting double (DECISIONS.md 402), and never flagged as a price change (DECISIONS.md 197).
     /// </summary>
     private static (List<RecurringSeries> Series, Dictionary<string, (int Count, bool Varies)> Joined) ApplyMerges(
         IReadOnlyList<RecurringSeries> detected, IReadOnlyDictionary<string, RecurringItem> rows, IReadOnlyDictionary<Guid, RecurringTxn> byId)
@@ -592,7 +592,7 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             var amounts = ids.Select(byId.GetValueOrDefault).OfType<RecurringTxn>().OrderByDescending(t => t.Date).Select(t => t.AmountCents).ToList();
             var latest = amounts.Count > 0 ? amounts[0] : target.AmountCents;
             var varies = amounts.Count >= 3 && amounts.Take(3).Any(a => Math.Abs(a - latest) > Math.Max(50, latest / 50));
-            var usual = varies ? latest : target.AmountCents;
+            var usual = varies ? Core.Budgeting.BudgetGenerator.RecentMedian(amounts.Take(6).Reverse().ToList()) : target.AmountCents;
             joined[target.Key] = (others.Count, varies);
             result.Add(target with
             {

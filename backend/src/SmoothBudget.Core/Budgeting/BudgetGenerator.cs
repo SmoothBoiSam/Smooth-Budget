@@ -47,7 +47,8 @@ public sealed record BudgetProposal(
 /// <item>Spending per category per month uses the same rules as the Budget screen (transfers excluded,
 /// refunds netted, owner's share of splits).</item>
 /// <item>The median month is used, so a one-off purchase doesn't skew it. Months with no spending count as $0.</item>
-/// <item>Fixed bills: last month's, to the cent (DECISIONS.md 400), or the current price of the bills found in them. Spending categories: the median rounded up to the whole dollar,
+/// <item>Fixed bills: the current price of the bills found in them, or else the median of the months since the line's first
+/// charge, the latest 3 counting double (DECISIONS.md 402), to the cent. Spending categories: the median rounded up to the whole dollar,
 /// trimmed by <see cref="DiscretionaryTrimPercent"/>% for nice-to-have ones (low priority: eating out, shopping,
 /// entertainment) while there's card debt. Debt payments and savings: the median paid.</item>
 /// <item>Income is the median monthly income from paychecks and other deposits; partner contributions are a
@@ -143,9 +144,10 @@ public static class BudgetGenerator
                 // DECISIONS.md 174: every bill found here has stopped, so the usual amount no longer applies; what's left of
                 // it (charges that aren't those bills) still does.
                 var stopped = found.Sum(b => b.MonthlyCents);
-                proposed = RoundUpToDollar(Math.Max(0, median - stopped));
+                var usual = BillUsual(monthly).Cents;
+                proposed = RoundUpToDollar(Math.Max(0, usual - stopped));
                 why = string.Join(" and ", found.Select(b => b.Name)) + (found.Count == 1 ? " has" : " have") + " stopped"
-                      + (proposed == 0 ? ", so nothing is planned here." : $", so {Money(proposed)} is planned: your usual {Money(median)} less {Money(stopped)} for {(found.Count == 1 ? "it" : "them")}.");
+                      + (proposed == 0 ? ", so nothing is planned here." : $", so {Money(proposed)} is planned: your usual {Money(usual)} less {Money(stopped)} for {(found.Count == 1 ? "it" : "them")}.");
             }
             else if (c.Type == CategoryType.FixedBill && (currentBills ?? []).Where(b => b.CategoryId == c.Id && !b.Stopped).ToList() is { Count: > 0 } bills)
             {
@@ -156,10 +158,15 @@ public static class BudgetGenerator
             }
             else if (c.Type == CategoryType.FixedBill)
             {
-                // DECISIONS.md 400: a bill line with no bill found in it expects last month's charges again, not a median,
-                // which reads $0 for a bill you've only paid once or twice.
-                proposed = monthly[^1];
-                why = proposed == 0 ? "Not paid last month." : $"Same as last month: {Money(proposed)}.";
+                // DECISIONS.md 402 (replacing 400): a bill line with no bill found in it plans the median of the months
+                // since its first charge, so a bill that only just started isn't planned at $0, with the latest 3 counting
+                // double, so a new price weighs more than the old one.
+                var (usual, since) = BillUsual(monthly);
+                proposed = usual;
+                why = usual == 0 ? $"Not paid in the last {Months(n)}."
+                    : since == 1 ? $"Started last month at {Money(usual)}."
+                    : $"Usually {Money(usual)} a month: the median of " + (since < n ? $"the {Months(since)} since it started" : $"the last {Months(n)}")
+                      + (since > RecentCount ? $", the latest {RecentCount} counting double." : ".");
             }
             else
             {
@@ -250,6 +257,28 @@ public static class BudgetGenerator
         if (sorted.Count % 2 == 1) return sorted[mid];
         var sum = sorted[mid - 1] + sorted[mid];
         return sum >= 0 ? (sum + 1) / 2 : -((-sum + 1) / 2);
+    }
+
+    /// <summary>How many of the latest values count double in <see cref="RecentMedian"/> (DECISIONS.md 402).</summary>
+    public const int RecentCount = 3;
+
+    /// <summary>
+    /// The median with the latest <see cref="RecentCount"/> values counting double, so recent ones weigh a bit more
+    /// (DECISIONS.md 402). Oldest first.
+    /// </summary>
+    public static long RecentMedian(IReadOnlyList<long> oldestFirst) =>
+        Median(oldestFirst.SelectMany((v, i) => i >= oldestFirst.Count - RecentCount ? new[] { v, v } : [v]).ToList());
+
+    /// <summary>
+    /// A bill line's usual month (DECISIONS.md 402): <see cref="RecentMedian"/> of the months since its first charge, so the
+    /// months before a bill started don't count as $0. Also how many months that is.
+    /// </summary>
+    public static (long Cents, int Months) BillUsual(IReadOnlyList<long> monthly)
+    {
+        var first = monthly.ToList().FindIndex(x => x != 0);
+        if (first < 0) return (0, monthly.Count);
+        var since = monthly.Skip(first).ToList();
+        return (RecentMedian(since), since.Count);
     }
 
     public static long RoundUpToDollar(long cents) => cents <= 0 ? 0 : (cents + 99) / 100 * 100;
