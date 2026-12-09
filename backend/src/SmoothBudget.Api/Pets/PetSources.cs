@@ -103,6 +103,8 @@ public static class PetCare
         PlanFit.Outside => $"can’t fit around your trips: {Math.Abs(next.DaysOutside)} {(Math.Abs(next.DaysOutside) == 1 ? "day" : "days")} {(next.DaysOutside > 0 ? "late" : "early")}",
         PlanFit.NoHomeDay => "no home day nearby",
         PlanFit.Maybe => "on a reserve day",
+        // Moved after a missed day: the label already says so.
+        _ when next.Missed is not null => null,
         _ when next.Planned is { } d && d != next.Ideal => "planned around your trip",
         _ => null,
     };

@@ -47,7 +47,7 @@ public sealed record BudgetProposal(
 /// <item>Spending per category per month uses the same rules as the Budget screen (transfers excluded,
 /// refunds netted, owner's share of splits).</item>
 /// <item>The median month is used, so a one-off purchase doesn't skew it. Months with no spending count as $0.</item>
-/// <item>Fixed bills: the median, to the cent. Spending categories: the median rounded up to the whole dollar,
+/// <item>Fixed bills: last month's, to the cent (DECISIONS.md 400), or the current price of the bills found in them. Spending categories: the median rounded up to the whole dollar,
 /// trimmed by <see cref="DiscretionaryTrimPercent"/>% for nice-to-have ones (low priority: eating out, shopping,
 /// entertainment) while there's card debt. Debt payments and savings: the median paid.</item>
 /// <item>Income is the median monthly income from paychecks and other deposits; partner contributions are a
@@ -154,12 +154,18 @@ public static class BudgetGenerator
                 why = "Current price: " + string.Join(" + ", bills.Select(b => $"{b.Name} {Money(b.MonthlyCents)}")) + " a month"
                       + (median != proposed ? $" (your {n}-month median was {Money(median)})." : ".");
             }
+            else if (c.Type == CategoryType.FixedBill)
+            {
+                // DECISIONS.md 400: a bill line with no bill found in it expects last month's charges again, not a median,
+                // which reads $0 for a bill you've only paid once or twice.
+                proposed = monthly[^1];
+                why = proposed == 0 ? "Not paid last month." : $"Same as last month: {Money(proposed)}.";
+            }
             else
             {
                 proposed = median;
                 why = c.Type switch
                 {
-                    CategoryType.FixedBill => median == 0 ? $"Not paid in the last {Months(n)}." : $"Usually {Money(median)} a month (median of {Months(n)}).",
                     CategoryType.DebtPayment => median == 0 ? $"Nothing paid beyond your card purchases in the last {Months(n)}." : $"You paid a median of {Money(median)} a month beyond what you bought on the cards (the purchases already count in their categories).",
                     _ => median == 0 ? $"No transfers to savings in the last {Months(n)}." : $"You moved a median of {Money(median)} a month to savings.",
                 };

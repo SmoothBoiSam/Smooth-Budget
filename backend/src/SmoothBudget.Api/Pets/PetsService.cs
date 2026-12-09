@@ -43,9 +43,11 @@ public sealed record FeedingNowDto(Guid RowId, bool ByHand, string Prey, string?
 /// <param name="Retry">It was refused last time, so this is another try a few days on.</param>
 /// <param name="AssignedTo">A connection covering it while you're away (DECISIONS.md 369): it's theirs, on its ideal day.</param>
 /// <param name="AssignedToYou">On a pet shared with you: it's yours to do.</param>
+/// <param name="Missed">It was planned for this day, which went by without it being done, so it moved to the next open day
+/// (DECISIONS.md 401).</param>
 public sealed record CarePlan(
     DateOnly Ideal, DateOnly? Planned, DateOnly WindowStart, DateOnly WindowEnd, PlanFit Fit, int DaysOutside, int DaysUntil, string Label, bool Retry,
-    string? AssignedTo = null, bool AssignedToYou = false, Guid? AssignmentId = null);
+    string? AssignedTo = null, bool AssignedToYou = false, Guid? AssignmentId = null, DateOnly? Missed = null);
 
 /// <param name="FromGuide">For a feed: how often the pet's feeding guide says, which is used instead of the schedule (DECISIONS.md 365).</param>
 /// <param name="Owner">For a routine of a pet shared with you: who shares it, and whether you can log it ("care").</param>
@@ -307,11 +309,12 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
         var retry = lastRefused is { } refused && refused.AddDays(RetryDays) > ideal;
         if (retry) ideal = lastRefused!.Value.AddDays(RetryDays);
         // Something not due yet is never planned on a day that's already gone (a trip over today pushes it after, not
-        // before). Something already overdue keeps its plan, so it shows as overdue.
+        // before). Something whose planned day went by without it being done moves to the next open day (DECISIONS.md 401).
         var ahead = ideal >= today ? d => d < today ? DayStatus.Away : home(d) : home;
-        var p = Repeat.Plan(ideal, retry ? 0 : r.FlexEarly, r.FlexLate, ahead);
+        var p = Repeat.Reschedule(Repeat.Plan(ideal, retry ? 0 : r.FlexEarly, r.FlexLate, ahead), today, home);
         var due = Repeat.Status(p, today);
-        return new CarePlan(p.Ideal, p.Planned, p.WindowStart, p.WindowEnd, p.Fit, p.DaysOutside, due.DaysUntil, due.Label, retry);
+        var label = p.Missed is { } missed ? $"{due.Label} · missed {missed.ToString("ddd, MMM d", System.Globalization.CultureInfo.InvariantCulture)}" : due.Label;
+        return new CarePlan(p.Ideal, p.Planned, p.WindowStart, p.WindowEnd, p.Fit, p.DaysOutside, due.DaysUntil, label, retry, Missed: p.Missed);
     }
 
     /// <summary>

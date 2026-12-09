@@ -106,14 +106,14 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
     public async Task Any_two_bills_can_be_joined_split_apart_again_or_turned_into_spending()
     {
         // DECISIONS.md 197. Joining two bills the app never suggested (here the $2.99 one into the $11.99 one): the latest
-        // charges don't share a price, so it's planned at the median of its last 6 charges and isn't a price change.
+        // charges don't share a price, so the next is expected at the latest charge (DECISIONS.md 400) and isn't a price change.
         var c = await AppStoreAsync();
         var s = (await Bills(c))!;
         var small = s.Items.Single(i => i.AmountCents == 2_99);
         var newer = s.Items.Single(i => i.AmountCents == 11_99);
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/recurring", new RecurringUpdateRequest(small.Key, MergeInto: newer.Key), Json)).StatusCode);
         var joined = (await Bills(c))!.Items.Single(i => i.Key == newer.Key);
-        Assert.Equal((1, true, "active", 7_49L, (long?)null), (joined.MergedCount, joined.Varies, joined.Status, joined.AmountCents, joined.PreviousAmountCents));
+        Assert.Equal((1, true, "active", 11_99L, (long?)null), (joined.MergedCount, joined.Varies, joined.Status, joined.AmountCents, joined.PreviousAmountCents));
         Assert.Equal(14, joined.Charges.Count);
 
         // Split apart: both are bills of their own again, and the app doesn't suggest joining them again.

@@ -1971,6 +1971,8 @@ export type CarePlan = {
   /** On a pet shared with you: it's yours to do. */
   assignedToYou: boolean
   assignmentId: string | null
+  /** Its planned day went by without it being done, so it moved to the next open day (DECISIONS.md 401). */
+  missed?: string | null
 }
 
 export type CareRoutineInfo = {

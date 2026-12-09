@@ -107,6 +107,8 @@ export function aroundTrips(n: CarePlan, short = false, theirs = false) {
   }
   if (n.fit === 'NoHomeDay') return 'No home day nearby'
   if (n.fit === 'Maybe') return short ? 'Reserve day' : 'On a reserve day'
+  // Moved after a missed day: its label already says so.
+  if (n.missed) return null
   if (n.planned && n.planned !== n.ideal) return short ? 'Moved for a trip' : `Planned around ${trip}; ideally ${day(n.ideal)}`
   return null
 }

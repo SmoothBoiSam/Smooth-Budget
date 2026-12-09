@@ -78,7 +78,8 @@ public enum PlanFit
 /// <param name="Planned">The day it's planned for. Null only when <see cref="Fit"/> is NoHomeDay.</param>
 /// <param name="DaysOutside">For Outside: days past the window's end (positive, "late by 2 days") or before its start
 /// (negative). Zero otherwise.</param>
-public sealed record PlannedDate(DateOnly Ideal, DateOnly WindowStart, DateOnly WindowEnd, DateOnly? Planned, PlanFit Fit, int DaysOutside = 0);
+/// <param name="Missed">Moved: the day it was planned for, which went by without it being done (DECISIONS.md 401).</param>
+public sealed record PlannedDate(DateOnly Ideal, DateOnly WindowStart, DateOnly WindowEnd, DateOnly? Planned, PlanFit Fit, int DaysOutside = 0, DateOnly? Missed = null);
 
 /// <summary>Where a planned occurrence stands today.</summary>
 /// <param name="DaysUntil">Days from today to the planned date: 0 today, negative when overdue.</param>
@@ -171,6 +172,27 @@ public static class Repeat
             if (availability(end.AddDays(k)) == DayStatus.Home) return new(ideal, start, end, end.AddDays(k), PlanFit.Outside, k);
         }
         return new(ideal, start, end, null, PlanFit.NoHomeDay);
+    }
+
+    /// <summary>
+    /// A planned day that went by without it being done moves to the next open day (DECISIONS.md 401): today or the first
+    /// day after it you're home, else the first reserve day, else today. Not missed (today or later), it stays as planned.
+    /// </summary>
+    public static PlannedDate Reschedule(PlannedDate plan, DateOnly today, Func<DateOnly, DayStatus>? availability)
+    {
+        var was = plan.Planned ?? plan.Ideal;
+        if (was >= today) return plan;
+        DateOnly? First(DayStatus want)
+        {
+            for (var k = 0; k <= OutsideSearchDays; k++)
+                if (availability!(today.AddDays(k)) == want) return today.AddDays(k);
+            return null;
+        }
+        var (day, fit) = availability is null ? (today, PlanFit.Home)
+            : First(DayStatus.Home) is { } home ? (home, PlanFit.Home)
+            : First(DayStatus.Maybe) is { } maybe ? (maybe, PlanFit.Maybe)
+            : (today, PlanFit.Home);
+        return plan with { Planned = day, Fit = fit, DaysOutside = 0, Missed = was };
     }
 
     /// <summary>Where a planned occurrence stands today, and whether it's past its grace.</summary>

@@ -215,8 +215,8 @@ public static class RecurringDetector
     /// bill that only started after this one's last charge brings that whole bill in (it's this bill at its new price);
     /// a bill that ran alongside it is a different subscription and is never touched. While nothing has turned up, it
     /// isn't flagged as stopped: the budget keeps expecting it. Once new charges are found, it's flagged again only if
-    /// those stop too. Charges whose price moves around (tax, usage) are planned at the middle of the last 6, with no
-    /// price alert.
+    /// those stop too. Charges whose price moves around (tax, usage) are expected at the latest charge, with no price
+    /// alert (DECISIONS.md 400).
     /// </summary>
     public static LookResult KeepLooking(RecurringSeries s, IReadOnlyList<RecurringTxn> txns, IReadOnlyList<RecurringSeries> others, DateOnly today)
     {
@@ -278,7 +278,8 @@ public static class RecurringDetector
         var newest = ordered[^1];
         var recent = ordered.TakeLast(3).Select(t => t.AmountCents).ToList();
         var varies = recent.Count >= 3 && recent.Any(a => Math.Abs(a - newest.AmountCents) > Math.Max(50, newest.AmountCents / 50));
-        var amount = varies ? Median(ordered.TakeLast(6).Select(t => t.AmountCents).ToList()) : newest.AmountCents;
+        // The next charge is expected at the latest one, even when the price moves around (DECISIONS.md 400).
+        var amount = newest.AmountCents;
         var old = s.AmountCents;
         var changed = !varies && Math.Abs(amount - old) >= Math.Max(50, old * 2 / 100);
         var next = Next(newest.Date, s.Frequency);

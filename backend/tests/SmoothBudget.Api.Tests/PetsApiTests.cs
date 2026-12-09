@@ -143,9 +143,10 @@ public class PetsApiTests(TestApp app) : IClassFixture<TestApp>
         var (c, _) = await UserAsync();
         var noodle = await AddPetAsync(c, "Spud", "snake", new DateOnly(2023, 12, 1));
         var feed = await AddRoutineAsync(c, Feed(noodle, new DateOnly(2026, 11, 10)));
-        Assert.Equal((new DateOnly(2026, 11, 17), -3, "3 days overdue"), (feed.Next.Planned, feed.Next.DaysUntil, feed.Next.Label));
+        // Missed on the 17th, it moves to today, the next open day (DECISIONS.md 401).
+        Assert.Equal((Today, 0, "Due today · missed Tue, Nov 17", (DateOnly?)new DateOnly(2026, 11, 17)), (feed.Next.Planned, feed.Next.DaysUntil, feed.Next.Label, feed.Next.Missed));
         var task = Assert.Single((await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Source == "pets");
-        Assert.Equal(("Feed Spud", "3 days overdue", $"#/pets/routine/{feed.Id}", "todo"), (task.Title, task.Detail, task.Link, task.Status));
+        Assert.Equal(("Feed Spud", "Due today · missed Tue, Nov 17", $"#/pets/routine/{feed.Id}", "todo", (DateOnly?)Today), (task.Title, task.Detail, task.Link, task.Status, task.Due));
 
         // Refused today: try again in 3 days, no early flex. The last feed is still the 10th.
         var refused = (await OkAsync(await c.PostAsJsonAsync("/api/pets/log", new LogRequest(feed.Id, null, "care", Today, "refused", "small rat", null, null, null), Json)))
@@ -204,6 +205,6 @@ public class PetsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.All(o.Pets, p => Assert.NotNull(p.WeightGrams));
         var care = (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!.Where(t => t.Source == "pets").ToList();
         Assert.Contains(care, t => t.Detail!.Contains("Due today"));
-        Assert.Contains(care, t => t.Detail!.Contains("overdue"));
+        Assert.Contains(care, t => t.Detail!.Contains("missed"));
     }
 }

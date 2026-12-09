@@ -159,6 +159,19 @@ public class RecurrenceTests
         Assert.Equal((DayStatus.Home, DayStatus.Home), (relaxed(D(3, 11)), relaxed(D(3, 13))));
     }
 
+    [Fact]
+    public void A_missed_day_moves_to_the_next_open_day()
+    {
+        // DECISIONS.md 401: planned for 3/3 and not done by 3/5, while away 3/5 to 3/7: it moves to 3/8, the first day home.
+        Func<DateOnly, DayStatus> home = d => d >= D(3, 5) && d <= D(3, 7) ? DayStatus.Away : DayStatus.Home;
+        var plan = Repeat.Plan(D(3, 3), 0, 1, home);
+        var moved = Repeat.Reschedule(plan, D(3, 5), home);
+        Assert.Equal((D(3, 8), PlanFit.Home, (DateOnly?)D(3, 3), D(3, 3)), (moved.Planned, moved.Fit, moved.Missed, moved.Ideal));
+        // Home today: today. Not missed yet: as planned.
+        Assert.Equal(D(3, 4), Repeat.Reschedule(plan, D(3, 4), _ => DayStatus.Home).Planned);
+        Assert.Equal(plan, Repeat.Reschedule(plan, D(3, 3), home));
+    }
+
     // ---- Due and grace ----
 
     [Fact]

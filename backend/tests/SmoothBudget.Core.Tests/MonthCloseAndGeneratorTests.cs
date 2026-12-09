@@ -172,6 +172,30 @@ public class BudgetGeneratorTests
     }
 
     [Fact]
+    public void A_bill_line_with_no_bill_found_expects_last_months_charge_again()
+    {
+        // DECISIONS.md 400: a bill paid once (made up: $13.33 for hosting, last month only) and a changed price (a $40 line
+        // that was $10 before) are planned at last month's amount, not a median that reads $0 or the old price.
+        Guid hosting = Guid.NewGuid(), gym = Guid.NewGuid(), parking = Guid.NewGuid();
+        var cats = Cats.Concat([
+            new GeneratorCategory(hosting, "Hosting", CategoryType.FixedBill, CategoryPriority.Medium, 0),
+            new GeneratorCategory(gym, "Gym", CategoryType.FixedBill, CategoryPriority.Medium, 10_00),
+            new GeneratorCategory(parking, "Parking", CategoryType.FixedBill, CategoryPriority.Medium, 10_00),
+        ]).ToArray();
+        var t = History();
+        t.Add(In(ThreeMonths[2], hosting, 13_33));
+        t.Add(In(ThreeMonths[0], gym, 10_00));
+        t.Add(In(ThreeMonths[1], gym, 10_00));
+        t.Add(In(ThreeMonths[2], gym, 40_00));
+        t.Add(In(ThreeMonths[0], parking, 10_00));
+        t.Add(In(ThreeMonths[1], parking, 10_00));
+        var p = BudgetGenerator.Propose(ThreeMonths, cats, t, hasCardDebt: false);
+        Assert.Equal((13_33L, "Same as last month: $13.33."), (p.Categories.Single(c => c.CategoryId == hosting).ProposedCents, p.Categories.Single(c => c.CategoryId == hosting).Explanation));
+        Assert.Equal(40_00, p.Categories.Single(c => c.CategoryId == gym).ProposedCents);
+        Assert.Equal((0L, "Not paid last month."), (p.Categories.Single(c => c.CategoryId == parking).ProposedCents, p.Categories.Single(c => c.CategoryId == parking).Explanation));
+    }
+
+    [Fact]
     public void A_one_off_splurge_does_not_inflate_the_suggestion()
     {
         var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(oneOffSplurge: true), hasCardDebt: false);
