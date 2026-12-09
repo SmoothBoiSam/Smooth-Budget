@@ -27,7 +27,9 @@ public record TransactionDto(
     Guid? TransferAccountId = null, string? TransferAccountName = null, Guid? DebtAccountId = null, string? DebtAccountName = null,
     // On a credit card, and whether you pay it back from this month's money (DECISIONS.md 397). Payback only matters for
     // a purchase or refund filed as spending (or not filed yet).
-    bool OnCard = false, bool Payback = false);
+    bool OnCard = false, bool Payback = false,
+    // A one-time expense (DECISIONS.md 404): left out of what future budgets plan.
+    bool OneTime = false);
 
 /// <param name="As">"paycheck", "friend" (with <paramref name="FriendId"/> or <paramref name="NewFriendName"/>), "bonus" (with
 /// <paramref name="ExpectedIncomeId"/> or <paramref name="NewBonusName"/>) or "other" (DECISIONS.md 259).</param>
@@ -73,7 +75,8 @@ public record TransactionListDto(DateOnly From, DateOnly To, IReadOnlyList<Trans
 /// <param name="PartnerPurpose">"contribution" for money from your partner that's her contribution or just money from her. To say it paid you
 /// back for something, send the category instead (DECISIONS.md 100).</param>
 /// <param name="Payback">A card charge you pay back from this month's money (DECISIONS.md 397); null leaves it as it is.</param>
-public record UpdateTransactionRequest(Guid? CategoryId, bool IsTransfer, string? RulePattern, string? PartnerPurpose = null, bool? Payback = null);
+/// <param name="OneTime">A one-time expense, left out of what future budgets plan (DECISIONS.md 404); null leaves it as it is.</param>
+public record UpdateTransactionRequest(Guid? CategoryId, bool IsTransfer, string? RulePattern, string? PartnerPurpose = null, bool? Payback = null, bool? OneTime = null);
 
 /// <param name="Total">How many matched, even beyond the ones listed.</param>
 /// <param name="NetCents">What the matches add up to: money out minus refunds, leaving out transfers and money coming in.</param>
@@ -436,6 +439,8 @@ public static partial class TransactionEndpoints
             t.CategoryReason = "You chose this.";
             if (req.Payback is { } payback)
                 t.Payback = payback;
+            if (req.OneTime is { } oneTime)
+                t.OneTime = oneTime;
             // Money between you, labeled with what it was for: from her it pays back that category (like a refund);
             // to her it's your share of something, spending in that category.
             if (t.Kind == TransactionKind.PartnerTransfer && req.CategoryId is not null)
@@ -761,5 +766,5 @@ public static partial class TransactionEndpoints
                 t.IncomeType == IncomeType.Paycheck ? "paycheck" : t.IncomeType == IncomeType.Other ? "other" : t.IncomeType == IncomeType.Friend ? "friend" : null,
                 t.TransferAccountId, t.TransferAccount != null ? (t.TransferAccount.Nickname != null ? t.TransferAccount.Nickname : t.TransferAccount.Mask != null ? t.TransferAccount.Name + " ••" + t.TransferAccount.Mask : t.TransferAccount.Name) : null,
                 t.DebtAccountId, t.DebtAccount != null ? (t.DebtAccount.Account != null && t.DebtAccount.Account.Nickname != null ? t.DebtAccount.Account.Nickname : t.DebtAccount.Name) : null,
-                t.Account.Type == AccountType.CreditCard, t.Payback ?? t.Date < PaybackRule.Since));
+                t.Account.Type == AccountType.CreditCard, t.Payback ?? t.Date < PaybackRule.Since, t.OneTime));
 }

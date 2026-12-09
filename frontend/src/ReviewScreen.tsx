@@ -313,6 +313,8 @@ function ReviewCard({
   const [applyAll, setApplyAll] = useState(false)
   // Payback (DECISIONS.md 397): a card charge filed as spending is left on the card unless you say to pay it back.
   const [payback, setPayback] = useState(!!t.payback)
+  // One-time (DECISIONS.md 404): counted this month, but future budgets don't plan from it.
+  const [oneTime, setOneTime] = useState(!!t.oneTime)
   const [context, setContext] = useState<TransactionContext | null>(null)
   // Accounts, loans, debts, friends and bonuses for the dropdowns.
   const [choices, setChoices] = useState<TransactionChoices | null>(null)
@@ -518,7 +520,7 @@ function ReviewCard({
       if (billPick === NEW) await onCategoryCreated()
       return [`${pickedBill ? pickedBill.name : pickedLine ? `${pickedLine.name}: your bill there` : `New bill: ${billName.trim()}`}.${moved}`, true]
     }
-    const r = await budgetApi.updateTransaction(t.id, spendingPick, false, t.onCard ? { payback } : {})
+    const r = await budgetApi.updateTransaction(t.id, spendingPick, false, { oneTime, ...(t.onCard ? { payback } : {}) })
     const moved = r.billChargesMoved > 0 ? ` ${r.billChargesMoved} earlier ${r.billChargesMoved === 1 ? 'charge' : 'charges'} of this bill moved there too.` : ''
     const name = r.transaction.categoryName ?? selected?.name ?? 'Saved'
     return [
@@ -978,6 +980,37 @@ function ReviewCard({
             {payback
               ? 'Counts in your budget and Left to Spend, and the pay tasks send it to the card.'
               : 'Left on the card: tracked in its category, but not counted in your budget or Left to Spend.'}
+          </p>
+        </div>
+      )}
+
+      {/* One-time (DECISIONS.md 404), with Payback: a big one-off that shouldn't raise the category's budget for the months
+          after. Any spending, on a card or not. */}
+      {tab === 'spending' && !partnerIn && (
+        <div className="mt-4 px-1">
+          <div className="flex items-center justify-between gap-3">
+            <span id={`onetime-${t.id}`} className="text-sm font-medium">
+              One-time expense
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={oneTime}
+              aria-labelledby={`onetime-${t.id}`}
+              onClick={() => setOneTime((x) => !x)}
+              className={`relative h-6 w-10 shrink-0 rounded-full transition-colors ${oneTime ? 'bg-accent' : 'bg-ink/15'}`}
+            >
+              <span
+                aria-hidden
+                className={`absolute top-0.5 h-5 w-5 rounded-full shadow transition-all ${oneTime ? 'left-[1.125rem]' : 'left-0.5'}`}
+                style={{ backgroundColor: '#fff' }}
+              />
+            </button>
+          </div>
+          <p className="mt-1 text-xs text-ink-faint">
+            {oneTime
+              ? "Counts this month, but future budgets leave it out, so it won't raise this category's limit."
+              : 'Future budgets plan from it like your usual spending.'}
           </p>
         </div>
       )}

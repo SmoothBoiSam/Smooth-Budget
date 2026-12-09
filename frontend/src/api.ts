@@ -219,6 +219,8 @@ export interface Transaction {
   /** On a credit card, and whether you pay it back from this month's money (DECISIONS.md 397). */
   onCard?: boolean
   payback?: boolean
+  /** A one-time expense (DECISIONS.md 404): counted this month, left out of what future budgets plan. */
+  oneTime?: boolean
 }
 
 /** Everything the review and edit card's dropdowns offer (DECISIONS.md 259). */
@@ -358,13 +360,14 @@ export const budgetApi = {
     }),
   autoCategorize: () => request<AutoCategorizeResult>('POST', '/transactions/auto-categorize'),
   suggestedCategories: () => request<SuggestedCategory[]>('GET', '/transactions/suggested-categories'),
-  updateTransaction: (id: string, categoryId: string | null, isTransfer: boolean, extra: { partnerPurpose?: PartnerPurpose; payback?: boolean } = {}) =>
+  updateTransaction: (id: string, categoryId: string | null, isTransfer: boolean, extra: { partnerPurpose?: PartnerPurpose; payback?: boolean; oneTime?: boolean } = {}) =>
     request<{ transaction: Transaction; billChargesMoved: number }>('PATCH', `/transactions/${id}`, {
       categoryId,
       isTransfer,
       rulePattern: null,
       partnerPurpose: extra.partnerPurpose ?? null,
       payback: extra.payback ?? null,
+      oneTime: extra.oneTime ?? null,
     }),
   importCsv: (accountId: string, file: File) => {
     const form = new FormData()
@@ -462,6 +465,8 @@ export interface CategoryMonth {
   spentCents: number
   /** This month, still going. */
   current: boolean
+  /** How much of spentCents is one-time expenses (DECISIONS.md 404), which the budget doesn't plan from. */
+  oneTimeCents?: number
 }
 
 export interface SyncStatus {

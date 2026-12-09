@@ -297,6 +297,12 @@ public class Transaction
     /// </summary>
     public bool? Payback { get; set; }
 
+    /// <summary>
+    /// A one-time expense (DECISIONS.md 404): it counts this month like any other, but the budgets planned from your history
+    /// leave it out, so one big charge doesn't raise a category's limit for the months after.
+    /// </summary>
+    public bool OneTime { get; set; }
+
     public long PartnerOffsetCents { get; set; }
     public DataSource Source { get; set; }
     public DateTime CreatedUtc { get; set; }

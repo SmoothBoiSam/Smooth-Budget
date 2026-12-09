@@ -49,7 +49,9 @@ public record BudgetMonthDtoLite(DateOnly Start, DateOnly End);
 
 /// <param name="Month">The budget month's label (the 1st of its calendar month).</param>
 /// <param name="Current">This month, still going.</param>
-public record CategoryMonthDto(DateOnly Month, DateOnly Start, DateOnly End, long SpentCents, bool Current);
+/// <param name="OneTimeCents">How much of <paramref name="SpentCents"/> is one-time expenses (DECISIONS.md 404), which the
+/// budget doesn't plan from.</param>
+public record CategoryMonthDto(DateOnly Month, DateOnly Start, DateOnly End, long SpentCents, bool Current, long OneTimeCents = 0);
 /// <param name="UnsqueezedCents">Where this month's limit would be if the automatic budget hadn't squeezed it to fit the
 /// month's money (DECISIONS.md 223); null when it wasn't squeezed.</param>
 public record CategoryHistoryDto(IReadOnlyList<CategoryMonthDto> Months, long? UnsqueezedCents = null);
@@ -241,10 +243,15 @@ public static class BudgetEndpoints
                 var after = fitted.Proposal.Categories.FirstOrDefault(l => l.CategoryId == id)?.ProposedCents;
                 if (!locked.Contains(id) && before > after) unsqueezed = before;
             }
+            // With what's left on a card (DECISIONS.md 397); and how much of it is one-time (404).
+            long Spent(BudgetMonthRange r, IEnumerable<BudgetTransaction> list) =>
+                CategoryBreakdownCalculator.Calculate(r, cats, list.Where(t => t.Date >= r.Start && t.Date <= r.End)).Single(s => s.CategoryId == id) is var line ? line.SpentCents + line.CardKeptCents : 0;
+            var usual = txns.Where(t => !t.OneTime).ToList();
             return Results.Ok(new CategoryHistoryDto(ranges.Where(r => firstSeen is { } first && r.End >= first).Select(r =>
-                new CategoryMonthDto(r.Label, r.Start, r.End,
-                    CategoryBreakdownCalculator.Calculate(r, cats, txns.Where(t => t.Date >= r.Start && t.Date <= r.End)).Single(s => s.CategoryId == id) is var line ? line.SpentCents + line.CardKeptCents : 0, // with what's left on a card (DECISIONS.md 397)
-                    r == current)).ToList(), unsqueezed));
+            {
+                var all = Spent(r, txns);
+                return new CategoryMonthDto(r.Label, r.Start, r.End, all, r == current, Math.Max(0, all - Spent(r, usual)));
+            }).ToList(), unsqueezed));
         });
 
         g.MapGet("/categories/discover",async (HttpContext ctx, CategoryDiscoveryService discovery, CancellationToken ct) =>

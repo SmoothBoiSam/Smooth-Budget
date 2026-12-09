@@ -25,7 +25,9 @@ public sealed record BudgetTransaction(
     bool OnCreditCard = false,
     // A card purchase or refund with Payback off (DECISIONS.md 397): left on the card, so it doesn't count against a
     // spending category or Left to Spend, and nothing is sent to the card for it. A bill on a card still counts.
-    bool KeptOnCard = false)
+    bool KeptOnCard = false,
+    // A one-time expense (DECISIONS.md 404): counted this month, left out of the history budgets are planned from.
+    bool OneTime = false)
 {
     /// <summary>Left on the card under this category type: spending (or not filed yet), never a bill, debt or savings line.</summary>
     public bool KeptUnder(CategoryType? type) => KeptOnCard && type is null or CategoryType.Variable;

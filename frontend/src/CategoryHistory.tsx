@@ -10,7 +10,8 @@ const whole = (cents: number) => '$' + Math.round(cents / 100).toLocaleString('e
  * A category's spending over the past months (DECISIONS.md 222): one bar a month, this month's lighter since it's still
  * going, and a line across at this month's budget. When the automatic budget squeezed it to fit the month's money, a
  * fainter dashed line shows where it would be otherwise (DECISIONS.md 223). Tap a bar for its amount; the transactions
- * below follow the month you tap (DECISIONS.md 234).
+ * below follow the month you tap (DECISIONS.md 234). One-time expenses are the grey top of a bar (DECISIONS.md 404): spent,
+ * but left out of what future budgets plan.
  */
 export default function CategoryHistory({
   categoryId,
@@ -52,6 +53,8 @@ export default function CategoryHistory({
   const shown = picked ?? months.length - 1
   const m = months[shown]
   const verb = spending ? 'spent' : 'paid'
+  const oneTime = (x: CategoryMonth) => Math.min(x.spentCents, Math.max(0, x.oneTimeCents ?? 0))
+  const anyOneTime = months.some((x) => oneTime(x) > 0)
 
   return (
     <section aria-labelledby="history-h" className="mt-4 rounded-3xl neu p-5">
@@ -62,6 +65,7 @@ export default function CategoryHistory({
         <p aria-live="polite" className="text-right text-xs text-ink-soft">
           {longMonth(m.month)}
           {m.current ? ' so far' : ''}: <span className="font-semibold text-ink tabular-nums">{formatCents(m.spentCents)}</span>
+          {oneTime(m) > 0 && <span className="block tabular-nums">{formatCents(oneTime(m))} one-time</span>}
         </p>
       </div>
 
@@ -96,9 +100,14 @@ export default function CategoryHistory({
               className="flex h-full flex-1 items-end justify-center"
             >
               <span
-                className={`block w-full max-w-9 rounded-t bg-accent transition-opacity ${x.current ? 'opacity-45' : ''} ${i === shown ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : ''}`}
+                className={`flex w-full max-w-9 flex-col overflow-hidden rounded-t ${i === shown ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : ''}`}
                 style={{ height: pct(x.spentCents), minHeight: x.spentCents > 0 ? 3 : 0 }}
-              />
+              >
+                {/* One-time on top, grey, with a thin gap from the usual spending under it. */}
+                {oneTime(x) > 0 && <span className="block w-full shrink-0 bg-ink-faint/60" style={{ height: `${(oneTime(x) / x.spentCents) * 100}%` }} />}
+                {oneTime(x) > 0 && oneTime(x) < x.spentCents && <span className="block h-0.5 w-full shrink-0 bg-surface" />}
+                <span className={`block w-full flex-1 bg-accent transition-opacity ${x.current ? 'opacity-45' : ''}`} />
+              </span>
             </button>
           ))}
         </div>
@@ -111,6 +120,12 @@ export default function CategoryHistory({
         ))}
       </div>
 
+      {anyOneTime && (
+        <p className="mt-3 flex items-center gap-2 text-xs text-ink-soft">
+          <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm bg-ink-faint/60" />
+          One-time expenses: spent, but left out of future budgets.
+        </p>
+      )}
       {unsqueezed !== null && (
         <p className="mt-3 text-xs text-ink-soft">
           Squeezed from {whole(unsqueezed)} to {whole(limitCents)} so the plan fits the month's money and what your accounts can cover.
@@ -123,6 +138,7 @@ export default function CategoryHistory({
           <li key={x.month}>
             {longMonth(x.month)}
             {x.current ? ' so far' : ''}: {formatCents(x.spentCents)} {verb}
+            {oneTime(x) > 0 ? `, ${formatCents(oneTime(x))} of it one-time` : ''}
           </li>
         ))}
         {limitCents > 0 && <li>This month's budget: {formatCents(limitCents)}</li>}

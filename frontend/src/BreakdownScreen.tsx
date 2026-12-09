@@ -467,11 +467,14 @@ function BillItemRow({ b, month, today, onOpen }: { b: RecurringItem; month: { s
 }
 
 function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; spending: boolean; status?: [string, string] | null }) {
-  // Bar width is display only: how much of the limit is used, capped at full.
-  const used = c.limitCents > 0 ? Math.min(1, Math.max(0, c.spentCents / c.limitCents)) : c.spentCents > 0 ? 1 : 0
-  // Spending left on a card (Payback off, DECISIONS.md 397): a grey part after what counts, in the room still left.
-  const kept = c.cardKeptCents ?? 0
-  const keptShare = kept > 0 && c.limitCents > 0 ? Math.min(1 - used, kept / c.limitCents) : 0
+  // Spending left on a card (Payback off, DECISIONS.md 397): a grey part after what counts. When the two together pass the
+  // limit (or there's no limit), the bar is all of it, so the grey part still shows on a maxed or $0 line (404).
+  const kept = Math.max(0, c.cardKeptCents ?? 0)
+  const spent = Math.max(0, c.spentCents)
+  const scale = kept > 0 ? Math.max(c.limitCents, spent + kept) : c.limitCents
+  // Bar width is display only: how much of the bar is used, capped at full.
+  const used = scale > 0 ? Math.min(1, spent / scale) : spent > 0 ? 1 : 0
+  const keptShare = kept > 0 ? Math.min(1 - used, kept / scale) : 0
   // Spending: red once it's maxed (DECISIONS.md 280). Card payments and savings: green once they're paid in full.
   const barColor = spending
     ? spendingBar(c.health, c.spentCents, c.remainingCents)
@@ -1003,6 +1006,7 @@ export function TransactionList({ items, empty, onSelect, className = "mt-4" }: 
               <p className="truncate text-xs text-ink-faint">
                 {formatDay(t.date)} · {t.accountName}
                 {t.pending && ' · Pending'}
+                {t.oneTime && ' · One-time'}
               </p>
             </div>
             <div className="shrink-0 text-right">

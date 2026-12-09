@@ -84,8 +84,17 @@ public static class BudgetGenerator
         var n = months.Count;
         var calcCategories = categories.Select(c => new BudgetCategory(c.Id, c.Type, 0)).ToList();
 
-        var spentByMonth = months.Select(m => CategoryBreakdownCalculator.Calculate(m, calcCategories, transactions)
-            .ToDictionary(l => l.CategoryId, l => l.SpentCents + l.CardKeptCents)).ToList(); // spending left on a card is still spending to plan for (DECISIONS.md 397)
+        // Spending left on a card is still spending to plan for (DECISIONS.md 397). One-time expenses aren't (404): spending
+        // and bill lines plan from the months without them. Card payment and savings lines count everything, or a card
+        // payment for a one-time charge would look like paying extra on the card.
+        var everything = months.Select(m => CategoryBreakdownCalculator.Calculate(m, calcCategories, transactions)
+            .ToDictionary(l => l.CategoryId, l => l.SpentCents + l.CardKeptCents)).ToList();
+        var usualOnly = transactions.Where(t => !t.OneTime).ToList();
+        var withoutOneTime = usualOnly.Count == transactions.Count ? everything : months.Select(m => CategoryBreakdownCalculator.Calculate(m, calcCategories, usualOnly)
+            .ToDictionary(l => l.CategoryId, l => l.SpentCents + l.CardKeptCents)).ToList();
+        var spentByMonth = everything.Select((all, i) => all.ToDictionary(x => x.Key,
+            x => categories.Any(c => c.Id == x.Key && c.Type is CategoryType.Variable or CategoryType.FixedBill) ? withoutOneTime[i][x.Key] : x.Value)).ToList();
+        long OneTimeLeftOut(Guid id) => everything.Zip(spentByMonth).Sum(p => Math.Max(0, p.First[id] - p.Second[id]));
 
         var incomeByMonth = months.Select(m => transactions
             .Where(t => m.Contains(t.Date) && !t.IsTransfer && t.Kind == TransactionKind.Income && t.AmountCents < 0)
@@ -177,6 +186,8 @@ public static class BudgetGenerator
                     _ => median == 0 ? $"No transfers to savings in the last {Months(n)}." : $"You moved a median of {Money(median)} a month to savings.",
                 };
             }
+            if (!locked.ContainsKey(c.Id) && n > 0 && OneTimeLeftOut(c.Id) is > 0 and var oneTime)
+                why += $" Leaves out {Money(oneTime)} of one-time expenses.";
             return new ProposedLimit(c.Id, c.Name, c.Type, c.CurrentLimitCents, median, proposed, why, monthly, c.Priority);
         }).ToList();
 

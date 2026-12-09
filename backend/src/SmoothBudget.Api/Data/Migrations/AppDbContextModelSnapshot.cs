@@ -2192,6 +2192,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<bool>("NeedsReview")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("OneTime")
+                        .HasColumnType("boolean");
+
                     b.Property<long>("PartnerOffsetCents")
                         .HasColumnType("bigint");
 

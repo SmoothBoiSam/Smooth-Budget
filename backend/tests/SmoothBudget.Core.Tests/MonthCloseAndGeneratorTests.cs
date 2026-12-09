@@ -203,6 +203,22 @@ public class BudgetGeneratorTests
     }
 
     [Fact]
+    public void A_one_time_expense_is_left_out_of_the_plan()
+    {
+        // DECISIONS.md 404, made-up amounts: a $600 vet visit marked one-time doesn't count toward the months the line is
+        // planned from. Unmarked, it makes its month the highest and lifts the median.
+        var three = Enumerable.Range(9, 3).Select(m => Cal.MonthOf(2026, m)).ToArray();
+        var pets = Guid.NewGuid();
+        var cats = new GeneratorCategory[] { new(pets, "Pets", CategoryType.Variable, CategoryPriority.Medium, 0) };
+        List<BudgetTransaction> Spending(bool oneTime) =>
+            [In(three[0], pets, 100_00), In(three[1], pets, 120_00), In(three[2], pets, 90_00), In(three[2], pets, 600_00) with { OneTime = oneTime }];
+        ProposedLimit Plan(bool oneTime) => BudgetGenerator.Propose(three, cats, Spending(oneTime), hasCardDebt: false).Categories.Single();
+        Assert.Equal(120_00L, Plan(oneTime: false).ProposedCents); // 100, 120, 690
+        Assert.Equal((100_00L, "Your 3-month median is $100.00. Leaves out $600.00 of one-time expenses."), (Plan(oneTime: true).ProposedCents, Plan(oneTime: true).Explanation));
+        Assert.Equal([100_00L, 120_00, 90_00], Plan(oneTime: true).MonthlyCents);
+    }
+
+    [Fact]
     public void A_one_off_splurge_does_not_inflate_the_suggestion()
     {
         var p = BudgetGenerator.Propose(ThreeMonths, Cats, History(oneOffSplurge: true), hasCardDebt: false);

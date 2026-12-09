@@ -167,6 +167,26 @@ public class BudgetMonthApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task A_one_time_expense_shows_in_its_month_apart_from_the_usual_spending()
+    {
+        // DECISIONS.md 404: marked one-time, a charge still counts in its month, and the history says how much of it was.
+        var (client, _, card) = await NewHouseholdAsync();
+        await ImportAsync(client, card,
+            "10/10/2026,10/11/2026,FRESH MARKET,Groceries,Sale,-400.00,",
+            "11/10/2026,11/11/2026,FRESH MARKET,Groceries,Sale,-380.00,",
+            "11/12/2026,11/13/2026,BIG FREEZER CO,Groceries,Sale,-600.00,");
+        await At(client, 2026, 12, 20);
+        var groceries = Cat(await Budget(client), "Groceries");
+        var freezer = (await client.GetFromJsonAsync<TransactionListDto>("/api/transactions?from=2026-01-01&to=2026-12-31", Json))!.Items.Single(t => t.Merchant == "BIG FREEZER CO");
+        Assert.False(freezer.OneTime);
+        var saved = await client.PatchAsJsonAsync($"/api/transactions/{freezer.Id}", new UpdateTransactionRequest(groceries.Id, false, null, OneTime: true), Json);
+        saved.EnsureSuccessStatusCode();
+        Assert.True((await client.GetFromJsonAsync<TransactionListDto>("/api/transactions?from=2026-01-01&to=2026-12-31", Json))!.Items.Single(t => t.Id == freezer.Id).OneTime);
+        var h = (await client.GetFromJsonAsync<CategoryHistoryDto>($"/api/budget/categories/{groceries.Id}/history", Json))!;
+        Assert.Equal([(400_00L, 0L), (980_00L, 600_00L), (0L, 0L)], h.Months.Select(m => (m.SpentCents, m.OneTimeCents)));
+    }
+
+    [Fact]
     public async Task Many_screens_opening_at_once_start_a_new_month_once()
     {
         // What a fresh demo hit (DECISIONS.md 260): every screen loading together, each finding last month to freeze and close.
