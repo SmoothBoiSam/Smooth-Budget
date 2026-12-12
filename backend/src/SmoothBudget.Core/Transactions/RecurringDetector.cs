@@ -71,51 +71,20 @@ public static class RecurringDetector
             var all = merchant.OrderBy(t => t.Date).ThenBy(t => t.Id).ToList();
             // Filed in two or more bill lines (DECISIONS.md 399): that many bills from one merchant (two subscriptions at
             // one store), kept apart by the lines you put them in, even when their prices are close. A charge not in one
-            // of them goes with the line most of its exact price is in.
+            // of them goes with the line most of its exact price is in. Each line is then searched like a merchant of its
+            // own (DECISIONS.md 406), so a line that held a few prices over time still finds the bill at each.
             var lines = all.Where(t => t.CategoryType == CategoryType.FixedBill && t.CategoryId is not null).Select(t => t.CategoryId!.Value).Distinct().ToList();
             if (lines.Count > 1)
             {
                 var lineOfPrice = all.Where(t => t.CategoryType == CategoryType.FixedBill && t.CategoryId is not null).GroupBy(t => t.AmountCents)
                     .ToDictionary(g => g.Key, g => g.GroupBy(t => t.CategoryId!.Value).OrderByDescending(x => x.Count()).ThenBy(x => x.Key).First().Key);
                 foreach (var line in lines)
-                {
-                    var charges = all.Where(t => t.CategoryType == CategoryType.FixedBill
+                    found.AddRange(Find($"{merchant.Key}~{line:N}", merchant.Key, all.Where(t => t.CategoryType == CategoryType.FixedBill
                         ? t.CategoryId == line
-                        : lineOfPrice.TryGetValue(t.AmountCents, out var l) && l == line).ToList();
-                    if (Series($"{merchant.Key}~{line:N}", merchant.Key, charges, today) is { } apart)
-                        found.Add(apart);
-                }
+                        : lineOfPrice.TryGetValue(t.AmountCents, out var l) && l == line).ToList(), today));
                 continue;
             }
-            if (Series(merchant.Key, merchant.Key, all, today) is { } whole)
-            {
-                // Billed on more than one account, and each is regular on its own (two monthly charges on two cards
-                // can interleave into what looks like every two weeks): keep them apart.
-                var perAccount = all.GroupBy(t => t.AccountId).ToList();
-                var split = perAccount.Count > 1
-                    ? perAccount.Select(g => Series($"{merchant.Key}#{g.Key:N}", merchant.Key, g.ToList(), today)).ToList()
-                    : [];
-                if (split.Count > 1 && split.All(s => s is not null))
-                    found.AddRange(split!);
-                else
-                    found.Add(whole);
-                continue;
-            }
-            // Several subscriptions at one merchant: try each exact amount on its own, then each amount per account
-            // (the same subscription billed on two cards).
-            foreach (var byAmount in all.GroupBy(t => t.AmountCents).Where(g => g.Count() >= 2))
-            {
-                if (Series($"{merchant.Key}@{byAmount.Key}", merchant.Key, byAmount.ToList(), today) is { } s)
-                {
-                    found.Add(s);
-                    continue;
-                }
-                foreach (var byAccount in byAmount.GroupBy(t => t.AccountId).Where(g => g.Count() >= 2))
-                {
-                    if (Series($"{merchant.Key}@{byAmount.Key}#{byAccount.Key:N}", merchant.Key, byAccount.ToList(), today) is { } a)
-                        found.Add(a);
-                }
-            }
+            found.AddRange(Find(merchant.Key, merchant.Key, all, today));
         }
 
         // Possible duplicates: two active series from one merchant on the same schedule at the same price.
@@ -125,6 +94,38 @@ public static class RecurringDetector
             .Select(s => s.Key).ToHashSet();
         return found.Select(s => dupes.Contains(s.Key) ? s with { PossibleDuplicate = true } : s)
             .OrderBy(s => s.NextExpected).ThenBy(s => s.Name, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The bills in one merchant's charges (or one bill line's of them), keyed from <paramref name="key"/>.</summary>
+    private static List<RecurringSeries> Find(string key, string merchantKey, List<RecurringTxn> all, DateOnly today)
+    {
+        if (Series(key, merchantKey, all, today) is { } whole)
+        {
+            // Billed on more than one account, and each is regular on its own (two monthly charges on two cards
+            // can interleave into what looks like every two weeks): keep them apart.
+            var perAccount = all.GroupBy(t => t.AccountId).ToList();
+            var split = perAccount.Count > 1
+                ? perAccount.Select(g => Series($"{key}#{g.Key:N}", merchantKey, g.ToList(), today)).ToList()
+                : [];
+            return split.Count > 1 && split.All(s => s is not null) ? split.OfType<RecurringSeries>().ToList() : [whole];
+        }
+        // Several subscriptions at one merchant: try each exact amount on its own, then each amount per account
+        // (the same subscription billed on two cards).
+        var found = new List<RecurringSeries>();
+        foreach (var byAmount in all.GroupBy(t => t.AmountCents).Where(g => g.Count() >= 2))
+        {
+            if (Series($"{key}@{byAmount.Key}", merchantKey, byAmount.ToList(), today) is { } s)
+            {
+                found.Add(s);
+                continue;
+            }
+            foreach (var byAccount in byAmount.GroupBy(t => t.AccountId).Where(g => g.Count() >= 2))
+            {
+                if (Series($"{key}@{byAmount.Key}#{byAccount.Key:N}", merchantKey, byAccount.ToList(), today) is { } a)
+                    found.Add(a);
+            }
+        }
+        return found;
     }
 
     private static RecurringSeries? Series(string key, string merchantKey, List<RecurringTxn> charges, DateOnly today)

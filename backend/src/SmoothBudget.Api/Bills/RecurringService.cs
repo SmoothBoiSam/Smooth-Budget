@@ -106,7 +106,7 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
     public async Task<List<CurrentBill>> CurrentBillsAsync(Guid householdId, CancellationToken ct) =>
         (await ItemsAsync(householdId, ct))
             .Where(i => !i.Dismissed && i.Dto.InBillCategory && i.Dto.CategoryId is not null)
-            .Select(i => new CurrentBill(i.Dto.CategoryId!.Value, i.Dto.Name, i.Dto.MonthlyCents, i.Dto.Status is "possiblyCanceled" or "canceled")).ToList();
+            .Select(i => new CurrentBill(i.Dto.CategoryId!.Value, i.Dto.Name, i.Dto.MonthlyCents, i.Dto.Status is "possiblyCanceled" or "canceled", i.Dto.LastDate)).ToList();
 
     public async Task<bool> UpdateAsync(Guid householdId, RecurringUpdateRequest req, CancellationToken ct)
     {

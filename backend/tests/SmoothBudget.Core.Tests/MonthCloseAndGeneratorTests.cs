@@ -283,6 +283,12 @@ public class BudgetGeneratorTests
         var both = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: false,
             currentBills: [new CurrentBill(Rent, "Maple Court", 1_650_00, Stopped: true), new CurrentBill(Rent, "Oak Street", 1_500_00)]);
         Assert.Equal(1_500_00, both.Categories.Single(c => c.CategoryId == Rent).ProposedCents);
+
+        // DECISIONS.md 406: one that stopped before the months planned from was never in the usual, so nothing comes off.
+        var long_ago = BudgetGenerator.Propose(ThreeMonths, Cats, History(), hasCardDebt: false,
+            currentBills: [new CurrentBill(Rent, "Old Place", 900_00, Stopped: true, LastDate: ThreeMonths[0].Start.AddMonths(-4))]);
+        var r = long_ago.Categories.Single(c => c.CategoryId == Rent);
+        Assert.Equal((1_650_00L, "Old Place has stopped since before the months this plans from, so it plans your usual $1,650.00."), (r.ProposedCents, r.Explanation));
     }
 
     // DECISIONS.md 344: what's left is shared by your percentages. Everything else: groceries 438 + eating out 136 (trimmed)

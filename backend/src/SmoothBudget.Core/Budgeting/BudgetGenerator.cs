@@ -13,7 +13,8 @@ public sealed record ProposedLimit(
 
 /// <summary>A detected bill or subscription filed in a category, at its current price per month (milestone 6).</summary>
 /// <param name="Stopped">Canceled, or missed enough charges that it looks canceled: it no longer counts.</param>
-public sealed record CurrentBill(Guid CategoryId, string Name, long MonthlyCents, bool Stopped = false);
+/// <param name="LastDate">Its last charge; a stopped bill whose last charge came before the months planned from isn't in them.</param>
+public sealed record CurrentBill(Guid CategoryId, string Name, long MonthlyCents, bool Stopped = false, DateOnly? LastDate = null);
 
 /// <summary>
 /// What the automatic budget feeds the generator (DECISIONS.md 135): this month's income from the Payday forecast instead of
@@ -152,11 +153,15 @@ public static class BudgetGenerator
             {
                 // DECISIONS.md 174: every bill found here has stopped, so the usual amount no longer applies; what's left of
                 // it (charges that aren't those bills) still does.
-                var stopped = found.Sum(b => b.MonthlyCents);
+                // Only what's in the months planned from comes off (DECISIONS.md 406): a bill that stopped before them
+                // was never part of the usual amount.
+                var stopped = found.Where(b => b.LastDate is not { } last || n == 0 || last >= months[0].Start).Sum(b => b.MonthlyCents);
                 var usual = BillUsual(monthly).Cents;
                 proposed = RoundUpToDollar(Math.Max(0, usual - stopped));
                 why = string.Join(" and ", found.Select(b => b.Name)) + (found.Count == 1 ? " has" : " have") + " stopped"
-                      + (proposed == 0 ? ", so nothing is planned here." : $", so {Money(proposed)} is planned: your usual {Money(usual)} less {Money(stopped)} for {(found.Count == 1 ? "it" : "them")}.");
+                      + (proposed == 0 ? ", so nothing is planned here."
+                          : stopped == 0 ? $" since before the months this plans from, so it plans your usual {Money(usual)}."
+                          : $", so {Money(proposed)} is planned: your usual {Money(usual)} less {Money(stopped)} for {(found.Count == 1 ? "it" : "them")}.");
             }
             else if (c.Type == CategoryType.FixedBill && (currentBills ?? []).Where(b => b.CategoryId == c.Id && !b.Stopped).ToList() is { Count: > 0 } bills)
             {

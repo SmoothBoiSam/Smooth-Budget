@@ -16,6 +16,23 @@ public class RecurringDetectorTests
         Enumerable.Range(fromMonth, toMonth - fromMonth + 1).Select(m => T(2026, m, day, cents, merchant, account));
 
     [Fact]
+    public void A_bill_line_with_a_few_prices_over_time_still_finds_its_bill_when_the_store_has_two_lines()
+    {
+        // DECISIONS.md 406, made-up charges: one store, two bill lines. The storage line held an older plan at $9.99, then
+        // a bigger one at $12.99 since June; the music line has its own $4.99. Each line still finds its bills.
+        Guid storage = Guid.NewGuid(), music = Guid.NewGuid();
+        RecurringTxn In(Guid line, int month, int day, long cents) => new(Guid.NewGuid(), new DateOnly(2026, month, day), cents, "APPSTORE", Card, line, CategoryType.FixedBill);
+        var txns = Enumerable.Range(1, 5).Select(m => In(storage, m, 11, 9_99))
+            .Concat(Enumerable.Range(6, 5).Select(m => In(storage, m, 11, 12_99)))
+            .Concat([In(storage, 3, 20, 1_38), In(storage, 7, 2, 3_99)])
+            .Concat(Enumerable.Range(7, 4).Select(m => In(music, m, 15, 4_99))).ToList();
+        var found = RecurringDetector.Detect(txns, Today);
+        Assert.Equal([(12_99L, RecurringStatus.Active), (9_99L, RecurringStatus.PossiblyCanceled)],
+            found.Where(s => s.Key.StartsWith($"APPSTORE~{storage:N}")).OrderByDescending(s => s.LastDate).Select(s => (s.AmountCents, s.Status)));
+        Assert.Equal(4_99L, found.Single(s => s.Key == $"APPSTORE~{music:N}").AmountCents);
+    }
+
+    [Fact]
     public void A_streaming_price_increase_is_flagged()
     {
         var txns = Monthly("STREAMCO.COM", 15_49, 3, 5, 9).Append(T(2026, 10, 3, 17_99, "STREAMCO.COM")).ToList();
