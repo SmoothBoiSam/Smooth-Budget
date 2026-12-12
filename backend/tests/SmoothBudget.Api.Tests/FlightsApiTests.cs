@@ -75,6 +75,7 @@ public class FlightsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal([("Pretend Captain", "CA", "1"), ("Pretend Officer", "FO", "1")], t.Crew.Select(x => (x.Name, x.Position, x.Legs)));
         Assert.Equal(Hm.Pay(4311, 2_25), t.Pay!.PerDiemCents); // per diem for the time away from base
         Assert.Equal(t.Pay.CreditCents + t.Pay.BoardingCents + t.Pay.PerDiemCents, t.Pay.TotalCents);
+        Assert.Equal((80, (long)Math.Round(t.Pay.TotalCents * 0.8m, MidpointRounding.AwayFromZero)), (t.Pay.FlatNetPercent, t.Pay.AfterTaxCents)); // no stubs yet
         Assert.Contains(t.Airports, a => a.Code == "DEN" && a.Lat is > 39 and < 40);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/api/flights/trip?year=2027&month=2&key=NOPE")).StatusCode);
 

@@ -151,8 +151,8 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
                 Today: report {home.today.report} · release {home.today.release}
               </p>
               <Rows>
-                {home.today.legs.map((l) => (
-                  <LegRow key={l.seq} leg={l} />
+                {home.today.legs.map((l, i, all) => (
+                  <LegRow key={l.seq} leg={l} last={i === all.length - 1 && !home.today!.overnight} />
                 ))}
                 {home.today.overnight && <OvernightRow night={home.today.overnight} />}
               </Rows>
@@ -330,10 +330,14 @@ function TripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
   )
 }
 
-function LegRow({ leg, highlight = false }: { leg: FlightLeg; highlight?: boolean }) {
+/**
+ * One flight. Its turn (the time on the ground before the next flight) sits centered on the line under it, between the two
+ * flights it separates (DECISIONS.md 405); not under the last row, where there's no line.
+ */
+function LegRow({ leg, highlight = false, last = false }: { leg: FlightLeg; highlight?: boolean; last?: boolean }) {
   const type = aircraftName(leg.aircraft)
   return (
-    <li className={`flex items-start gap-3 px-5 py-3 text-sm ${highlight ? 'bg-gold/10' : ''}`}>
+    <li className={`relative flex items-start gap-3 px-5 py-3 text-sm ${highlight ? 'bg-gold/10' : ''}`}>
       <span className="w-12 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-soft">{leg.flight}</span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 font-semibold">
@@ -356,7 +360,11 @@ function LegRow({ leg, highlight = false }: { leg: FlightLeg; highlight?: boolea
           </span>
         )}
       </span>
-      {leg.turnMinutes != null && <span className="shrink-0 text-right text-xs text-ink-soft">Turn {hm(leg.turnMinutes)}</span>}
+      {leg.turnMinutes != null && !last && (
+        <span className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 whitespace-nowrap rounded-full bg-surface px-2.5 py-0.5 text-[11px] tabular-nums text-ink-soft ring-1 ring-ink/[0.07]">
+          Turn {hm(leg.turnMinutes)}
+        </span>
+      )}
     </li>
   )
 }
@@ -427,7 +435,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
 
       <section className="mt-5 grid grid-cols-4 gap-2 text-center">
         <Tile label="Credit" value={hm(t.creditMinutes)} />
-        <Tile label="Block" value={hm(trip.blockMinutes)} />
+        {/* Pay after taxes in place of block (DECISIONS.md 405), when the trip has pay. */}
+        {p ? <Tile label="Pay" value={wholeDollars(p.afterTaxCents)} sub="after taxes" /> : <Tile label="Block" value={hm(trip.blockMinutes)} />}
         <Tile label="Away" value={hm(trip.tafbMinutes)} />
         <Tile label="Flights" value={String(t.legs)} />
       </section>
@@ -480,6 +489,15 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
             <Row label="Boarding pay" value={formatCents(p.boardingCents)} />
             <Row label="Per diem" hint={`${hm(p.tafbMinutes)} away at ${formatCents(p.perDiemCentsPerHour)} an hour`} value={formatCents(p.perDiemCents)} />
             <Row label={<span className="font-semibold">Total, before taxes</span>} value={formatCents(p.totalCents)} />
+            <Row
+              label={<span className="font-semibold">After taxes</span>}
+              hint={
+                p.flatNetPercent != null
+                  ? `A flat ${p.flatNetPercent}% until you add pay stubs`
+                  : `About ${formatCents(p.totalCents - p.afterTaxCents)} in taxes`
+              }
+              value={formatCents(p.afterTaxCents)}
+            />
           </Rows>
         </Card>
       )}
@@ -496,6 +514,8 @@ function legsText(legs: string, days: TripDay[]) {
   const run = seqs.every((s, i) => i === 0 || s === seqs[i - 1] + 1)
   return run ? `Flights ${seqs[0]}–${seqs[seqs.length - 1]}` : `Flights ${seqs.join(', ')}`
 }
+
+const wholeDollars = (cents: number) => '$' + Math.round(cents / 100).toLocaleString('en-US')
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -515,8 +535,8 @@ function TripDayCard({ day, isToday }: { day: TripDay; isToday: boolean }) {
         {hm(day.creditMinutes)}
       </p>
       <Rows>
-        {day.legs.map((l) => (
-          <LegRow key={l.seq} leg={l} />
+        {day.legs.map((l, i, all) => (
+          <LegRow key={l.seq} leg={l} last={i === all.length - 1 && !day.overnight} />
         ))}
         {day.overnight && <OvernightRow night={day.overnight} />}
       </Rows>

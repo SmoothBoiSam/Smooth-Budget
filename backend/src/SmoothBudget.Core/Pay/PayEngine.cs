@@ -172,6 +172,21 @@ public static class PayEngine
         p.Key, Hm.Pay(p.CreditMinutes, profile.RateCentsPerHour), overtime ? Hm.Pay(p.CreditMinutes, profile.RateCentsPerHour, rules.OvertimeMultiplier - 1m) : 0,
         p.RevenueLegs * BoardingPerLeg(profile.RateCentsPerHour, rules), Hm.Pay(p.TafbMinutes, rules.PerDiemCentsPerHour));
 
+    /// <summary>
+    /// A trip's pay after taxes (DECISIONS.md 405). Its taxes are what it adds to a typical check's, the latest pay stub's,
+    /// through the withholding model: per diem stays untaxed, and taxes that are the same every check aren't charged to it.
+    /// Deductions (insurance, a 401(k)) aren't taxes, so they stay in. With no model yet, it's your flat net percent of it.
+    /// </summary>
+    public static long AfterTax(TripPay trip, StubLineNames names, WithholdingModel? model, PayStubData? typical, int flatNetPercent)
+    {
+        if (model is null) return (long)Math.Round(trip.TotalCents * flatNetPercent / 100m, MidpointRounding.AwayFromZero);
+        var check = typical?.Earnings.Select(e => (e.Name, e.CurrentCents)).ToList() ?? [];
+        var secondHalf = typical?.SecondHalf ?? false;
+        var withTrip = check.Concat([(names.Regular, trip.CreditCents), (names.Overtime, trip.OvertimeCents), (names.Boarding, trip.BoardingCents), (names.PerDiem, trip.PerDiemCents)]).ToList();
+        var taxes = Withholding.Apply(model, withTrip, secondHalf).TaxesCents - Withholding.Apply(model, check, secondHalf).TaxesCents;
+        return trip.TotalCents - Math.Max(0, taxes);
+    }
+
     public static int MonthCreditMinutes(ScheduleMonthInput month, DateOnly? through = null)
     {
         var total = 0;

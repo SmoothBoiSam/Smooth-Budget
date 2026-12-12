@@ -213,6 +213,23 @@ public class PayEngineTests
     }
 
     [Fact]
+    public void A_trip_after_taxes_pays_the_tax_rates_on_what_it_adds_and_none_on_per_diem()
+    {
+        // DECISIONS.md 405, made-up stubs: the trip's taxes are what it adds to the latest check's. Per diem is untaxed, and
+        // the city tax (the same $4 every month) isn't charged to it.
+        var m = Withholding.Learn(PayFixtures.Stubs, Rules.Lines)!;
+        var latest = PayFixtures.Stubs.MaxBy(x => x.PayDate)!;
+        Assert.Equal(100_00, PayEngine.AfterTax(new TripPay("K", 0, 0, 0, 100_00), Rules.Lines, m, latest, 80));
+
+        var trip = new TripPay("K", 400_00, 0, 50_00, 100_00);
+        var taxes = trip.TotalCents - PayEngine.AfterTax(trip, Rules.Lines, m, latest, 80);
+        var rates = m.Taxes.Where(t => t.Kind == TaxKind.Rate).Sum(t => t.Rate) * 450_00; // credit and boarding are taxed
+        Assert.InRange(taxes, (long)rates - 100, (long)rates + 100); // whole-dollar rounding on the state tax
+
+        Assert.Equal(440_00, PayEngine.AfterTax(trip, Rules.Lines, null, null, 80)); // no model yet: the flat 80%
+    }
+
+    [Fact]
     public void Taxes_are_floored_and_flagged_outside_the_fitted_range()
     {
         var m = Withholding.Learn(PayFixtures.Stubs, Rules.Lines)!;

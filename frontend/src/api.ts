@@ -2198,7 +2198,19 @@ export type TripCrewMember = {
   /** Your latest review of them from an earlier trip. */
   past: CrewReview | null
 }
-export type TripPayInfo = { creditCents: number; overtimeCents: number; boardingCents: number; perDiemCents: number; totalCents: number; tafbMinutes: number; perDiemCentsPerHour: number }
+export type TripPayInfo = {
+  creditCents: number
+  overtimeCents: number
+  boardingCents: number
+  perDiemCents: number
+  totalCents: number
+  tafbMinutes: number
+  perDiemCentsPerHour: number
+  /** The trip's pay after taxes (DECISIONS.md 405). */
+  afterTaxCents: number
+  /** Set while there's no withholding model from pay stubs: after taxes is this percent of the total. */
+  flatNetPercent: number | null
+}
 export type TripInfo = {
   trip: TripSummary
   blockMinutes: number

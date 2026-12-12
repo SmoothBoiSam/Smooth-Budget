@@ -18,7 +18,10 @@ public sealed record TripDayDto(
 /// <param name="Review">Your review of them on this trip.</param>
 /// <param name="Past">Your latest review of them from an earlier trip (L6): "You flew with them in March".</param>
 public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether, CrewReviewDto? Review = null, CrewReviewDto? Past = null);
-public sealed record TripPayDto(long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long TotalCents, int TafbMinutes, long PerDiemCentsPerHour);
+/// <param name="AfterTaxCents">The trip's pay after taxes (DECISIONS.md 405).</param>
+/// <param name="FlatNetPercent">Set when there's no withholding model from your pay stubs yet: after taxes is this percent of the total.</param>
+public sealed record TripPayDto(long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long TotalCents, int TafbMinutes, long PerDiemCentsPerHour,
+    long AfterTaxCents = 0, int? FlatNetPercent = null);
 /// <param name="Status">"upcoming", "now" or "done", from the household's clock.</param>
 public sealed record TripSummaryDto(
     int Year, int Month, string Key, string Code, DateTime Report, DateTime End, DateOnly FirstDay, DateOnly LastDay, int Days, int Legs,
@@ -148,7 +151,9 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var airports = t.Pairing.Days.SelectMany(d => d.Legs).SelectMany(l => new[] { l.Origin, l.Destination })
             .Select(a => a.ToUpperInvariant()).Distinct().Select(Where).ToList();
         return new TripDto(Summary(t, now), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, t, trips, ct),
-            new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, t.Pairing.TafbMinutes, c.Rules.PerDiemCentsPerHour),
+            new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, t.Pairing.TafbMinutes, c.Rules.PerDiemCentsPerHour,
+                PayEngine.AfterTax(tp, c.Rules.Lines, c.Model, c.Stubs.Select(x => x.Stub).MaxBy(x => x.PayDate), c.Profile.FlatNetPercent),
+                c.Model is null ? c.Profile.FlatNetPercent : null),
             airports);
     }
 
