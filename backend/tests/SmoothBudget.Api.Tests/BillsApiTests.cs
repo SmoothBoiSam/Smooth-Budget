@@ -68,7 +68,10 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
         return c;
     }
 
-    /// <summary>An app store billing $2.99 all year and $10.99 until June, then $11.99 from July (DECISIONS.md 181).</summary>
+    /// <summary>
+    /// An app store billing $2.99 all year and $10.99 until June, then $11.99 from July (DECISIONS.md 181), filed as
+    /// spending, so the app asks about them (in a bill line, the old price would already be part of its bill, 407).
+    /// </summary>
     private async Task<HttpClient> AppStoreAsync()
     {
         var c = await NewUserAsync();
@@ -77,6 +80,11 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
         await ImportAsync(c, card, ChaseCard, Enumerable.Range(1, 10).Select(m => Row(m, 14, "2.99"))
             .Concat(Enumerable.Range(1, 6).Select(m => Row(m, 20, "10.99")))
             .Concat(Enumerable.Range(7, 4).Select(m => Row(m, 20, "11.99"))));
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var me = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.HouseholdId;
+        var shopping = await db.Categories.Where(x => x.HouseholdId == me && x.Type == SmoothBudget.Core.Budgeting.CategoryType.Variable).OrderBy(x => x.Name).Select(x => x.Id).FirstAsync();
+        await db.Transactions.Where(t => t.HouseholdId == me).ExecuteUpdateAsync(u => u.SetProperty(t => t.CategoryId, shopping).SetProperty(t => t.CategorySource, CategorySource.User));
         return c;
     }
 

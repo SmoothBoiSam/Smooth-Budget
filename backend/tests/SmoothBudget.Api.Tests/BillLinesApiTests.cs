@@ -168,6 +168,33 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task A_bill_line_is_one_bill_with_its_old_prices_and_the_bill_it_replaced_in_it()
+    {
+        // DECISIONS.md 407: a storage plan at $9.99 that went to $12.99, and an older plan from another store that it
+        // replaced, all in one bill line. The line shows one bill, at $12.99, and plans that.
+        var (c, household, checking, _) = await NewHouseholdAsync();
+        Guid line = Guid.NewGuid();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Categories.Add(new Category { Id = line, HouseholdId = household, Name = "Test Storage", Type = CategoryType.FixedBill, MonthlyLimitCents = 5_00 });
+            db.Transactions.AddRange(Enumerable.Range(0, 4).Select(i => T(household, checking, new DateOnly(2026, 1, 3).AddMonths(i), line, 5_00, "TEST OLD DRIVE")));
+            db.Transactions.AddRange(Enumerable.Range(0, 4).Select(i => T(household, checking, new DateOnly(2026, 5, 9).AddMonths(i), line, 9_99, "TEST CLOUD")));
+            db.Transactions.AddRange(Enumerable.Range(0, 5).Select(i => T(household, checking, new DateOnly(2026, 9, 21).AddMonths(i), line, 12_99, "TEST CLOUD")));
+            await db.SaveChangesAsync();
+        }
+        var bills = (await c.GetFromJsonAsync<Bills.RecurringSummaryDto>("/api/recurring", Json))!;
+        var only = Assert.Single(bills.Items, i => i.CategoryId == line);
+        Assert.Equal(("Test Storage", 12_99L, "active", 9_99L, 13), (only.Name, only.AmountCents, only.Status, only.PreviousAmountCents, only.Occurrences));
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var (fit, _, _) = await scope.ServiceProvider.GetRequiredService<AutoBudgetService>().PlanAsync(household, default);
+            Assert.Equal(12_99L, fit.Proposal.Categories.Single(x => x.CategoryId == line).ProposedCents);
+        }
+    }
+
+    [Fact]
     public async Task Review_files_a_charge_as_a_new_bill_or_one_you_already_have()
     {
         // DECISIONS.md 225: a repeating charge the app found is offered as a new bill, named after it; saying so gives it

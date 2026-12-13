@@ -182,7 +182,7 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
       {!summary && !error && <Loading shape="list" />}
 
       {summary && view.kind === 'overview' && (
-        <Overview summary={summary} bills={bills} onAdd={() => setEditing(null)} onOpenBill={setBill} onDone={saved} />
+        <Overview summary={summary} bills={bills} onAdd={() => setEditing(null)} onDone={saved} />
       )}
 
       {/* Budget settings (DECISIONS.md 168): one card for this month, then the planner. With the automatic budget off,
@@ -216,19 +216,15 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
 
       {summary && view.kind === 'category' && line && (
         <>
-          <CategoryHeader line={line} />
-          {/* Each bill is its own line (DECISIONS.md 279): its bill is here, to change its name, due day and the rest. */}
-          {line.type === 'FixedBill' && bills.some((b) => b.categoryId === line.id && b.status !== 'canceled') && (
-            <div className="mt-3 rounded-2xl neu px-4 py-1">
-              <ul className="divide-y divide-ink/[0.07]">
-                {bills
-                  .filter((b) => b.categoryId === line.id && b.status !== 'canceled')
-                  .map((b) => (
-                    <BillItemRow key={b.key} b={b} month={summary.budgetMonth} today={summary.today} onOpen={() => setBill(b)} />
-                  ))}
-              </ul>
-            </div>
-          )}
+          {/* A bill line is its bill (DECISIONS.md 279, 407): its due date is on the line, and tapping the line opens the
+              bill, to change its name, due day and the rest. */}
+          <CategoryHeader
+            line={line}
+            bill={line.type === 'FixedBill' ? lineBill(bills, line.id) : null}
+            month={summary.budgetMonth}
+            today={summary.today}
+            onOpenBill={setBill}
+          />
           <CategoryMonths key={line.id} line={line} month={month} onSelect={setSelected} onError={searchFailed} />
         </>
       )}
@@ -286,13 +282,11 @@ function Overview({
   summary: s,
   bills,
   onAdd,
-  onOpenBill,
   onDone,
 }: {
   summary: BudgetSummary
   bills: RecurringItem[]
   onAdd: () => void
-  onOpenBill: (b: RecurringItem) => void
   onDone: (message: string) => void
 }) {
   // Home has Left to Spend and the month's numbers; here it's just the categories (DECISIONS.md 281).
@@ -325,7 +319,7 @@ function Overview({
       <UnusedCategories version={s} onDone={onDone} />
 
       {s.groups.map((g) => (
-        <Group key={g.type} group={g} bills={g.type === 'FixedBill' ? bills : []} month={s.budgetMonth} today={s.today} onOpenBill={onOpenBill} />
+        <Group key={g.type} group={g} bills={g.type === 'FixedBill' ? bills : []} month={s.budgetMonth} today={s.today} />
       ))}
 
       <ArchivedCategories version={s} onDone={onDone} />
@@ -338,13 +332,11 @@ function Group({
   bills,
   month,
   today,
-  onOpenBill,
 }: {
   group: BudgetGroup
   bills: RecurringItem[]
   month: { start: string; end: string }
   today: string
-  onOpenBill: (b: RecurringItem) => void
 }) {
   // Debt and savings are run from the Plan tab, with every option there (DECISIONS.md 228): a row goes there.
   const planHref = g.type === 'DebtPayment' ? '#/debt' : g.type === 'SavingsTransfer' ? '#/savings' : null
@@ -370,9 +362,9 @@ function Group({
       )}
       <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
         {g.categories.map((c) => {
-          const items = live.filter((b) => b.categoryId === c.id)
-          // One bill per line (DECISIONS.md 279): its due date sits at the line's top right (299), and the bill opens from the line's page.
-          const only = items.length === 1 ? billStatus(items[0], month, today) : null
+          // One bill per line (DECISIONS.md 279, 407): its due date sits at the line's top right (299), and the bill opens from the line's page.
+          const bill = lineBill(live, c.id)
+          const only = bill ? billStatus(bill, month, today) : null
           return (
             <li key={c.id}>
               <a href={planHref ?? `#/budget/c/${c.id}`} className="block px-4 py-1.5">
@@ -385,7 +377,6 @@ function Group({
                   <span className="mt-1 block text-xs text-ink-faint">Your card minimums, with about {formatCents(c.interestIncludedCents)} of interest in them</span>
                 )}
               </a>
-              {items.length > 1 && <BillItems lineId={c.id} items={items} month={month} today={today} onOpen={onOpenBill} />}
             </li>
           )
         })}
@@ -396,38 +387,15 @@ function Group({
   )
 }
 
-/** The bills under one bill line; a long list folds behind a caret. */
-function BillItems({
-  lineId,
-  items,
-  month,
-  today,
-  onOpen,
-}: {
-  lineId: string
-  items: RecurringItem[]
-  month: { start: string; end: string }
-  today: string
-  onOpen: (b: RecurringItem) => void
-}) {
-  const [open, setOpen] = useRemembered(`budget.items.${lineId}`, items.length <= 3)
-  return (
-    <div className="mb-1.5 ml-4 mr-4 border-l-2 border-ink/10 pl-3">
-      {items.length > 3 && (
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1 py-1 text-xs font-medium text-ink-soft">
-          <Caret open={open} />
-          {items.length} bills
-        </button>
-      )}
-      {open && (
-        <ul className="divide-y divide-ink/[0.07]">
-          {items.map((b) => (
-            <BillItemRow key={b.key} b={b} month={month} today={today} onOpen={() => onOpen(b)} />
-          ))}
-        </ul>
-      )}
-    </div>
-  )
+/**
+ * A bill line's bill (DECISIONS.md 407): its old prices are part of it already, so this is the one still going, or the
+ * one charged last. Canceled ones aren't shown.
+ */
+function lineBill(bills: RecurringItem[], lineId: string): RecurringItem | null {
+  const live = bills.filter((b) => b.categoryId === lineId && b.status !== 'canceled')
+  const going = live.filter((b) => b.status !== 'possiblyCanceled')
+  const pick = going.length > 0 ? going : live
+  return pick.reduce<RecurringItem | null>((best, b) => (best === null || b.lastDate > best.lastDate ? b : best), null)
 }
 
 /** A bill's state this budget month, and its color: paid, due (or late), or next due after it. */
@@ -442,28 +410,6 @@ function billStatus(b: RecurringItem, month: { start: string; end: string }, tod
         : b.nextExpected <= month.end
           ? [`Due ${formatDay(b.nextExpected)}`, 'text-ink-soft']
           : [`Next ${formatDay(b.nextExpected)}`, 'text-ink-faint']
-}
-
-/** One bill or subscription: paid this budget month, due (or late), or next due after it. */
-function BillItemRow({ b, month, today, onOpen }: { b: RecurringItem; month: { start: string; end: string }; today: string; onOpen: () => void }) {
-  const [text, cls] = billStatus(b, month, today)
-  return (
-    <li>
-      <button type="button" onClick={onOpen} className="flex w-full items-baseline justify-between gap-3 py-1.5 text-left text-sm">
-        {/* The date right after the name, on one line (DECISIONS.md 265); it wraps under a name too long to share it. */}
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <span className="max-w-full truncate">{b.name}</span>
-          <span className={`whitespace-nowrap text-xs ${cls}`}>{text}</span>
-        </span>
-        <span className="shrink-0 tabular-nums">
-          {formatCents(b.amountCents)}
-          {(b.status === 'priceUp' || b.status === 'priceDown') && (
-            <span className="block text-right text-[11px] text-gold-ink">{b.status === 'priceUp' ? 'price went up' : 'price went down'}</span>
-          )}
-        </span>
-      </button>
-    </li>
-  )
 }
 
 function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; spending: boolean; status?: [string, string] | null }) {
@@ -575,12 +521,30 @@ function RemainingLabel({ line: c, spending }: { line: BudgetCategoryLine; spend
   )
 }
 
-function CategoryHeader({ line: c }: { line: BudgetCategoryLine }) {
+function CategoryHeader({
+  line: c,
+  bill,
+  month,
+  today,
+  onOpenBill,
+}: {
+  line: BudgetCategoryLine
+  bill: RecurringItem | null
+  month: { start: string; end: string }
+  today: string
+  onOpenBill: (b: RecurringItem) => void
+}) {
   const spending = c.type === 'Variable'
+  if (!bill)
+    return (
+      <section className="mt-4 rounded-3xl neu p-4">
+        <CategoryRow line={c} spending={spending} />
+      </section>
+    )
   return (
-    <section className="mt-4 rounded-3xl neu p-4">
-      <CategoryRow line={c} spending={spending} />
-    </section>
+    <button type="button" onClick={() => onOpenBill(bill)} aria-label={`${c.name}: bill details`} className="mt-4 block w-full rounded-3xl neu p-4 text-left">
+      <CategoryRow line={c} spending={spending} status={billStatus(bill, month, today)} />
+    </button>
   )
 }
 

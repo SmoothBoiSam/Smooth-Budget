@@ -436,7 +436,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
       <section className="mt-5 grid grid-cols-4 gap-2 text-center">
         <Tile label="Credit" value={hm(t.creditMinutes)} />
         {/* Pay after taxes in place of block (DECISIONS.md 405), when the trip has pay. */}
-        {p ? <Tile label="Pay" value={wholeDollars(p.afterTaxCents)} sub="after taxes" /> : <Tile label="Block" value={hm(trip.blockMinutes)} />}
+        {p ? <Tile label="Pay" value={wholeDollars(p.afterTaxCents)} /> : <Tile label="Block" value={hm(trip.blockMinutes)} />}
         <Tile label="Away" value={hm(trip.tafbMinutes)} />
         <Tile label="Flights" value={String(t.legs)} />
       </section>

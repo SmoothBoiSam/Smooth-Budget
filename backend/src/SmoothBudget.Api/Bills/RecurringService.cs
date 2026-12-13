@@ -509,6 +509,25 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                 joined[key] = (joined.GetValueOrDefault(key).Count, true);
         }
 
+        // One bill per bill line (DECISIONS.md 279, 407): bills in a line that ended before its newest one started are that
+        // bill at its old prices (or one it replaced), so they join it. Ones that overlap it stay their own.
+        var categories = await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Id, ct);
+        var inLines = series.Where(s => s.CategoryId is { } c && categories.GetValueOrDefault(c)?.Type == CategoryType.FixedBill && rows.GetValueOrDefault(s.Key)?.Dismissed != true)
+            .GroupBy(s => s.CategoryId!.Value).Where(g => g.Count() > 1).ToList();
+        var lineBills = new HashSet<string>();
+        foreach (var line in inLines)
+        {
+            var newest = line.OrderByDescending(s => s.LastDate).ThenBy(s => s.Key, StringComparer.Ordinal).First();
+            var past = line.Where(s => s.Key != newest.Key && s.LastDate <= newest.FirstDate).ToList();
+            if (past.Count == 0) continue;
+            var (one, varies) = Join(newest, past, byId);
+            var gone = past.Select(s => s.Key).ToHashSet();
+            series = series.Where(s => !gone.Contains(s.Key)).Select(s => s.Key == newest.Key ? one : s).ToList();
+            var had = joined.GetValueOrDefault(newest.Key);
+            joined[newest.Key] = (had.Count, had.Varies || varies);
+            lineBills.Add(newest.Key);
+        }
+
         // Two bills that may be one whose price changed: ask on the newer one, and hold the older one's own question.
         var sameAs = new Dictionary<string, RecurringSeries>();
         var replacedBy = new Dictionary<string, string>();
@@ -521,7 +540,6 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             replacedBy[older.Key] = newer.Key;
         }
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.HouseholdId == householdId).ToDictionaryAsync(a => a.Id, ct);
-        var categories = await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Id, ct);
         var multi = series.GroupBy(s => s.MerchantKey).Where(g => g.Count() > 1 || g.Any(s => s.Key != s.MerchantKey)).Select(g => g.Key).ToHashSet();
 
         return series.Select(s =>
@@ -540,7 +558,8 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             var cat = s.CategoryId is { } cid ? categories.GetValueOrDefault(cid) : null;
             var account = accounts.GetValueOrDefault(s.AccountId);
             var dto = new RecurringItemDto(
-                s.Key, r?.Name ?? s.Name, s.Name, (r?.Kind ?? s.Kind).ToString(), s.Frequency.ToString(), status,
+                // A line's bill with its old prices in it goes by the line's name until you name it (DECISIONS.md 407).
+                s.Key, r?.Name ?? (lineBills.Contains(s.Key) ? cat?.Name : null) ?? s.Name, s.Name, (r?.Kind ?? s.Kind).ToString(), s.Frequency.ToString(), status,
                 s.AmountCents, s.PreviousAmountCents, s.PriceChangedOn, s.MonthlyCents, s.LastDate, next, r?.DueDay, s.Occurrences,
                 // A bill on an account that's since closed is paid from what replaced it (DECISIONS.md 318).
                 account is null ? "" : AccountNames.Label(AccountNames.Successor(accounts.Values, account)),
@@ -586,28 +605,39 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                 result.Add(target);
                 continue;
             }
-            var before = others.MaxBy(s => s.LastDate)!;
-            var previous = target.PreviousAmountCents ?? (before.AmountCents != target.AmountCents ? before.AmountCents : null);
-            var ids = group.SelectMany(s => s.TransactionIds).Distinct().ToList();
-            var amounts = ids.Select(byId.GetValueOrDefault).OfType<RecurringTxn>().OrderByDescending(t => t.Date).Select(t => t.AmountCents).ToList();
-            var latest = amounts.Count > 0 ? amounts[0] : target.AmountCents;
-            var varies = amounts.Count >= 3 && amounts.Take(3).Any(a => Math.Abs(a - latest) > Math.Max(50, latest / 50));
-            var usual = varies ? Core.Budgeting.BudgetGenerator.RecentMedian(amounts.Take(6).Reverse().ToList()) : target.AmountCents;
+            var (one, varies) = Join(target, others, byId);
             joined[target.Key] = (others.Count, varies);
-            result.Add(target with
-            {
-                FirstDate = group.Min(s => s.FirstDate),
-                Occurrences = group.Sum(s => s.Occurrences),
-                TransactionIds = ids,
-                AmountCents = usual,
-                MonthlyCents = varies ? RecurringDetector.MonthlyCents(usual, target.Frequency) : target.MonthlyCents,
-                Status = varies && target.Status == RecurringStatus.PriceChanged ? RecurringStatus.Active : target.Status,
-                PreviousAmountCents = varies ? null : previous,
-                PriceChangedOn = varies ? null : target.PriceChangedOn ?? (previous is null ? null : target.FirstDate),
-                CategoryId = target.CategoryId ?? before.CategoryId,
-            });
+            result.Add(one);
         }
         return (result.OrderBy(s => s.NextExpected).ThenBy(s => s.Name, StringComparer.Ordinal).ToList(), joined);
+    }
+
+    /// <summary><paramref name="others"/> become part of <paramref name="target"/>: their charges, its first date, and the old price as the one before.</summary>
+    private static (RecurringSeries One, bool Varies) Join(RecurringSeries target, IReadOnlyList<RecurringSeries> others, IReadOnlyDictionary<Guid, RecurringTxn> byId)
+    {
+        var all = others.Append(target).ToList();
+        var before = others.MaxBy(s => s.LastDate)!;
+        var ids = all.SelectMany(s => s.TransactionIds).Distinct().ToList();
+        var amounts = ids.Select(byId.GetValueOrDefault).OfType<RecurringTxn>().OrderByDescending(t => t.Date).Select(t => t.AmountCents).ToList();
+        // The price before: the target's own, else the last charge at another price, else what the latest other bill cost.
+        var previous = target.PreviousAmountCents
+                       ?? (amounts.Where(a => a != target.AmountCents).Select(a => (long?)a).FirstOrDefault()
+                           ?? (before.AmountCents != target.AmountCents ? before.AmountCents : null));
+        var latest = amounts.Count > 0 ? amounts[0] : target.AmountCents;
+        var varies = amounts.Count >= 3 && amounts.Take(3).Any(a => Math.Abs(a - latest) > Math.Max(50, latest / 50));
+        var usual = varies ? Core.Budgeting.BudgetGenerator.RecentMedian(amounts.Take(6).Reverse().ToList()) : target.AmountCents;
+        return (target with
+        {
+            FirstDate = all.Min(s => s.FirstDate),
+            Occurrences = all.Sum(s => s.Occurrences),
+            TransactionIds = ids,
+            AmountCents = usual,
+            MonthlyCents = varies ? RecurringDetector.MonthlyCents(usual, target.Frequency) : target.MonthlyCents,
+            Status = varies && target.Status == RecurringStatus.PriceChanged ? RecurringStatus.Active : target.Status,
+            PreviousAmountCents = varies ? null : previous,
+            PriceChangedOn = varies ? null : target.PriceChangedOn ?? (previous is null ? null : target.FirstDate),
+            CategoryId = target.CategoryId ?? before.CategoryId,
+        }, varies);
     }
 
     private async Task<IReadOnlyList<RecurringSeries>> DetectAsync(Guid householdId, CancellationToken ct) =>
