@@ -698,6 +698,12 @@ export const budgetEditApi = {
 export interface ExtraAccount {
   /** An amount you set (DECISIONS.md 409): what it gets each month, with no percent. Null when it shares the extra money. */
   setAmountCents?: number | null
+  /** The amount you set (a card's or loan's is the extra over its minimum), or null on a percentage. */
+  typedCents: number | null
+  /** A card's minimum or a loan's payment this month; 0 for savings. */
+  minimumCents: number
+  /** What it gets this month, its share of the extra money included. */
+  monthCents: number
   id: string
   name: string
   kind: 'Card' | 'Loan' | 'Savings'
@@ -1504,6 +1510,14 @@ export interface AccountBalance {
 }
 
 /** Debit's Cash card (DECISIONS.md 257): every checking account's money now, and each day's close for the last 90 days. */
+export interface AccountHistory {
+  totalCents: number
+  series: { id: string; name: string; balanceCents: number }[]
+  points: { date: string; totalCents: number; byAccount: number[] }[]
+  /** Savings only: interest they paid you each calendar month, the last 12. */
+  interest: InterestHistory['months'] | null
+}
+
 export interface Cash {
   totalCents: number
   history: { date: string; balanceCents: number }[]
@@ -1582,6 +1596,8 @@ export const accountsApi = {
   /** For an account the bank doesn't sync: its balance as of today. */
   setBalance: (id: string, balanceCents: number) => request<void>('PUT', `/accounts/${id}/balance`, { balanceCents }),
   cash: () => request<Cash>('GET', '/accounts/cash'),
+  /** Checking or Savings on Accounts (DECISIONS.md 410): each account's balance every week for a year. */
+  history: (type: 'checking' | 'savings') => request<AccountHistory>('GET', `/accounts/history?type=${type}`),
   /** An empty nickname clears it. */
   setNickname: (id: string, nickname: string) => request<AccountNickname>('PUT', `/accounts/${id}/nickname`, { nickname }),
   balances: (kind: AccountKind) => request<AccountBalance[]>('GET', `/accounts/balances?type=${kind}`),

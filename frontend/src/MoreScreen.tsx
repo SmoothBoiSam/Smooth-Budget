@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ask } from './confirm'
 import { ApiError, api, budgetApi, type Account, type ImportBatch, type ImportResult, type Me } from './api'
-import { AccountPage, AccountsList, AddAccountForm, LoanPage } from './AccountsMenu'
+import { AccountPage, AccountSettings, AddAccountForm, LoanPage } from './AccountsMenu'
+import AccountsHome from './AccountsHome'
 import AppearanceSetting from './AppearanceSetting'
 import NotificationSetting from './NotificationSetting'
 import Mystery from './Mystery'
 import BankConnections from './BankConnections'
 import { formatCents, formatTime } from './format'
 import { Card, Chevron, ErrorNotice, headerActionCls, Page, PageHeader, Row, Rows, smallBtn } from './ui'
-import { BUDGET_BACK, HOME_BACK, SETTINGS_BACK } from './nav'
+import { HOME_BACK, SETTINGS_BACK } from './nav'
 
 const accountTypeLabel: Record<Account['type'], string> = { Checking: 'Checking', Savings: 'Savings', CreditCard: 'Credit card' }
 
@@ -64,11 +65,12 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  // Banks and uploads are part of More → Accounts (DECISIONS.md 318).
-  const toAccounts = { href: '#/more/accounts', label: 'Accounts' }
+  // Banks and uploads are behind Accounts' gear (DECISIONS.md 318, 410).
+  const toAccounts = { href: '#/more/accounts/settings', label: 'Account settings' }
   const errorBox = error && <ErrorNotice message={error} onRetry={() => void load()} />
 
-  if (sub === 'accounts') return <AccountsList back={BUDGET_BACK} />
+  if (sub === 'accounts') return <AccountsHome onSignedOut={onSignedOut} />
+  if (sub === 'account-settings') return <AccountSettings />
   if (sub?.startsWith('account:')) return <AccountPage id={sub.slice('account:'.length)} onChanged={changed} />
   if (sub?.startsWith('loan:')) return <LoanPage id={sub.slice('loan:'.length)} onChanged={changed} />
 
@@ -218,7 +220,9 @@ const subFromHash = () => {
       ? 'banks'
       : h.startsWith('#/more/notifications')
         ? 'notifications'
-        : account
+        : h.startsWith('#/more/accounts/settings')
+          ? 'account-settings'
+          : account
           ? `account:${account[1]}`
           : loan
             ? `loan:${loan[1]}`

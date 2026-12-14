@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, debtApi, paydayApi, savingsApi, type DebtSummary, type PayCheck, type PaydaySummary, type SavingsSummary } from './api'
+import { ApiError, paydayApi, type PayCheck, type PaydaySummary } from './api'
 import { icons } from './icons'
 import { useRemembered, useResume } from './offline'
 import { Caret, Chevron, Row as MenuRow } from './ui'
@@ -107,14 +107,11 @@ export function Paychecks({ s }: { s: PaydaySummary }) {
 }
 
 /**
- * What was the Money page, as rows on Budget's home page (DECISIONS.md 338): Debit, Debt, Savings, Income and
- * Transactions, each with something live from it once it loads. Debit has the old Money icon; Accounts, right below,
- * keeps the bank.
+ * What was the Money page, as rows on Budget's home page (DECISIONS.md 338): Income and Transactions. Debit, Debt and
+ * Savings became Accounts, right below (DECISIONS.md 410).
  */
 export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
   const [payday, setPayday] = useState<PaydaySummary | null>(null)
-  const [debt, setDebt] = useState<DebtSummary | null>(null)
-  const [savings, setSavings] = useState<SavingsSummary | null>(null)
 
   // The rows show straight away; their lines fill in as each loads, and one that fails keeps its plain line.
   const load = useCallback(() => {
@@ -124,8 +121,6 @@ export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 401) onSignedOut()
       })
-    debtApi.summary().then(setDebt).catch(() => undefined)
-    savingsApi.summary().then(setSavings).catch(() => undefined)
   }, [onSignedOut])
   useEffect(load, [load])
   useResume(load)
@@ -139,19 +134,8 @@ export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
       : next
         ? `${next.isCurrent ? 'Paid' : 'Next check'} ${weekday(next.payDate)} · ${next.landedNetCents === null ? 'about ' : ''}${formatCents(next.landedNetCents ?? next.netCents)}`
         : 'Your pay, schedule and pay stubs'
-  const debtLine = !debt
-    ? 'Cards, loans and your payoff plan'
-    : debt.debts.length === 0
-      ? 'No cards or loans yet'
-      : `${formatCents(debt.owedCents)} owed${debt.credit?.limitCents ? ` · ${Math.round((debt.credit.owedCents / debt.credit.limitCents) * 100)}% of credit used` : ''}`
-  const savingsLine = !savings
-    ? 'Goals and what you’ve saved'
-    : `${formatCents(savings.totalSavedCents)} saved${savings.thisMonthCents > 0 ? ` · ${formatCents(savings.thisMonthCents)} moved in this month` : ''}`
   return (
     <>
-      <MenuRow icon={icons.money} label={<span className="font-semibold">Debit</span>} hint="Your checking accounts and their transactions" href="#/debit" />
-      <MenuRow icon={icons.debt} label={<span className="font-semibold">Debt</span>} hint={debtLine} href="#/debt" />
-      <MenuRow icon={icons.savings} label={<span className="font-semibold">Savings</span>} hint={savingsLine} href="#/savings" />
       <MenuRow icon={icons.payday} label={<span className="font-semibold">Income</span>} hint={payLine} href="#/income" />
       <MenuRow icon={icons.search} label={<span className="font-semibold">Transactions</span>} hint="Every transaction, with search" href="#/transactions" />
     </>

@@ -1,26 +1,47 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ask } from './confirm'
-import { accountsApi, budgetApi, debtApi, plaidApi, type Account, type AccountImpact, type Debt, type ImportBatch, type ManagedAccount } from './api'
+import { accountsApi, budgetApi, debtApi, plaidApi, type Account, type AccountImpact, type Debt, type ManagedAccount } from './api'
 import { DebtForm } from './DebtForm'
-import { formatCents, formatDay, formatTime } from './format'
+import { formatCents, formatDay } from './format'
 import { Switch } from './NotificationSetting'
-import { Card, Chevron, ErrorNotice, Loading, Page, PageHeader, Row, Rows, headerActionCls, reviewPrimary, reviewSecondary, smallBtn, smallBtnOn } from './ui'
+import { Card, Chevron, ErrorNotice, Loading, Page, PageHeader, Row, Rows, reviewPrimary, reviewSecondary, sheetCls, smallBtn, smallBtnOn } from './ui'
 
-const kinds: { type: ManagedAccount['type']; title: string }[] = [
-  { type: 'Checking', title: 'Checking' },
-  { type: 'Savings', title: 'Savings' },
-  { type: 'CreditCard', title: 'Credit cards' },
-]
 const kindLabel: Record<ManagedAccount['type'], string> = { Checking: 'Checking', Savings: 'Savings', CreditCard: 'Credit card' }
 /** Where its numbers come from: its bank, the files you upload, or you. */
 const where = (a: ManagedAccount) => (a.bankSynced ? (a.bankName ?? 'Bank') : a.source === 'Manual' ? 'You' : 'Uploads')
-/** A card owes money: show what's owed, not a negative balance. */
-const money = (a: { type: ManagedAccount['type']; balanceCents: number }) =>
-  a.type === 'CreditCard' ? (a.balanceCents < 0 ? `${formatCents(-a.balanceCents)} owed` : formatCents(a.balanceCents)) : formatCents(a.balanceCents)
 const accountsBack = { href: '#/more/accounts', label: 'Accounts' }
-/** A page opened from Debt goes back there (DECISIONS.md 326); otherwise back to Accounts. */
-function backFromHash() {
-  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('back') === 'debt' ? { href: '#/debt', label: 'Debt' } : accountsBack
+const backFromHash = () => accountsBack
+
+/**
+ * An account's edit menu (DECISIONS.md 410): a pop-up sheet over Accounts when it's opened from a row there, or a page of
+ * its own from a link elsewhere (a notice, a closed account).
+ */
+function Shell({ title, sub, back, onClose, children }: { title: ReactNode; sub?: ReactNode; back: { href: string; label: string }; onClose?: () => void; children: ReactNode }) {
+  if (!onClose)
+    return (
+      <Page>
+        <PageHeader title={title} sub={sub} back={back} />
+        {children}
+      </Page>
+    )
+  return (
+    <div className="fixed inset-0 z-20 flex items-end justify-center bg-slate-900/40" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-labelledby="account-sheet-h" onClick={(e) => e.stopPropagation()} className={sheetCls}>
+        <div className="flex items-start justify-between gap-3">
+          <span className="min-w-0">
+            <h2 id="account-sheet-h" className="truncate text-lg font-semibold">
+              {title}
+            </h2>
+            {sub && <p className="text-sm text-ink-soft">{sub}</p>}
+          </span>
+          <button type="button" onClick={onClose} className={smallBtn}>
+            Done
+          </button>
+        </div>
+        <div className="-mt-2">{children}</div>
+      </div>
+    </div>
+  )
 }
 
 /** Your cards and loans as Debt sees them, for their payoff details (DECISIONS.md 326). */
@@ -64,59 +85,20 @@ function useAccounts() {
  * More → Accounts (DECISIONS.md 318, 319): every account in one place, by kind, with where its numbers come from, its balance
  * and anything it needs from you. Each opens its own page. Adding an account, banks and uploads are here too.
  */
-export function AccountsList({ back }: { back: { href: string; label: string } }) {
+/** Accounts' settings (DECISIONS.md 410): adding an account, banks and files, and closed accounts. */
+export function AccountSettings() {
   const { list, error, load } = useAccounts()
-  const { debts } = useDebts()
   const [adding, setAdding] = useState<'csv' | 'manual' | 'loan' | null>(null)
 
-  const open = list?.filter((a) => !a.closedOn) ?? []
   const closed = list?.filter((a) => a.closedOn) ?? []
-  const loans = debts?.filter((d) => !d.isCard) ?? []
   return (
     <Page>
-      <PageHeader title="Accounts" back={back} />
+      <PageHeader title="Account settings" back={accountsBack} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!list && !error && <Loading shape="list" />}
-      {list && list.length === 0 && loans.length === 0 && <p className="mt-6 px-1 text-sm text-ink-soft">No accounts yet. Connect a bank, or add one below.</p>}
-      {kinds
-        .filter((k) => open.some((a) => a.type === k.type))
-        .map((k) => (
-          <Card key={k.type} title={k.title}>
-            <Rows>
-              {open
-                .filter((a) => a.type === k.type)
-                .map((a) => (
-                  <Row
-                    key={a.id}
-                    label={a.label}
-                    hint={a.attention ? <span className="text-danger">{a.attention}</span> : `${where(a)}${a.includedInBudget ? '' : ' · not in your budget'}`}
-                    value={money(a)}
-                    href={`#/more/accounts/${a.id}`}
-                  />
-                ))}
-            </Rows>
-          </Card>
-        ))}
-      {/* Loans you track by hand live here with your accounts (DECISIONS.md 326). */}
-      {loans.length > 0 && (
-        <Card title="Loans">
-          <Rows>
-            {loans.map((d) => (
-              <Row
-                key={d.id}
-                label={d.name}
-                hint={`You${d.isHidden ? ' · left out of the plan' : ''}`}
-                value={`${formatCents(d.balanceCents)} owed`}
-                href={`#/more/accounts/loan/${d.id}`}
-              />
-            ))}
-          </Rows>
-        </Card>
-      )}
-
       <Card title="Add an account">
         {adding === 'loan' ? (
-          <DebtForm debt={null} onCancel={() => setAdding(null)} onSaved={(_, id) => (window.location.hash = `#/more/accounts/loan/${id}`)} />
+          <DebtForm debt={null} onCancel={() => setAdding(null)} onSaved={() => (window.location.hash = '#/more/accounts')} />
         ) : adding ? (
           <div className="p-4">
             <AddAccountForm
@@ -124,7 +106,7 @@ export function AccountsList({ back }: { back: { href: string; label: string } }
               withBalance={adding === 'manual'}
               onDone={(a) => {
                 setAdding(null)
-                if (a) window.location.hash = `#/more/accounts/${a.id}`
+                if (a) window.location.hash = '#/more/accounts'
               }}
             />
           </div>
@@ -174,10 +156,9 @@ export function AccountsList({ back }: { back: { href: string; label: string } }
 }
 
 /** One account's page (DECISIONS.md 318, 319): its name and kind, balance, data, its part in the budget, and ending it. */
-export function AccountPage({ id, onChanged }: { id: string; onChanged: () => void }) {
+export function AccountPage({ id, onChanged, onClose }: { id: string; onChanged: () => void; onClose?: () => void }) {
   const { list, error, load } = useAccounts()
   const { debts, load: loadDebts } = useDebts()
-  const [batches, setBatches] = useState<ImportBatch[]>([])
   const [ending, setEnding] = useState<'close' | 'delete' | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -188,18 +169,12 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
   const a = list?.find((x) => x.id === id)
   const debt = debts?.find((d) => d.accountId === id)
 
-  const loadBatches = useCallback(() => budgetApi.batches().then((b) => setBatches(b.filter((x) => x.accountId === id))).catch(() => undefined), [id])
-  useEffect(() => {
-    void loadBatches()
-  }, [loadBatches])
-
   function changed(note?: string) {
     setEnding(null)
     setMessage(note ?? null)
     setPayoffNote(null)
     onChanged()
     void load()
-    void loadBatches()
     void loadDebts().then(() => setVersion((v) => v + 1))
   }
 
@@ -217,14 +192,13 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
     }
   }
 
-  if (error) return <Page><PageHeader title="Account" back={back} /><ErrorNotice message={error} onRetry={() => void load()} /></Page>
-  if (!list) return <Page><PageHeader title="Account" back={back} /><Loading shape="list" /></Page>
+  if (error) return <Shell title="Account" back={back} onClose={onClose}><ErrorNotice message={error} onRetry={() => void load()} /></Shell>
+  if (!list) return <Shell title="Account" back={back} onClose={onClose}><Loading shape="list" /></Shell>
   if (!a)
     return (
-      <Page>
-        <PageHeader title="Account" back={back} />
+      <Shell title="Account" back={back} onClose={onClose}>
         <p className="mt-6 px-1 text-sm text-ink-soft">{message ?? 'This account isn’t here any more.'}</p>
-      </Page>
+      </Shell>
     )
 
   async function changeType(type: ManagedAccount['type']) {
@@ -258,19 +232,9 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
     })
   }
 
-  async function undo(b: ImportBatch) {
-    if (!(await ask(`Remove the ${b.importedCount} transactions added by ${b.fileName}?`, { yes: 'Remove', danger: true }))) return
-    await run('Removing…', async () => {
-      await budgetApi.undoBatch(b.id)
-      return `Removed what ${b.fileName} added.`
-    })
-  }
-
-  const span = a.firstDate && a.lastDate ? `${formatDay(a.firstDate)} to ${formatDay(a.lastDate)}` : undefined
   const isCard = a.type === 'CreditCard'
   return (
-    <Page>
-      <PageHeader title={a.label} sub={`${kindLabel[a.type]} · ${where(a)}${a.closedOn ? ` · closed ${formatDay(a.closedOn)}` : ''}`} back={back} />
+    <Shell title={a.label} sub={`${kindLabel[a.type]} · ${where(a)}${a.closedOn ? ` · closed ${formatDay(a.closedOn)}` : ''}`} back={back} onClose={onClose}>
       {a.attention && (
         <p className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">
           {a.attention}{' '}
@@ -318,76 +282,12 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
               </select>
             )}
           </li>
-        </Rows>
-      </Card>
-
-      <Card title="Balance">
-        <Rows>
-          <Row
-            label={isCard ? 'Owed' : 'Balance'}
-            hint={
-              a.bankSynced
-                ? `From ${a.bankName ?? 'your bank'}${a.lastSyncedUtc ? `, updated ${formatTime(a.lastSyncedUtc)}` : ''}`
-                : a.balanceAsOf
-                  ? `As of ${formatDay(a.balanceAsOf)}, moved by activity since`
-                  : 'No balance given yet'
-            }
-            value={isCard ? formatCents(Math.max(0, -a.balanceCents)) : formatCents(a.balanceCents)}
-          />
-          {!a.bankSynced && !isCard && !a.closedOn && (
+          {/* The balance, only for an account you track yourself: a bank or its files give the others' (DECISIONS.md 410). */}
+          {a.source === 'Manual' && !a.bankSynced && !isCard && !a.closedOn && (
             <li className="px-5 py-3.5">
               <BalanceField account={a} onSaved={() => changed('Balance saved.')} />
             </li>
           )}
-        </Rows>
-      </Card>
-
-      <Card title="Data">
-        <Rows>
-          {a.bankId && (
-            <li className="flex items-center gap-3 px-5 py-3.5 text-sm">
-              <span className="min-w-0 flex-1">
-                <span className="block">{a.bankName ?? 'Bank'}</span>
-                <span className="mt-0.5 block text-xs text-ink-soft">{a.lastSyncedUtc ? `Synced ${formatTime(a.lastSyncedUtc)}` : 'Not synced yet'}</span>
-              </span>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() =>
-                  void run('Syncing…', async () => {
-                    const r = await plaidApi.syncAll()
-                    const failed = r.find((x) => !x.ok)
-                    return failed ? `${failed.institutionName ?? 'A bank'}: ${failed.error ?? 'sync failed'}` : 'Synced.'
-                  })
-                }
-                className={headerActionCls}
-              >
-                Update now
-              </button>
-            </li>
-          )}
-          {a.bankId && <Row label="Reconnect or disconnect" hint="Under Bank connections" href="#/more/banks" />}
-          {!a.bankSynced && <Row label="Upload a CSV for this account" hint="Files from your bank. Overlapping ones are safe." href={`#/more/import/${a.id}`} />}
-          {batches.map((b) => (
-            <li key={b.id} className="flex items-center gap-3 py-3 pr-5 pl-8">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{b.fileName}</span>
-                <span className="block text-xs text-ink-soft">
-                  {formatTime(b.importedUtc)} · {b.importedCount} new
-                </span>
-              </span>
-              {b.importedCount > 0 && (
-                <button type="button" disabled={busy !== null} onClick={() => void undo(b)} className={headerActionCls + ' text-danger!'}>
-                  Undo
-                </button>
-              )}
-            </li>
-          ))}
-          <Row
-            label="Transactions"
-            hint={`${a.transactionCount} ${a.transactionCount === 1 ? 'transaction' : 'transactions'}${span ? ` · ${span}` : ''}`}
-            href={`#/transactions?accountId=${a.id}&back=more/accounts/${a.id}`}
-          />
         </Rows>
       </Card>
 
@@ -405,21 +305,13 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
               </span>
               <Switch on={a.includedInBudget} disabled={busy !== null} onClick={() => void toggleBudget()} labelledBy="in-budget" />
             </li>
-            {a.type === 'Savings' && a.includedInBudget && (
-              <Row
-                label="Savings"
-                hint={a.goals && a.goals.length > 0 ? `Goals here: ${a.goals.join(', ')}` : 'No goals kept here'}
-                value={a.monthlyCents === null ? 'Auto each month' : `${formatCents(a.monthlyCents)} each month`}
-                href="#/savings"
-              />
-            )}
           </Rows>
         </Card>
       )}
 
       {/* What Debt's pop-up used to edit, on the card's own page (DECISIONS.md 326). */}
       {isCard && !a.closedOn && debt && (
-        <Card title="Payoff" action={<a href="#/debt" className="text-xs font-semibold text-accent">Debt ›</a>}>
+        <Card title="Payoff">
           <DebtForm
             key={`${debt.id}-${version}`}
             debt={debt}
@@ -473,26 +365,25 @@ export function AccountPage({ id, onChanged }: { id: string; onChanged: () => vo
           </div>
         </section>
       )}
-    </Page>
+    </Shell>
   )
 }
 
 /** A loan you track by hand (DECISIONS.md 326): what Debt's pop-up edited, and removing it. */
-export function LoanPage({ id, onChanged }: { id: string; onChanged: () => void }) {
+export function LoanPage({ id, onChanged, onClose }: { id: string; onChanged: () => void; onClose?: () => void }) {
   const { debts, load } = useDebts()
   const [message, setMessage] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [version, setVersion] = useState(0)
   const back = backFromHash()
-  const d = debts?.find((x) => x.id === id && !x.isCard)
+  const d = debts?.find((x) => x.id === id)
 
-  if (!debts) return <Page><PageHeader title="Loan" back={back} /><Loading shape="list" /></Page>
+  if (!debts) return <Shell title="Loan" back={back} onClose={onClose}><Loading shape="list" /></Shell>
   if (!d)
     return (
-      <Page>
-        <PageHeader title="Loan" back={back} />
+      <Shell title="Loan" back={back} onClose={onClose}>
         <p className="mt-6 px-1 text-sm text-ink-soft">This loan isn’t here any more.</p>
-      </Page>
+      </Shell>
     )
 
   async function remove() {
@@ -500,21 +391,21 @@ export function LoanPage({ id, onChanged }: { id: string; onChanged: () => void 
     try {
       await debtApi.remove(d.id)
       onChanged()
-      window.location.hash = '#/more/accounts'
+      if (onClose) onClose()
+      else window.location.hash = '#/more/accounts'
     } catch (e) {
       setProblem(e instanceof Error ? e.message : 'Could not remove it.')
     }
   }
 
   return (
-    <Page>
-      <PageHeader title={d.name} sub={`Loan · You${d.isHidden ? ' · left out of the plan' : ''}`} back={back} />
+    <Shell title={d.name} sub={`${d.isCard ? 'Card' : 'Loan'} · You${d.isHidden ? ' · left out of the plan' : ''}`} back={back} onClose={onClose}>
       {problem && (
         <p role="alert" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">
           {problem}
         </p>
       )}
-      <Card title="Payoff" action={<a href="#/debt" className="text-xs font-semibold text-accent">Debt ›</a>}>
+      <Card title="Payoff">
         <DebtForm
           key={`${d.id}-${version}`}
           debt={d}
@@ -533,10 +424,10 @@ export function LoanPage({ id, onChanged }: { id: string; onChanged: () => void 
       </Card>
       <div className="mt-6 text-center">
         <button type="button" onClick={() => void remove()} className={`${smallBtn} bg-transparent! text-danger`}>
-          Remove this loan
+          Remove this {d.isCard ? 'card' : 'loan'}
         </button>
       </div>
-    </Page>
+    </Shell>
   )
 }
 

@@ -343,8 +343,8 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
                 {q.done && q.doneOn ? ` · done ${dateText(q.doneOn)}` : ''}
               </p>
               {auto && (
-                <a href={q.kind === 'savings' ? '#/savings' : '#/debt'} className="mt-2 inline-block text-xs font-semibold text-accent">
-                  {q.kind === 'savings' ? 'Open Savings' : 'Open Debt'}
+                <a href="#/more/accounts" className="mt-2 inline-block text-xs font-semibold text-accent">
+                  Open Accounts
                 </a>
               )}
             </div>

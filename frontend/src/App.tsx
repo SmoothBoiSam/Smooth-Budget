@@ -3,7 +3,6 @@ import { ApiError, api, type Me } from './api'
 import Pets from './Lola'
 import BreakdownScreen from './BreakdownScreen'
 import BudgetHome from './BudgetHome'
-import DebtScreen from './DebtScreen'
 import HomeScreen from './HomeScreen'
 import LoginScreen from './LoginScreen'
 import MoreScreen from './MoreScreen'
@@ -16,8 +15,6 @@ import PetsApp from './PetsApp'
 import DaysApp from './DaysApp'
 import QuestsApp from './QuestsApp'
 import FlightsApp from './FlightsApp'
-import DebitScreen from './Accounts'
-import SavingsScreen from './SavingsScreen'
 import { inViewTransition, reducedMotion } from './motion'
 import { saved, useOnline } from './offline'
 import { ConfirmHost, DemoBar, OfflineBar } from './ui'
@@ -26,7 +23,7 @@ import { ConfirmHost, DemoBar, OfflineBar } from './ui'
  * Where you are (DECISIONS.md 337): Home at the bare address; Budget's home page at #/home; Breakdown at #/budget;
  * Settings at #/more. The addresses are older than the names, and are kept so links keep working.
  */
-type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'debt' | 'savings' | 'paysetup' | 'debit' | 'more' | 'friends' | 'friend' | 'pets' | 'days' | 'quests' | 'flights'
+type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'paysetup' | 'more' | 'friends' | 'friend' | 'pets' | 'days' | 'quests' | 'flights'
 
 const noop = () => undefined
 
@@ -62,7 +59,9 @@ function currentRoute(): Route {
           ? 'tasks/' + hash.slice('review/'.length)
           : hash === 'shared'
             ? 'friends' // Shared was renamed Friends (DECISIONS.md 207)
-            : hash === 'partner'
+            : hash === 'debit' || hash === 'debt' || hash === 'savings'
+              ? 'more/accounts' // Debit, Debt and Savings became Accounts (DECISIONS.md 410)
+              : hash === 'partner'
               ? 'friends/transfers' // Partner became the friend whose transfers are tracked
               : hash === 'payday/setup' || hash.startsWith('payday/setup/')
                 ? 'income' + hash.slice('payday/setup'.length) // Schedule & pay stubs became Income (DECISIONS.md 254)
@@ -93,11 +92,9 @@ function currentRoute(): Route {
   if (hash === 'tasks/payday') return 'paytasks'
   if (hash.startsWith('tasks/')) return 'review' // tasks/transactions
   if (hash === 'income' || hash.startsWith('income/')) return 'paysetup' // Income: your pay, schedule and stubs (DECISIONS.md 254)
-  // Money → Debit, and every Accounts card's Transactions (DECISIONS.md 256).
-  if (hash === 'debit') return 'debit'
   // Budget's home page moved to #/home when Home became the front door at the bare address (DECISIONS.md 334, 337).
   if (hash === 'home') return 'budgethome'
-  return hash.startsWith('budget') ? 'breakdown' : hash === 'debt' ? 'debt' : hash === 'savings' ? 'savings' : hash === 'friends' || hash.startsWith('join/') ? 'friends' : hash.startsWith('friends/') ? 'friend' : hash === 'more' || hash.startsWith('more/') ? 'more' : 'home'
+  return hash.startsWith('budget') ? 'breakdown' : hash === 'friends' || hash.startsWith('join/') ? 'friends' : hash.startsWith('friends/') ? 'friend' : hash === 'more' || hash.startsWith('more/') ? 'more' : 'home'
 }
 
 export default function App() {
@@ -172,9 +169,6 @@ export default function App() {
       {(route === 'breakdown' || route === 'transactions') && <BreakdownScreen key={route} demo={me.demo} onChanged={noop} onSignedOut={signedOut} />}
       {route === 'paytasks' && <PayTasksScreen onSignedOut={signedOut} />}
       {route === 'review' && <ReviewScreen onChanged={noop} onSignedOut={signedOut} />}
-      {route === 'debt' && <DebtScreen onSignedOut={signedOut} />}
-      {route === 'savings' && <SavingsScreen onSignedOut={signedOut} />}
-      {route === 'debit' && <DebitScreen />}
       {route === 'paysetup' && <PaySetupScreen onSignedOut={signedOut} />}
       {route === 'pets' && <PetsApp onSignedOut={signedOut} />}
       {route === 'days' && <DaysApp onSignedOut={signedOut} />}

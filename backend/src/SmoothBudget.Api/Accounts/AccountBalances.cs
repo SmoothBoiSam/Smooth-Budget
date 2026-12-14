@@ -18,6 +18,19 @@ public record NicknameRequest(string? Nickname);
 /// <summary>Debit's Cash card (DECISIONS.md 257): the money in your checking accounts now, and at the end of each day before.</summary>
 public record CashDto(long TotalCents, IReadOnlyList<Core.Budgeting.BalancePoint> History);
 
+/// <summary>One account on an Accounts section's card (DECISIONS.md 410): its line on the chart and its row.</summary>
+public record HistorySeriesDto(Guid Id, string Name, long BalanceCents);
+
+/// <summary>A day's close: every account's balance together, and each one's, in the order of the series.</summary>
+public record HistoryPointDto(DateOnly Date, long TotalCents, IReadOnlyList<long> ByAccount);
+
+/// <summary>
+/// Checking or Savings on Accounts (DECISIONS.md 410): what's in them now, each one's balance at the end of every week for
+/// the last year, and for savings the interest they paid you each calendar month.
+/// </summary>
+public record AccountHistoryDto(long TotalCents, IReadOnlyList<HistorySeriesDto> Series, IReadOnlyList<HistoryPointDto> Points,
+    IReadOnlyList<Debt.InterestMonthDto>? Interest);
+
 /// <summary>
 /// The Accounts cards on Debit, Debt and Savings (DECISIONS.md 256): each account of that kind with its balance now. A bank's
 /// current balance leaves pending activity out (DECISIONS.md 255), so that's taken off here; an account the bank doesn't
@@ -97,6 +110,49 @@ public static class AccountBalances
         return new CashDto(total, points);
     }
 
+    /// <summary>How many weeks back an Accounts chart goes: a year.</summary>
+    public const int HistoryWeeks = 52;
+
+    /// <summary>
+    /// The open accounts of one kind (as their rows show them), and each one's close at the end of every week for the last
+    /// <see cref="HistoryWeeks"/> weeks and today, worked back from now through its transactions as <see cref="CashAsync"/>
+    /// does. Savings also get the interest they paid you, a calendar month at a time for the last 12.
+    /// </summary>
+    public static async Task<AccountHistoryDto> HistoryAsync(AppDbContext db, Guid householdId, AccountType type, DateOnly today, CancellationToken ct)
+    {
+        var accounts = await db.Accounts.AsNoTracking().Where(a => a.HouseholdId == householdId && a.Type == type && a.ClosedOn == null)
+            .OrderByDescending(a => a.IncludedInBudget).ThenBy(a => a.CreatedUtc).ThenBy(a => a.Id).ToListAsync(ct);
+        var balances = await BalancesAsync(db, accounts, ct);
+        var ids = accounts.Select(a => a.Id).ToList();
+        var from = today.AddDays(-7 * HistoryWeeks);
+        var txns = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date > from)
+            .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct);
+        // Money out is positive, so a day's close is now plus everything that went out after it, less what came in.
+        var after = ids.ToDictionary(id => id, id => txns.Where(t => t.AccountId == id).Select(t => (t.Date, t.AmountCents)).ToList());
+        var days = Enumerable.Range(0, HistoryWeeks + 1).Select(w => today.AddDays(-7 * (HistoryWeeks - w))).ToList();
+        var points = days.Select(d =>
+        {
+            // A savings account can't hold less than nothing: worked back past what its transactions cover, it stops at $0.
+            var each = accounts.Select(a => balances[a.Id].Balance + after[a.Id].Where(t => t.Date > d).Sum(t => t.AmountCents))
+                .Select(c => type == AccountType.Savings ? Math.Max(0, c) : c).ToList();
+            return new HistoryPointDto(d, each.Sum(), each);
+        }).ToList();
+
+        List<Debt.InterestMonthDto>? interest = null;
+        if (type == AccountType.Savings)
+        {
+            var thisMonth = new DateOnly(today.Year, today.Month, 1);
+            var earned = await db.Transactions.AsNoTracking()
+                .Where(t => ids.Contains(t.AccountId) && t.Kind == Core.Transactions.TransactionKind.Interest && t.AmountCents < 0 && t.Date >= thisMonth.AddMonths(-11))
+                .Select(t => new { t.Date, t.AmountCents }).ToListAsync(ct);
+            interest = Enumerable.Range(0, 12).Select(i => thisMonth.AddMonths(i - 11))
+                .Select(m => new Debt.InterestMonthDto(m, -earned.Where(t => t.Date >= m && t.Date < m.AddMonths(1)).Sum(t => t.AmountCents), m == thisMonth))
+                .ToList();
+        }
+        return new AccountHistoryDto(accounts.Sum(a => balances[a.Id].Balance),
+            accounts.Select(a => new HistorySeriesDto(a.Id, AccountNames.Label(a), balances[a.Id].Balance)).ToList(), points, interest);
+    }
+
     public static void MapAccountBalanceEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/accounts").RequireAuthorization();
@@ -106,6 +162,16 @@ public static class AccountBalances
             var householdId = ctx.User.HouseholdId();
             var (_, today, _) = await months.ContextAsync(householdId, ct);
             return await CashAsync(db, householdId, today, ct);
+        });
+
+        // Checking or Savings on Accounts (DECISIONS.md 410).
+        g.MapGet("/history", async (string? type, HttpContext ctx, AppDbContext db, Budget.BudgetMonthService months, CancellationToken ct) =>
+        {
+            if (TypeOf(type) is not ({ } t and (AccountType.Checking or AccountType.Savings)))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["type"] = ["Use checking or savings."] });
+            var householdId = ctx.User.HouseholdId();
+            var (_, today, _) = await months.ContextAsync(householdId, ct);
+            return Results.Ok(await HistoryAsync(db, householdId, t, today, ct));
         });
 
         // More → Account nicknames (DECISIONS.md 310): every account, with what it's called now.

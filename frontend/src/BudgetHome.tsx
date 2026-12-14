@@ -293,7 +293,7 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
           <Rows>
             <Row icon={icons.budget} label={<span className="font-semibold">Breakdown</span>} hint="Categories, bills, limits and budget settings" href="#/budget" />
             <MoneyRows onSignedOut={onSignedOut} />
-            <Row icon={icons.debit} label={<span className="font-semibold">Accounts</span>} hint="Banks, uploads, names, closing one" href="#/more/accounts" />
+            <Row icon={icons.debit} label={<span className="font-semibold">Accounts</span>} hint="Checking, savings, cards, loans and monthly contributions" href="#/more/accounts" />
           </Rows>
         </Card>
       </main>
@@ -319,7 +319,7 @@ function describeBankUpdate(r: BankUpdate): string {
  * filled and colored the way its line on the Budget tab is (how much of the limit is used; green, gold when low, red
  * when over). A tap opens the category.
  */
-const overviewHref = { bills: '#/budget', spending: '#/budget', debt: '#/debt', savings: '#/savings' } as const
+const overviewHref = { bills: '#/budget', spending: '#/budget', debt: '#/more/accounts', savings: '#/more/accounts' } as const
 
 /**
  * Home's Month overview (DECISIONS.md 286): the month's math in one place. Money in at the top (received of expected),

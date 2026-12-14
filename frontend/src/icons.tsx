@@ -254,7 +254,7 @@ export const icons = {
       <circle cx="21.6" cy="19.2" r="1.9" fill={C.blush} fillOpacity={0.9} />
     </>,
   ),
-  /** A bank with a coin in its roof: Debit, your checking accounts (DECISIONS.md 256). */
+  /** A bank with a coin in its roof: Accounts (DECISIONS.md 256, 410). */
   debit: art(
     <>
       {outlined(

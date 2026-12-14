@@ -27,7 +27,11 @@ public record BudgetSettingsDto(bool? AutoBudget = null);
 /// <param name="SetPercent">The percent you set, kept while the percentages are on Auto.</param>
 /// <param name="SetAmountCents">An account with an amount you set (DECISIONS.md 409): what it gets each month, with no
 /// percent; the percentages are shared by the others. Null for one that shares the extra money.</param>
-public record ExtraAccountDto(Guid Id, string Name, string Kind, long BalanceCents, int? AprBps, int Percent, int? SetPercent, bool PaidOff, long? SetAmountCents = null);
+/// <param name="TypedCents">The amount you set on it (a card's or loan's is the extra on top of its minimum), or null on a percentage.</param>
+/// <param name="MinimumCents">A card's minimum or a loan's payment this month; 0 for savings.</param>
+/// <param name="MonthCents">What it gets this month, its share of the extra money included.</param>
+public record ExtraAccountDto(Guid Id, string Name, string Kind, long BalanceCents, int? AprBps, int Percent, int? SetPercent, bool PaidOff, long? SetAmountCents = null,
+    long? TypedCents = null, long MinimumCents = 0, long MonthCents = 0);
 /// <param name="InterestCostCents">How much more interest your amounts and percentages cost than sending the same money to
 /// the highest APR first; null when they're the same (or there's nothing owed).</param>
 /// <param name="SetAsideCents">This month's money set aside: what isn't planned, shared by the percentages.</param>
@@ -399,11 +403,13 @@ public static class BudgetEndpoints
         var month = await money.ThisMonthAsync(householdId, ct);
         var now = month.Percents.ToDictionary(p => p.Id, p => p.Percent);
         var planned = month.Accounts.ToDictionary(a => a.Id, a => a.PlannedCents);
+        var total = month.Accounts.ToDictionary(a => a.Id, a => a.TotalCents);
         // Set amounts are out of the percentages while any account still shares them (DECISIONS.md 409).
         var anyFree = plan.Accounts.Any(a => (!a.IsDebt || a.BalanceCents > 0) && a.TypedCents is null);
         var accounts = plan.Accounts.Select(a => new ExtraAccountDto(a.Id, a.Name, a.Kind.ToString(), a.BalanceCents, a.IsDebt ? a.AprBps : null,
             now.GetValueOrDefault(a.Id), a.Percent, a.IsDebt && a.BalanceCents <= 0,
-            a.TypedCents is not null && anyFree && !(a.IsDebt && a.BalanceCents <= 0) ? planned.GetValueOrDefault(a.Id) : null)).ToList();
+            a.TypedCents is not null && anyFree && !(a.IsDebt && a.BalanceCents <= 0) ? planned.GetValueOrDefault(a.Id) : null,
+            a.TypedCents, a.IsDebt ? Math.Min(a.MinimumCents, a.BalanceCents) : 0, total.GetValueOrDefault(a.Id))).ToList();
 
         // The same money each month to the debts, shared as this month shares it, against all of it to the highest APR first.
         long? cost = null;

@@ -196,7 +196,7 @@ public sealed class CardDueTimelineSource(AppDbContext db) : ITimelineSource
             var rule = RecurrenceRule.Monthly(d.DueDay!.Value);
             for (var day = Repeat.FixedOnOrAfter(rule, from); day <= to; day = Repeat.FixedOnOrAfter(rule, day.AddDays(1)))
                 items.Add(new TimelineItem("budget", $"card:{d.Id}:{day:yyyy-MM-dd}", "card", $"{d.Name} payment due", day.ToDateTime(TimeOnly.MinValue), null, true,
-                    d.MinimumPaymentCents is { } min && min > 0 ? $"Minimum {PayEngine.Dollars(min)}" : null, "#/debt", "budget"));
+                    d.MinimumPaymentCents is { } min && min > 0 ? $"Minimum {PayEngine.Dollars(min)}" : null, "#/more/accounts", "budget"));
         }
         return items;
     }

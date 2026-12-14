@@ -352,6 +352,21 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal((new DateOnly(2027, 2, 9), 1_000_00L), (cash.History[^2].Date, cash.History[^2].BalanceCents));
         Assert.Equal(Accounts.AccountBalances.CashDays + 1, cash.History.Count);
 
+        // Accounts' Savings card (DECISIONS.md 410): each account's close a week at a time for a year, worked back the same
+        // way, and the interest savings paid you each month (none here).
+        var savHistory = (await c.GetFromJsonAsync<Accounts.AccountHistoryDto>("/api/accounts/history?type=savings", Json))!;
+        Assert.Equal((580_00L, savings), (savHistory.TotalCents, savHistory.Series.Single().Id));
+        Assert.Equal(Accounts.AccountBalances.HistoryWeeks + 1, savHistory.Points.Count);
+        Assert.Equal((new DateOnly(2027, 2, 10), 580_00L), (savHistory.Points[^1].Date, savHistory.Points[^1].TotalCents));
+        Assert.Equal((new DateOnly(2027, 2, 3), 500_00L), (savHistory.Points[^2].Date, savHistory.Points[^2].ByAccount.Single()));
+        Assert.Equal(599_00L, savHistory.Points[^3].TotalCents);
+        Assert.Equal(12, savHistory.Interest!.Count);
+        Assert.All(savHistory.Interest, m => Assert.Equal(0, m.Cents));
+        var chkHistory = (await c.GetFromJsonAsync<Accounts.AccountHistoryDto>("/api/accounts/history?type=checking", Json))!;
+        Assert.Equal((970_00L, 1_000_00L), (chkHistory.Points[^1].TotalCents, chkHistory.Points[^2].TotalCents));
+        Assert.Null(chkHistory.Interest);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await c.GetAsync("/api/accounts/history?type=card")).StatusCode);
+
         // Transactions: one account's, or all of that kind.
         var savTx = (await c.GetFromJsonAsync<List<TransactionDto>>($"/api/accounts/transactions?type=savings&accountId={savings}", Json))!;
         Assert.Equal(3, savTx.Count);

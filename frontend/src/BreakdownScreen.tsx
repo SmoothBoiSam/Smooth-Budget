@@ -24,7 +24,6 @@ import { useRemembered, useResume } from './offline'
 import { Caret, DateField, ErrorNotice, GearLink, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn } from './ui'
 import { BUDGET_BACK } from './nav'
 import BudgetPlanner from './BudgetPlanner'
-import ExtraMoney from './ExtraMoney'
 import CategoryEditSheet from './CategoryEditSheet'
 import { ArchivedCategories, ResetCategories, UnusedCategories } from './CategoryTools'
 import BillSheet from './BillSheet'
@@ -183,13 +182,11 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
         <Overview summary={summary} home={home} bills={bills} onDone={saved} />
       )}
 
-      {/* Extra money first: Debt and Savings link here (DECISIONS.md 344). */}
-      {view.kind === 'plan' && <ExtraMoney />}
       {view.kind === 'plan' && (
         <BudgetPlanner
           top={() => (
-            // Adding a spending category lives here, under Extra money (DECISIONS.md 408).
-            <button type="button" onClick={() => setEditing(null)} className="neu-sm mt-6 w-full rounded-2xl py-2.5 text-center text-sm font-semibold">
+            // Adding a spending category lives here (DECISIONS.md 408); Extra money moved to Accounts (DECISIONS.md 410).
+            <button type="button" onClick={() => setEditing(null)} className="neu-sm mt-4 w-full rounded-2xl py-2.5 text-center text-sm font-semibold">
               + Add a Spending Category
             </button>
           )}
@@ -328,7 +325,7 @@ function Group({
   today: string
 }) {
   // Debt and savings are run from the Plan tab, with every option there (DECISIONS.md 228): a row goes there.
-  const planHref = g.type === 'DebtPayment' ? '#/debt' : g.type === 'SavingsTransfer' ? '#/savings' : null
+  const planHref = g.type === 'DebtPayment' || g.type === 'SavingsTransfer' ? '#/more/accounts' : null
   const spending = g.countsTowardLeftToSpend
   // Each detected bill under the bill line it's filed in (DECISIONS.md 101). Ones filed under spending are asked
   // about in Review → Bills (DECISIONS.md 152).
@@ -558,7 +555,9 @@ function CategoryHeader({
 /** The page a filtered link came from (DECISIONS.md 259), for the back button; else Budget, where Transactions is a row (282, 338). */
 function backFromHash(): { href: string; label: string } {
   const back = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('back')
-  const pages: Record<string, string> = { income: 'Income', debt: 'Debt', savings: 'Savings', debit: 'Debit', budget: 'Breakdown' }
+  const pages: Record<string, string> = { income: 'Income', budget: 'Breakdown' }
+  // Debit, Debt and Savings became Accounts (DECISIONS.md 410).
+  if (back === 'debt' || back === 'savings' || back === 'debit') return { href: '#/more/accounts', label: 'Accounts' }
   // From an account's page under More → Accounts (DECISIONS.md 319).
   if (back && /^more\/accounts\/[0-9a-f-]{36}$/.test(back)) return { href: `#/${back}`, label: 'Account' }
   return back && pages[back] ? { href: `#/${back}`, label: pages[back] } : BUDGET_BACK
