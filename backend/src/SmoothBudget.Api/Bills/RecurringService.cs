@@ -124,9 +124,10 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
         {
             row.Name = string.IsNullOrWhiteSpace(req.Name) ? null : req.Name.Trim();
             // A bill and its line are one thing (DECISIONS.md 279): renaming the bill renames its line, when it's the
-            // line's only bill and no other line has that name.
+            // line's only bill (its old prices are part of it, 407) and no other line has that name.
             var newName = row.Name ?? series?.Name;
-            if (newName is not null && series?.CategoryId is { } lineId && detected.Count(s => s.CategoryId == lineId) == 1)
+            if (newName is not null && series?.CategoryId is { } lineId
+                && (await ItemsAsync(householdId, ct)).Count(i => !i.Dismissed && i.Dto.CategoryId == lineId) == 1)
             {
                 newName = newName.Length > 100 ? newName[..100] : newName;
                 var line = await db.Categories.SingleOrDefaultAsync(c => c.Id == lineId && c.HouseholdId == householdId && c.Type == CategoryType.FixedBill, ct);
@@ -514,7 +515,6 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
         var categories = await db.Categories.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Id, ct);
         var inLines = series.Where(s => s.CategoryId is { } c && categories.GetValueOrDefault(c)?.Type == CategoryType.FixedBill && rows.GetValueOrDefault(s.Key)?.Dismissed != true)
             .GroupBy(s => s.CategoryId!.Value).Where(g => g.Count() > 1).ToList();
-        var lineBills = new HashSet<string>();
         foreach (var line in inLines)
         {
             var newest = line.OrderByDescending(s => s.LastDate).ThenBy(s => s.Key, StringComparer.Ordinal).First();
@@ -525,7 +525,6 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             series = series.Where(s => !gone.Contains(s.Key)).Select(s => s.Key == newest.Key ? one : s).ToList();
             var had = joined.GetValueOrDefault(newest.Key);
             joined[newest.Key] = (had.Count, had.Varies || varies);
-            lineBills.Add(newest.Key);
         }
 
         // Two bills that may be one whose price changed: ask on the newer one, and hold the older one's own question.
@@ -540,6 +539,8 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             replacedBy[older.Key] = newer.Key;
         }
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.HouseholdId == householdId).ToDictionaryAsync(a => a.Id, ct);
+        var billsInLine = series.Where(s => s.CategoryId is not null && rows.GetValueOrDefault(s.Key)?.Dismissed != true)
+            .GroupBy(s => s.CategoryId!.Value).ToDictionary(g => g.Key, g => g.Count());
         var multi = series.GroupBy(s => s.MerchantKey).Where(g => g.Count() > 1 || g.Any(s => s.Key != s.MerchantKey)).Select(g => g.Key).ToHashSet();
 
         return series.Select(s =>
@@ -558,8 +559,9 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
             var cat = s.CategoryId is { } cid ? categories.GetValueOrDefault(cid) : null;
             var account = accounts.GetValueOrDefault(s.AccountId);
             var dto = new RecurringItemDto(
-                // A line's bill with its old prices in it goes by the line's name until you name it (DECISIONS.md 407).
-                s.Key, r?.Name ?? (lineBills.Contains(s.Key) ? cat?.Name : null) ?? s.Name, s.Name, (r?.Kind ?? s.Kind).ToString(), s.Frequency.ToString(), status,
+                // A line's only bill goes by the line's name, everywhere (DECISIONS.md 279, 408): they're one thing. Bills
+                // that share a line keep their own names until each gets its own line (348).
+                s.Key, (cat?.Type == CategoryType.FixedBill && billsInLine.GetValueOrDefault(cat.Id) == 1 ? cat.Name : null) ?? r?.Name ?? s.Name, s.Name, (r?.Kind ?? s.Kind).ToString(), s.Frequency.ToString(), status,
                 s.AmountCents, s.PreviousAmountCents, s.PriceChangedOn, s.MonthlyCents, s.LastDate, next, r?.DueDay, s.Occurrences,
                 // A bill on an account that's since closed is paid from what replaced it (DECISIONS.md 318).
                 account is null ? "" : AccountNames.Label(AccountNames.Successor(accounts.Values, account)),

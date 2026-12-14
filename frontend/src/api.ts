@@ -345,7 +345,7 @@ export const budgetApi = {
   /** Interest charged by a card or loan (debtId), or paid by a savings account (accountId). */
   interest: (id: string, r: { debtId?: string | null; accountId?: string | null }) =>
     request<Transaction>('POST', `/transactions/${id}/interest`, { debtId: r.debtId ?? null, accountId: r.accountId ?? null }),
-  /** "Apply to all past transactions from this merchant": the ones not confirmed yet are filed like this one. */
+  /** "Apply to all past transactions from this merchant": earlier ones not confirmed yet are filed like this one; later ones aren't touched. */
   applyToMerchant: (id: string) => request<{ applied: number }>('POST', `/transactions/${id}/apply-to-merchant`),
   context: (id: string) => request<TransactionContext>('GET', `/transactions/${id}/context`),
   confirmGuesses: (ids: string[]) => request<{ confirmed: number }>('POST', '/transactions/review/confirm', { ids }),
@@ -454,7 +454,7 @@ export const budgetSummaryApi = {
   get: () => request<BudgetSummary>('GET', '/budget/summary'),
   /** A category's spending in each of the last six budget months and this one so far (DECISIONS.md 222). */
   history: (categoryId: string) =>
-    request<{ months: CategoryMonth[]; unsqueezedCents: number | null }>('GET', `/budget/categories/${categoryId}/history`),
+    request<{ months: CategoryMonth[]; unsqueezedCents: number | null; medianCents?: number | null; medianMonths?: number }>('GET', `/budget/categories/${categoryId}/history`),
 }
 
 export interface CategoryMonth {
@@ -696,6 +696,8 @@ export const budgetEditApi = {
 
 /** A card, loan or savings account in Budget settings → Extra money (DECISIONS.md 344). */
 export interface ExtraAccount {
+  /** An amount you set (DECISIONS.md 409): what it gets each month, with no percent. Null when it shares the extra money. */
+  setAmountCents?: number | null
   id: string
   name: string
   kind: 'Card' | 'Loan' | 'Savings'

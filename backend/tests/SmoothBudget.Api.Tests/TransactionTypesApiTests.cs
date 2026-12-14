@@ -133,12 +133,15 @@ public class TransactionTypesApiTests(TestApp app) : IClassFixture<TestApp>
             "11/12/2026,11/13/2026,CORNER CAFE 12,Shopping,Sale,-7.00,");
         var categories = (await c.GetFromJsonAsync<List<CategoryDto>>("/api/budget/categories", Json))!;
         var dining = categories.First(x => x.Name is "Dining" or "Restaurants" or "Eating out" or "Groceries").Id;
-        var all = await All(c);
-        await c.PatchAsJsonAsync($"/api/transactions/{all[0].Id}", new UpdateTransactionRequest(dining, false, null), Json);
+        // The middle one: only the one before it follows (DECISIONS.md 408); the later one still comes to Review.
+        var all = (await All(c)).OrderBy(t => t.Date).ToList();
+        await c.PatchAsJsonAsync($"/api/transactions/{all[1].Id}", new UpdateTransactionRequest(dining, false, null), Json);
 
-        var res = await c.PostAsync($"/api/transactions/{all[0].Id}/apply-to-merchant", null);
-        Assert.Equal(2, (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32());
-        Assert.All(await All(c), t => Assert.Equal((dining, "User", false), (t.CategoryId!.Value, t.CategorySource, t.NeedsReview)));
+        var res = await c.PostAsync($"/api/transactions/{all[1].Id}/apply-to-merchant", null);
+        Assert.Equal(1, (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("applied").GetInt32());
+        var after = (await All(c)).ToDictionary(t => t.Id);
+        Assert.All(all.Take(2), t => Assert.Equal((dining, "User", false), (after[t.Id].CategoryId!.Value, after[t.Id].CategorySource, after[t.Id].NeedsReview)));
+        Assert.Equal((true, false), (after[all[2].Id].NeedsReview, after[all[2].Id].CategorySource == "User"));
     }
 
     [Fact]

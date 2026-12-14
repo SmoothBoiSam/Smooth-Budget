@@ -163,6 +163,8 @@ public class BudgetMonthApiTests(TestApp app) : IClassFixture<TestApp>
         var h = (await client.GetFromJsonAsync<CategoryHistoryDto>($"/api/budget/categories/{groceries.Id}/history", Json))!;
         Assert.Equal([(new DateOnly(2026, 10, 1), 400_00L, false), (new DateOnly(2026, 11, 1), 980_00L, false), (new DateOnly(2026, 12, 1), 0L, true)],
             h.Months.Select(m => (m.Month, m.SpentCents, m.Current)));
+        // The median the budget plans from, for the category's top card (DECISIONS.md 408).
+        Assert.Equal((690_00L, 2), (h.MedianCents, h.MedianMonths));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/budget/categories/{Guid.NewGuid()}/history")).StatusCode);
     }
 

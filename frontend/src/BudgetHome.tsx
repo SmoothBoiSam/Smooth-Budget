@@ -48,7 +48,8 @@ function useShownLeft(s: HomeSummary) {
   const adjusted = s.safeToSpend ?? null
   const [target, total, status] = [adjusted ? adjusted.safeCents : s.leftToSpendCents, s.totalVariableLimitCents, s.status]
   const left = Math.round(useTween(target, intro ? 900 : 500, intro ? 0 : target))
-  const share = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0
+  // Below zero, the ring is full and red, and the number is how far over (DECISIONS.md 408).
+  const share = left < 0 ? 1 : total > 0 ? Math.max(0, Math.min(1, left / total)) : 0
   // While it's Safe to Spend, Left to Spend shows behind it as a grey ghost ring (DECISIONS.md 284).
   const ghost = adjusted && total > 0 ? Math.max(0, Math.min(1, s.leftToSpendCents / total)) : 0
   // At rest it's the server's status (the month's, so not while adjusted); on the way there, the same lines applied to the number shown.
@@ -438,11 +439,12 @@ export function MiniRing({ s }: { s: HomeSummary }) {
   const left = s.safeToSpend ? s.safeToSpend.safeCents : s.leftToSpendCents
   const total = s.totalVariableLimitCents
   const level = !s.safeToSpend ? (s.status === 'overspent' ? 'over' : s.status === 'low' ? 'near-zero' : levelAt(left, total)) : levelAt(left, total)
-  const share = total > 0 ? Math.max(0, Math.min(1, left / total)) : 0
+  const share = left < 0 ? 1 : total > 0 ? Math.max(0, Math.min(1, left / total)) : 0
   const color = level === 'plenty' ? 'good' : level === 'getting-low' ? 'gold' : 'danger'
   const r = 42
   const arc = 2 * Math.PI * r * 0.75
-  const amount = formatCents(Math.abs(left))
+  // Like the big ring (DECISIONS.md 408): below zero it's full and red, with the amount over as a negative number.
+  const amount = formatCents(left)
   return (
     <div className="relative mx-auto grid aspect-square w-full max-w-36 place-items-center">
       <svg viewBox="0 0 100 100" aria-hidden className="absolute inset-0 size-full">
@@ -455,7 +457,7 @@ export function MiniRing({ s }: { s: HomeSummary }) {
       </svg>
       <div className="relative text-center">
         <p className={`font-bold leading-tight tracking-tight whitespace-nowrap tabular-nums ${amount.length > 8 ? 'text-base' : 'text-xl'}`}>{amount}</p>
-        <p className="text-[11px] text-ink-soft">{left < 0 ? 'over this month' : s.safeToSpend ? 'safe to spend' : 'left to spend'}</p>
+        <p className="text-[11px] text-ink-soft">{s.safeToSpend ? 'safe to spend' : 'left to spend'}</p>
       </div>
     </div>
   )
@@ -661,6 +663,16 @@ function Summary({ summary: s, stale, footer }: { summary: HomeSummary; stale: b
         </ul>
       )}
 
+    </>
+  )
+}
+
+/**
+ * The Month overview card (DECISIONS.md 286), at the top of Breakdown since 408: the month's math, the bank check when
+ * the budget couldn't fit the accounts, and the next payday.
+ */
+export function MonthOverviewCard({ s }: { s: HomeSummary }) {
+  return (
       <Card title="Month overview">
         <div className="px-5 py-4">
         {s.overview && <MonthOverviewLines o={s.overview} />}
@@ -688,6 +700,5 @@ function Summary({ summary: s, stale, footer }: { summary: HomeSummary; stale: b
         )}
         </div>
       </Card>
-    </>
   )
 }

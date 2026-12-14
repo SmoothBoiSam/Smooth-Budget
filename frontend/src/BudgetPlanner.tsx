@@ -222,36 +222,15 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
 }
 
 /**
- * With the automatic budget on: how this month's budget is built, read-only (there's nothing to confirm). The month's
- * money in, planned and any shortfall are in the one card above it (<paramref name="top"/>, DECISIONS.md 168).
+ * With the automatic budget on: what's above it (<paramref name="top"/>: adding a spending category, DECISIONS.md 408) and
+ * the switch to turn it off. There's nothing to confirm.
  */
-function AutomaticView({ p, top, busy, error, onTurnOff }: { p: GeneratorProposal; top: ReactNode; busy: boolean; error: string | null; onTurnOff: () => void }) {
+function AutomaticView({ top, busy, error, onTurnOff }: { p: GeneratorProposal; top: ReactNode; busy: boolean; error: string | null; onTurnOff: () => void }) {
   // The off switch has extra room above it, apart from the budget, and the usual gap below (DECISIONS.md 299).
   return (
     <div>
+      {/* Each line's amount and why are on Breakdown and the line's own page now (DECISIONS.md 408), not listed again here. */}
       {top}
-      {groups.map((g) => {
-        const rows = p.categories.filter((c) => listedType(c) === g.type)
-        if (rows.length === 0) return null
-        return (
-          <section key={g.type} className="mt-6" aria-labelledby={`auto-${g.type}`}>
-            <h2 id={`auto-${g.type}`} className="px-1 text-sm font-semibold text-ink-soft">
-              {g.label}
-            </h2>
-            <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
-              {rows.map((c) => (
-                <li key={c.categoryId} className="px-4 py-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCents(c.proposedCents)}</span>
-                  </div>
-                  <p className="mt-1 text-xs text-ink-soft">{c.explanation}</p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )
-      })}
       {error && (
         <p role="alert" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">
           {error}

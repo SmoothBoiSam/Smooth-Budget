@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import CategoryHistory from './CategoryHistory'
+import CategoryHistory, { type HistoryFacts } from './CategoryHistory'
+import { MonthOverviewCard } from './BudgetHome'
 import {
   ApiError,
+  api,
+  type HomeSummary,
   budgetApi,
   budgetEditApi,
   type Account,
@@ -11,8 +14,6 @@ import {
   type BudgetGroup,
   type BudgetSummary,
   type Category,
-  type ContributionStatus,
-  type LastMonth,
   type RecurringItem,
   type SearchFilters,
   recurringApi,
@@ -20,7 +21,7 @@ import {
   listedType,
 } from './api'
 import { useRemembered, useResume } from './offline'
-import { Caret, DateField, ErrorNotice, GearLink, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { Caret, DateField, ErrorNotice, GearLink, headerActionCls, Loading, Notice, Page, PageHeader, smallBtn } from './ui'
 import { BUDGET_BACK } from './nav'
 import BudgetPlanner from './BudgetPlanner'
 import ExtraMoney from './ExtraMoney'
@@ -28,7 +29,6 @@ import CategoryEditSheet from './CategoryEditSheet'
 import { ArchivedCategories, ResetCategories, UnusedCategories } from './CategoryTools'
 import BillSheet from './BillSheet'
 import { formatCents, formatDay, formatSigned, ordinal, parseDollars, titleCase, spendingBar, isMaxed } from './format'
-import { weekday } from './paycheck'
 import { TransactionEditSheet } from './ReviewScreen'
 
 // Sub-views of the Budget tab, from the URL hash:
@@ -54,6 +54,10 @@ function viewFromHash(): View {
 export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }: { demo?: boolean; onChanged: () => void; onSignedOut: () => void }) {
   const [view, setView] = useState<View>(viewFromHash)
   const [summary, setSummary] = useState<BudgetSummary | null>(null)
+  // For the Month overview at the top (DECISIONS.md 408).
+  const [home, setHome] = useState<HomeSummary | null>(null)
+  // The open category's median and squeeze, from its history (DECISIONS.md 408).
+  const [facts, setFacts] = useState<HistoryFacts | null>(null)
   const [month, setMonth] = useState<Transaction[]>([])
   const [bills, setBills] = useState<RecurringItem[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -80,13 +84,15 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
 
   const load = useCallback(async () => {
     try {
-      const [s, m, c, rec] = await Promise.all([
+      const [s, m, c, rec, h] = await Promise.all([
         budgetSummaryApi.get(),
         budgetApi.monthTransactions(),
         budgetApi.categories(),
         recurringApi.summary().catch(() => null), // the bill list is extra: the budget still shows without it
+        api.homeSummary().catch(() => null), // so is the Month overview
       ])
       setSummary(s)
+      setHome(h)
       setMonth(m.items)
       setBills(rec?.items ?? [])
       setCategories(c)
@@ -111,14 +117,6 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
     void load()
   }
 
-  async function act(action: () => Promise<unknown>, message: string) {
-    try {
-      await action()
-      saved(message)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong.')
-    }
-  }
 
   /** Moves a category one place up or down within its group, keeping every other category's order. */
   // Reorder in the edit pop-up: says where it is now, since the list behind the pop-up is hidden (DECISIONS.md 254).
@@ -182,25 +180,19 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
       {!summary && !error && <Loading shape="list" />}
 
       {summary && view.kind === 'overview' && (
-        <Overview summary={summary} bills={bills} onAdd={() => setEditing(null)} onDone={saved} />
+        <Overview summary={summary} home={home} bills={bills} onDone={saved} />
       )}
 
-      {/* Budget settings (DECISIONS.md 168): one card for this month, then the planner. With the automatic budget off,
-          the planner's own income fields do that job. */}
       {/* Extra money first: Debt and Savings link here (DECISIONS.md 344). */}
       {view.kind === 'plan' && <ExtraMoney />}
       {view.kind === 'plan' && (
         <BudgetPlanner
-          top={() =>
-            summary && (
-              <IncomeCard
-                summary={summary}
-                onIncome={(income, partner, automatic) =>
-                  act(() => budgetEditApi.setIncome(income, partner, automatic), automatic ? 'Income follows your paycheck forecast again.' : 'Expected income updated.')
-                }
-              />
-            )
-          }
+          top={() => (
+            // Adding a spending category lives here, under Extra money (DECISIONS.md 408).
+            <button type="button" onClick={() => setEditing(null)} className="neu-sm mt-6 w-full rounded-2xl py-2.5 text-center text-sm font-semibold">
+              + Add a Spending Category
+            </button>
+          )}
           onApplied={(message) => {
             window.location.hash = '#/budget'
             saved(message)
@@ -220,12 +212,13 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
               bill, to change its name, due day and the rest. */}
           <CategoryHeader
             line={line}
+            facts={facts}
             bill={line.type === 'FixedBill' ? lineBill(bills, line.id) : null}
             month={summary.budgetMonth}
             today={summary.today}
             onOpenBill={setBill}
           />
-          <CategoryMonths key={line.id} line={line} month={month} onSelect={setSelected} onError={searchFailed} />
+          <CategoryMonths key={line.id} line={line} month={month} onSelect={setSelected} onError={searchFailed} onFacts={setFacts} />
         </>
       )}
       {summary && view.kind === 'category' && !line && (
@@ -280,13 +273,13 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
 
 function Overview({
   summary: s,
+  home,
   bills,
-  onAdd,
   onDone,
 }: {
   summary: BudgetSummary
+  home: HomeSummary | null
   bills: RecurringItem[]
-  onAdd: () => void
   onDone: (message: string) => void
 }) {
   // Home has Left to Spend and the month's numbers; here it's just the categories (DECISIONS.md 281).
@@ -294,10 +287,8 @@ function Overview({
   const short = Math.max(s.overplannedCents, trimmed ? s.auto!.shortCents : 0)
   return (
     <>
-      {/* Adding a category sits right under the month, full width; Budget settings is the gear up top (DECISIONS.md 169, 187, 299). */}
-      <button type="button" onClick={onAdd} className="neu-sm mt-4 w-full rounded-2xl py-2.5 text-center text-sm font-semibold">
-        + Add a Spending Category
-      </button>
+      {/* The Month overview first (DECISIONS.md 408, moved from Budget's home); adding a category is in Budget settings. */}
+      {home?.overview && <MonthOverviewCard s={home} />}
 
       {short > 0 && (
         <div className="mt-5 space-y-3">
@@ -310,8 +301,6 @@ function Overview({
         </div>
       )}
 
-      {s.lastMonth && <LastMonthCard last={s.lastMonth} />}
-      {(s.lastMonth || s.budgetMonth.usualStart) && <ThisMonthCard s={s} />}
 
       {/* What needs a category or a confirmation is on the Review tab's badge, not here (DECISIONS.md 171). */}
       {s.auto && !s.auto.on && <AutoBudgetOff />}
@@ -412,7 +401,18 @@ function billStatus(b: RecurringItem, month: { start: string; end: string }, tod
           : [`Next ${formatDay(b.nextExpected)}`, 'text-ink-faint']
 }
 
-function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; spending: boolean; status?: [string, string] | null }) {
+function CategoryRow({
+  line: c,
+  spending,
+  status,
+  detail = false,
+}: {
+  line: BudgetCategoryLine
+  spending: boolean
+  status?: [string, string] | null
+  /** On the category's own page: card spending gets its own line (DECISIONS.md 408); in the list the bar's grey part is enough. */
+  detail?: boolean
+}) {
   // Spending left on a card (Payback off, DECISIONS.md 397): a grey part after what counts. When the two together pass the
   // limit (or there's no limit), the bar is all of it, so the grey part still shows on a maxed or $0 line (404).
   const kept = Math.max(0, c.cardKeptCents ?? 0)
@@ -461,11 +461,7 @@ function CategoryRow({ line: c, spending, status }: { line: BudgetCategoryLine; 
         </p>
       )}
       {c.heldNote && <p className="mt-0.5 text-xs text-ink-soft">{c.heldNote}</p>}
-      {kept > 0 && (
-        <p className="mt-0.5 text-xs tabular-nums text-ink-soft">
-          Plus {formatCents(kept)} left on a card <span className="text-ink-faint">· not counted</span>
-        </p>
-      )}
+      {detail && kept > 0 && <p className="mt-0.5 text-xs tabular-nums text-ink-soft">{formatCents(kept)} on Credit Cards</p>}
     </>
   )
 }
@@ -515,7 +511,8 @@ function RemainingLabel({ line: c, spending }: { line: BudgetCategoryLine; spend
       <span className="shrink-0 text-sm tabular-nums text-ink-soft">{formatCents(c.remainingCents)} to go</span>
     )
   return (
-    <span className={`shrink-0 text-sm font-semibold tabular-nums ${c.health === 'low' ? 'text-gold-ink' : 'text-good'}`}>
+    // Green is money you have; $0 left is grey (DECISIONS.md 408).
+    <span className={`shrink-0 text-sm font-semibold tabular-nums ${c.remainingCents === 0 ? 'text-ink-faint' : c.health === 'low' ? 'text-gold-ink' : 'text-good'}`}>
       {formatCents(c.remainingCents)} left
     </span>
   )
@@ -523,27 +520,37 @@ function RemainingLabel({ line: c, spending }: { line: BudgetCategoryLine; spend
 
 function CategoryHeader({
   line: c,
+  facts,
   bill,
   month,
   today,
   onOpenBill,
 }: {
   line: BudgetCategoryLine
+  facts: HistoryFacts | null
   bill: RecurringItem | null
   month: { start: string; end: string }
   today: string
   onOpenBill: (b: RecurringItem) => void
 }) {
   const spending = c.type === 'Variable'
+  // A spending category's median and how much the automatic budget squeezed it this month (DECISIONS.md 408).
+  const squeezed = facts?.unsqueezedCents != null && facts.unsqueezedCents > c.limitCents ? facts.unsqueezedCents - c.limitCents : 0
   if (!bill)
     return (
       <section className="mt-4 rounded-3xl neu p-4">
-        <CategoryRow line={c} spending={spending} />
+        <CategoryRow line={c} spending={spending} detail />
+        {spending && facts?.medianCents != null && (
+          <p className="mt-0.5 text-xs tabular-nums text-ink-soft">
+            {facts.medianMonths}-month median • {formatCents(facts.medianCents)}
+          </p>
+        )}
+        {spending && squeezed > 0 && <p className="mt-0.5 text-xs tabular-nums text-ink-soft">Squeezed by {formatCents(squeezed)}</p>}
       </section>
     )
   return (
     <button type="button" onClick={() => onOpenBill(bill)} aria-label={`${c.name}: bill details`} className="mt-4 block w-full rounded-3xl neu p-4 text-left">
-      <CategoryRow line={c} spending={spending} status={billStatus(bill, month, today)} />
+      <CategoryRow line={c} spending={spending} status={billStatus(bill, month, today)} detail />
     </button>
   )
 }
@@ -917,11 +924,13 @@ function CategoryMonths({
   month,
   onSelect,
   onError,
+  onFacts,
 }: {
   line: BudgetCategoryLine
   month: Transaction[]
   onSelect: (t: Transaction) => void
   onError: (e: unknown) => void
+  onFacts: (f: HistoryFacts) => void
 }) {
   const [picked, setPicked] = useState<CategoryMonth | null>(null)
   const [earlier, setEarlier] = useState<{ key: string; items: Transaction[] } | null>(null)
@@ -942,7 +951,7 @@ function CategoryMonths({
 
   return (
     <>
-      <CategoryHistory categoryId={line.id} limitCents={line.limitCents} spending={line.type === 'Variable'} onPick={setPicked} />
+      <CategoryHistory categoryId={line.id} limitCents={line.limitCents} spending={line.type === 'Variable'} onPick={setPicked} onFacts={onFacts} />
       {label && <h2 className="mt-5 px-1 text-sm font-semibold text-ink-soft">{label}</h2>}
       {items === null ? (
         <p className="mt-4 px-1 text-sm text-ink-soft">Loading {label}…</p>
@@ -1012,97 +1021,6 @@ function Tag({ t }: { t: Transaction }) {
  * into this month as "Carried over". Until it closes (a few days after it ends, or "Close now"),
  * late transactions can still change it.
  */
-function LastMonthCard({ last }: { last: LastMonth }) {
-  const pending = last.sweeps.filter((s) => !s.done)
-  return (
-    <section aria-labelledby="last-h" className="mt-4 rounded-3xl neu p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="last-h" className="text-sm font-semibold">
-          {last.month.label}
-        </h2>
-        {/* It closes on its own after a few days, so late transactions still count (DECISIONS.md 149). */}
-        <span className="text-xs text-ink-soft">{last.closed ? 'Closed' : `Closes on its own ${formatDay(last.closesOn)}`}</span>
-      </div>
-
-      {last.deficitCents > 0 ? (
-        <p className="mt-1 text-sm">
-          Ended <span className="font-semibold tabular-nums text-danger">{formatCents(last.deficitCents)} over</span>. That's carried into this
-          month and comes out of Left to Spend.
-        </p>
-      ) : last.surplusCents > 0 ? (
-        <p className="mt-1 text-sm">
-          Ended <span className="font-semibold tabular-nums text-good">{formatCents(last.surplusCents)} under</span>. Leftover money
-          isn't added to this month.
-          {pending.length > 0 && (
-            <>
-              {' '}
-              <a href="#/tasks/payday" className={`${smallBtn} py-1! text-accent`}>
-                Where to send it: Pay period tasks
-              </a>
-            </>
-          )}
-        </p>
-      ) : (
-        <p className="mt-1 text-sm">Ended exactly on budget.</p>
-      )}
-      {/* How the end figure was reached, from the API's own numbers, so nothing in it is a mystery. */}
-      <dl className="mt-2 space-y-0.5 text-xs text-ink-soft">
-        {(
-          [
-            ['Left in spending categories', last.totalUnspentCents, 1],
-            ['Over in spending categories', last.totalOverspentCents, -1],
-            ['Carried in from the month before', last.carriedInDeficitCents, -1],
-            ['Money from friends that didn’t come', last.partnerShortfallCents ?? 0, -1],
-            ['Spending not filed in a category', last.unfiledSpendingCents ?? 0, -1],
-            ['Planned beyond the month’s money', last.overplannedCents ?? 0, -1],
-          ] as const
-        )
-          .filter(([, cents]) => cents > 0)
-          .map(([label, cents, sign]) => (
-            <div key={label} className="flex justify-between gap-3">
-              <dt>{label}</dt>
-              <dd className="tabular-nums">
-                {sign < 0 ? '−' : '+'}
-                {formatCents(cents)}
-              </dd>
-            </div>
-          ))}
-      </dl>
-    </section>
-  )
-}
-
-/**
- * The month you're in, under the one that ended (DECISIONS.md 383): its days, when it started (and that it started early,
- * when a paycheck landed before its usual day), and what's left to spend in it.
- */
-function ThisMonthCard({ s }: { s: BudgetSummary }) {
-  const m = s.budgetMonth
-  return (
-    <section aria-labelledby="this-h" className="mt-4 rounded-3xl neu p-4">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 id="this-h" className="text-sm font-semibold">
-          {m.label}
-        </h2>
-        <span className="text-xs text-ink-soft">
-          {formatDay(m.start)} – {formatDay(m.end)}
-        </span>
-      </div>
-      <p className="mt-1 text-sm">
-        {m.usualStart ? (
-          <>
-            Started {weekday(m.start)}, when your paycheck landed early. It usually starts {weekday(m.usualStart)}.
-          </>
-        ) : (
-          <>Started {weekday(m.start)}.</>
-        )}{' '}
-        <span className="font-semibold tabular-nums">{formatCents(Math.max(0, s.leftToSpendCents))}</span> left to spend, {s.daysRemaining}{' '}
-        {s.daysRemaining === 1 ? 'day' : 'days'} to go.
-      </p>
-    </section>
-  )
-}
-
 /** On the Budget tab when the automatic budget is off. Its last change and any shortfall are in Budget settings. */
 function AutoBudgetOff() {
   return (
@@ -1114,133 +1032,3 @@ function AutoBudgetOff() {
   )
 }
 
-/**
- * Budget settings' one card (DECISIONS.md 168, 299): this month's income and partner money, money in vs planned, and any
- * shortfall, once.
- */
-function IncomeCard({
-  summary: s,
-  onIncome,
-}: {
-  summary: BudgetSummary
-  onIncome: (income: number, partner: number, automatic?: boolean) => void
-}) {
-  const over = s.unallocatedCents < 0
-  const first = s.partnerName
-  const partnerLabel = first ? `From ${first}` : 'From friends'
-  const fixed = s.contributions ?? []
-  const a = s.auto
-  const moneyIn = s.incomeExpectedCents + s.partnerExpectedCents
-  const short = a?.on ? a.shortCents : Math.max(0, -s.unallocatedCents)
-
-  return (
-    <section aria-labelledby="income-h" className="mt-4 rounded-3xl neu p-4">
-      {/* No Edit income button (DECISIONS.md 300): income comes from the paychecks. */}
-      <h2 id="income-h" className="text-sm font-semibold">
-        This month
-      </h2>
-      {a?.on && (
-        <p className="mt-1 text-xs text-ink-soft">
-          Updates itself as your pay, bills and spending change. Limits you set yourself stay.
-        </p>
-      )}
-
-          <dl className="mt-3 space-y-1 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-soft">Your income</dt>
-              <dd className="tabular-nums">
-                {formatCents(s.incomeExpectedCents)} <span className="text-xs text-ink-soft">· {formatCents(s.incomeReceivedCents)} in so far</span>
-              </dd>
-            </div>
-            {/* No note on where the income comes from or the last change (DECISIONS.md 299): only the way back to paychecks. */}
-            {s.auto?.on && s.auto.incomeSetByYou && (
-              <p className="text-xs text-ink-soft">
-                You set this.{' '}
-                <button type="button" onClick={() => onIncome(0, s.partnerExpectedCents, true)} className={`${smallBtnOn} py-1!`}>
-                  Use your paychecks instead
-                </button>
-              </p>
-            )}
-            {fixed.length === 0 ? (
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-soft">{partnerLabel}</dt>
-              <dd className="tabular-nums">
-                {formatCents(s.partnerExpectedCents)} <span className="text-xs text-ink-soft">· {formatCents(s.partnerReceivedCents)} in so far</span>
-              </dd>
-            </div>
-            ) : (
-              fixed.map((f) => <ContributionRow key={f.arrangementId} f={f} who={f.friendName ?? 'Your friend'} />)
-            )}
-          </dl>
-          <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-xl neu-inset p-2">
-              <dt className="text-xs text-ink-soft">Money in</dt>
-              <dd className="text-sm font-semibold tabular-nums">{formatCents(moneyIn)}</dd>
-            </div>
-            <div className="rounded-xl neu-inset p-2">
-              <dt className="text-xs text-ink-soft">Planned</dt>
-              <dd className="text-sm font-semibold tabular-nums">{formatCents(s.plannedCents)}</dd>
-            </div>
-            <div className={`rounded-xl p-2 ${over ? 'neu-inset' : 'neu-inset'}`}>
-              <dt className="text-xs text-ink-soft">{over ? 'Short' : 'Unallocated'}</dt>
-              <dd className={`text-sm font-semibold tabular-nums ${over ? 'text-danger' : ''}`}>{formatCents(Math.abs(s.unallocatedCents))}</dd>
-            </div>
-          </dl>
-          {/* Fitted to the bank too (DECISIONS.md 233): what the accounts can't cover stays out of the plan. */}
-          {a?.on && a.heldBackCents > 0 && (
-            <p className="mt-3 rounded-lg neu-inset px-3 py-2 text-xs text-ink-soft">
-              <span className="font-semibold tabular-nums">{formatCents(a.heldBackCents)}</span> of the month’s money is left out of the plan: your accounts can’t
-              cover it this month, usually card charges from last month that this month’s pay still has to pay off. So the plan never spends more than
-              you’ll have.
-            </p>
-          )}
-          {short > 0 && (
-            <p role="alert" className="mt-3 rounded-lg neu-inset px-3 py-2 text-xs text-danger">
-              {a?.on
-                ? `Even with spending squeezed as far as it sensibly goes, this month is ${formatCents(short)} short. Bills and minimums come first; the rest has to come from savings or extra pay.`
-                : `This month plans ${formatCents(short)} more than comes in.`}
-            </p>
-          )}
-          {!s.partnerName && (
-            <p className="mt-2 text-xs text-ink-soft">
-              <a href="#/friends" className={`${smallBtn} py-1! text-accent`}>
-                Add a friend’s name on their transfers
-              </a>{' '}
-              to track what they send apart from your income.
-            </p>
-          )}
-    </section>
-  )
-}
-
-
-/** A fixed contribution this month (SPEC section 3): expected until her window passes, then received, short, or late. */
-function ContributionRow({ f, who }: { f: ContributionStatus; who: string }) {
-  const note =
-    f.state === 'received'
-      ? { text: 'received', cls: 'text-good' }
-      : f.state === 'expected'
-        ? { text: `expected by ${formatDay(f.windowEnd)}`, cls: 'text-ink-soft' }
-        : f.state === 'late'
-          ? { text: 'late: Left to Spend counts without it', cls: 'font-medium text-danger' }
-          : {
-              text: `${formatCents(f.receivedCents)} came, not ${formatCents(f.expectedCents)}${f.shortfallCents > 0 ? ': Left to Spend counts without the rest' : ''}`,
-              cls: 'font-medium text-gold-ink',
-            }
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-ink-soft">
-        {who} toward {f.categoryName}
-      </dt>
-      <dd className="text-right tabular-nums">
-        {formatCents(f.expectedCents)} <span className={`block text-xs ${note.cls}`}>{note.text}</span>
-        {f.state !== 'received' && (
-          // Sent before the budget month started? Their friend page can count it here (DECISIONS.md 166).
-          <a href={f.friendId ? `#/friends/${f.friendId}` : '#/friends'} className="block text-xs font-medium text-accent">
-            Sent early? ›
-          </a>
-        )}
-      </dd>
-    </div>
-  )
-}

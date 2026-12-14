@@ -900,13 +900,13 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Checking can spare $1,000 of the $1,200: Left to Spend counts money that isn't there yet, so it's capped.
         Assert.Equal((new DateOnly(2026, 11, 23), 6, 1_000_00L), Warn(1_000_00) is { } w ? (w.PayDate, w.Days, w.SafeCents) : default);
-        Assert.Equal(0, Warn(-50_00)!.SafeCents); // already short: nothing is safe
+        Assert.Equal(-50_00, Warn(-50_00)!.SafeCents); // already short: that much over (DECISIONS.md 408)
         // Checking covers it: nothing to show.
         Assert.Null(Warn(5_000_00)); // plenty in checking
         Assert.Null(Warn(1_195_00)); // a few dollars under Left to Spend isn't worth a warning
         Assert.Null(Warn(null)); // checking not bank-synced: can't tell
         Assert.Null(Warn(200_00, left: 0)); // nothing left to spend anyway
-        Assert.Equal(0, Warn(-50_00, left: 0)!.SafeCents); // but checking already short still warns (275)
+        Assert.Equal(-50_00, Warn(-50_00, left: 0)!.SafeCents); // but checking already short still warns (275)
         Assert.Equal(200_00, Warn(200_00, nextIn: 25)!.SafeCents); // payday after the month ends counts too (275)
         Assert.Null(Warn(1_500_00, nextIn: 25));
 
@@ -1028,8 +1028,9 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         (await c.PutAsJsonAsync($"/api/accounts/{checkingId}/nickname", new { nickname = "" }, Json)).EnsureSuccessStatusCode();
         Assert.Equal("Test Checking ••1111", (await Keep()).Destination);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/accounts/{checkingId}/nickname", new { nickname = new string('x', 41) }, Json)).StatusCode);
-        // Home's one warning shows (DECISIONS.md 275): nothing is safe to spend until payday, even with nothing left to spend.
-        Assert.Equal(0L, (await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.SafeToSpend!.SafeCents);
+        // Home's one warning shows (DECISIONS.md 275), even with nothing left to spend: checking is short, so Safe to Spend is
+        // below zero by that much (408).
+        Assert.True((await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.SafeToSpend!.SafeCents < 0);
     }
 
     [Fact]

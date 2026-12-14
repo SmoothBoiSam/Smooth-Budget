@@ -105,6 +105,24 @@ public class MonthlyAmountsTests
     }
 
     [Fact]
+    public void An_amount_you_set_takes_its_account_out_of_your_percentages()
+    {
+        // DECISIONS.md 409: savings at 5% with $60 a month set gets the $60 and no share; the cards' 95% becomes 100%.
+        var visa = Card("Visa", 2_000_00, 2499, percent: 57);
+        var master = Card("Master", 1_000_00, 1999, percent: 38);
+        var saving = Savings("Savings", typed: 60_00, percent: 5);
+        Assert.Equal([(visa.Id, 60), (master.Id, 40)], MonthlyAmounts.Percents([visa, master, saving], auto: false).Select(x => (x.Id, x.Percent)));
+        var r = MonthlyAmounts.Plan(1_050_00, [visa, master, saving], autoPercents: false);
+        var s = r.Accounts.Single(a => a.Id == saving.Id);
+        Assert.Equal((60_00L, 0L), (s.PlannedCents, s.ExtraCents));
+        Assert.Equal(1_050_00 - 60_00 - 50_00, r.Accounts.Where(a => a.Id != saving.Id).Sum(a => a.ExtraCents)); // after the two $25 minimums
+
+        // With every account set, the percentages are shared by all of them again.
+        var all = MonthlyAmounts.Percents([visa with { TypedCents = 10_00 }, saving], auto: false);
+        Assert.Equal([(visa.Id, 92), (saving.Id, 8)], all.Select(x => (x.Id, x.Percent)));
+    }
+
+    [Fact]
     public void A_paid_off_cards_percent_is_shared_by_the_others()
     {
         var paid = Card("Paid", 0, percent: 50);

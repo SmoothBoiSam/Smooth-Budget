@@ -69,7 +69,8 @@ public record OverviewLineDto(string Key, string Label, long LimitCents, long Sp
 /// Safe to Spend (DECISIONS.md 276): Left to Spend is more than checking can cover until the next payday, so Home shows
 /// this instead.
 /// </summary>
-/// <param name="SafeCents">What checking can spare before payday: the most to spend until then (never below zero).</param>
+/// <param name="SafeCents">What checking can spare before payday: the most to spend until then. Below zero when checking
+/// is short of what has to go out before then (DECISIONS.md 408): that much is overspent.</param>
 /// <param name="Until">The first money still to land (DECISIONS.md 277): "payday Dec 4", "Bonus lands Nov 24", "Jane sends $800.00".</param>
 /// <param name="UntilDate">The day it's due: Home's ring says just "until Nov 24" (DECISIONS.md 292).</param>
 public record SafeToSpendDto(DateOnly PayDate, int Days, long SafeCents, string Until, DateOnly UntilDate);
@@ -344,7 +345,7 @@ public class HomeSummaryService(CurrentMonthLoader loader, TimeProvider clock, B
         if (spare >= 0 && (r.LeftToSpendCents <= 0 || spare > r.LeftToSpendCents - SafeToSpendMinGapCents)) return null;
         // Until the first money still to land: a bonus or a friend's part before payday, or else payday (277).
         var first = checks[i].Plan?.Coming?.FirstOrDefault(x => x.Date < pay);
-        return new SafeToSpendDto(pay, days, Math.Max(0, spare), first?.Label ?? $"payday {pay:MMM d}", first?.Date ?? pay);
+        return new SafeToSpendDto(pay, days, spare, first?.Label ?? $"payday {pay:MMM d}", first?.Date ?? pay);
     }
 
     /// <summary>The spending categories as the Budget tab shows them (its calculator), in your budget's order.</summary>

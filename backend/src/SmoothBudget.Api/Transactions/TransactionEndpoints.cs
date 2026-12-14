@@ -347,6 +347,8 @@ public static partial class TransactionEndpoints
 
         // "Apply to all past transactions from this merchant" (DECISIONS.md 259): every other one from the same merchant, the
         // same way in or out, that you haven't settled yourself, is filed the way you just filed this one. Not for transfers.
+        // Only ones from before this one's day (DECISIONS.md 408): it's a one-time cleanup of the past, never a rule, so
+        // later charges from the merchant still come to Review on their own.
         group.MapPost("/transactions/{id:guid}/apply-to-merchant", async (Guid id, HttpContext ctx, AppDbContext db, CategorizationService categorization,
             Payday.PaydayService payday, Bills.RecurringService recurring, CancellationToken ct) =>
         {
@@ -356,7 +358,7 @@ public static partial class TransactionEndpoints
             if (t.IsTransfer || t.CategorySource != CategorySource.User) return Results.Ok(new { applied = 0 });
             var moneyIn = t.AmountCents < 0;
             var others = await db.Transactions
-                .Where(x => x.HouseholdId == householdId && x.Id != t.Id && x.Merchant == t.Merchant && (x.AmountCents < 0) == moneyIn
+                .Where(x => x.HouseholdId == householdId && x.Id != t.Id && x.Merchant == t.Merchant && x.Date < t.Date && (x.AmountCents < 0) == moneyIn
                             && x.CategorySource != CategorySource.User && x.CategorySource != CategorySource.BestGuess)
                 .ToListAsync(ct);
             foreach (var x in others)

@@ -160,15 +160,16 @@ public static class MonthlyAmounts
     /// The percentages the set-aside money is shared by, adding up to 100. Yours, when set (cards and loans paid off drop
     /// out and the rest share their percent in proportion); otherwise Auto: the highest-APR card while any card carries a
     /// balance, then savings by how much their goals still need (the first savings account when none does), then the
-    /// highest-APR loan. Auto shares only among accounts on Auto: one with an amount you set gets exactly that (DECISIONS.md
-    /// 355), unless every account has one.
+    /// highest-APR loan. Both share only among accounts on Auto: one with an amount you set gets exactly that (DECISIONS.md
+    /// 355; yours too since 409, so its percent goes to the others in proportion), unless every account has one.
     /// </summary>
     public static IReadOnlyList<AccountPercent> Percents(IReadOnlyList<MoneyAccount> accounts, bool auto)
     {
         var candidates = accounts.Where(a => !a.IsDebt || a.BalanceCents > 0).ToList();
         if (!auto)
         {
-            var set = candidates.Where(a => a.Percent > 0).ToList();
+            var free = candidates.Where(a => a.TypedCents is null).ToList();
+            var set = (free.Count > 0 ? free : candidates).Where(a => a.Percent > 0).ToList();
             if (set.Count > 0)
             {
                 var whole = MoneySplit.Divide(100, set.Select(a => (long)a.Percent!.Value).ToList());

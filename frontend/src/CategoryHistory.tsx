@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { budgetSummaryApi, type CategoryMonth } from './api'
 import { formatCents } from './format'
 
+export type HistoryFacts = { medianCents: number | null; medianMonths: number; unsqueezedCents: number | null }
+
 const monthName = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'short' })
 const longMonth = (iso: string) => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { month: 'long' })
 const whole = (cents: number) => '$' + Math.round(cents / 100).toLocaleString('en-US')
@@ -18,11 +20,14 @@ export default function CategoryHistory({
   limitCents,
   spending,
   onPick,
+  onFacts,
 }: {
   categoryId: string
   limitCents: number
   spending: boolean
   onPick?: (m: CategoryMonth) => void
+  /** The median it plans from and what it would be unsqueezed, for the category's top card (DECISIONS.md 408). */
+  onFacts?: (f: HistoryFacts) => void
 }) {
   const [months, setMonths] = useState<CategoryMonth[] | null>(null)
   const [unsqueezed, setUnsqueezed] = useState<number | null>(null)
@@ -38,12 +43,13 @@ export default function CategoryHistory({
         setPicked(null)
         if (h.months.length > 0) onPick?.(h.months[h.months.length - 1])
         setUnsqueezed(h.unsqueezedCents && h.unsqueezedCents > limitCents ? h.unsqueezedCents : null)
+        onFacts?.({ medianCents: h.medianCents ?? null, medianMonths: h.medianMonths ?? 0, unsqueezedCents: h.unsqueezedCents ?? null })
       })
       .catch(() => live && setMonths([]))
     return () => {
       live = false
     }
-  }, [categoryId, limitCents, onPick])
+  }, [categoryId, limitCents, onPick, onFacts])
 
   // Nothing to compare until there's an earlier month.
   if (!months || months.length < 2) return null
@@ -124,11 +130,6 @@ export default function CategoryHistory({
         <p className="mt-3 flex items-center gap-2 text-xs text-ink-soft">
           <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm bg-ink-faint/60" />
           One-time expenses: spent, but left out of future budgets.
-        </p>
-      )}
-      {unsqueezed !== null && (
-        <p className="mt-3 text-xs text-ink-soft">
-          Squeezed from {whole(unsqueezed)} to {whole(limitCents)} so the plan fits the month's money and what your accounts can cover.
         </p>
       )}
 

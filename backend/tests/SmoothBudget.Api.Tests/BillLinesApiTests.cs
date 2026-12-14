@@ -187,6 +187,13 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
         var only = Assert.Single(bills.Items, i => i.CategoryId == line);
         Assert.Equal(("Test Storage", 12_99L, "active", 9_99L, 13), (only.Name, only.AmountCents, only.Status, only.PreviousAmountCents, only.Occurrences));
 
+        // Review's bill list calls it by its line's name too (DECISIONS.md 408), not the store's.
+        Guid charge;
+        using (var scope = app.Services.CreateScope())
+            charge = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Transactions.Where(t => t.HouseholdId == household && t.Merchant == "TEST CLOUD").OrderBy(t => t.Date).Select(t => t.Id).LastAsync();
+        var choices = (await c.GetFromJsonAsync<Bills.ChargeBillChoicesDto>($"/api/recurring/for/{charge}", Json))!;
+        Assert.Contains(choices.Bills, b => b.Key == only.Key && b.Name == "Test Storage");
+
         using (var scope = app.Services.CreateScope())
         {
             var (fit, _, _) = await scope.ServiceProvider.GetRequiredService<AutoBudgetService>().PlanAsync(household, default);

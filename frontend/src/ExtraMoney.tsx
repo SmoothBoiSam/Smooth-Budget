@@ -33,20 +33,22 @@ export default function ExtraMoney() {
   }, [])
 
   if (!s || s.accounts.length === 0) return null
+  // Accounts with an amount you set get just that; the percentages are the others' (DECISIONS.md 409).
+  const sharing = s.accounts.filter((a) => a.setAmountCents == null)
 
   const value = (id: string) => {
     const n = Number(mine?.[id] ?? '')
     return mine?.[id] !== '' && Number.isInteger(n) && n >= 0 && n <= 100 ? n : null
   }
-  const total = mine ? s.accounts.reduce((t, a) => t + (value(a.id) ?? 0), 0) : 100
-  const valid = !!mine && s.accounts.every((a) => value(a.id) !== null) && total === 100
-  const changed = !!mine && (s.auto || s.accounts.some((a) => value(a.id) !== a.setPercent))
+  const total = mine ? sharing.reduce((t, a) => t + (value(a.id) ?? 0), 0) : 100
+  const valid = !!mine && sharing.every((a) => value(a.id) !== null) && total === 100
+  const changed = !!mine && (s.auto || sharing.some((a) => value(a.id) !== a.setPercent))
 
   async function save(auto: boolean) {
     setBusy(true)
     setStatus(null)
     try {
-      await budgetEditApi.saveExtra(auto, auto ? null : s!.accounts.map((a) => ({ id: a.id, percent: value(a.id) ?? 0 })).filter((x) => x.percent > 0))
+      await budgetEditApi.saveExtra(auto, auto ? null : sharing.map((a) => ({ id: a.id, percent: value(a.id) ?? 0 })).filter((x) => x.percent > 0))
       await load()
       setStatus({ ok: true, text: 'Saved. This month’s budget and your pay tasks follow it now.' })
     } catch (e) {
@@ -99,7 +101,13 @@ export default function ExtraMoney() {
               <span className="block truncate text-sm font-medium">{a.name}</span>
               <span className="block text-xs text-ink-soft">{describe(a)}</span>
             </span>
-            {mine ? (
+            {a.setAmountCents != null ? (
+              // Locked: the amount you set on its Debt or Savings page.
+              <span className="shrink-0 text-right text-sm font-semibold tabular-nums">
+                {formatCents(a.setAmountCents)}
+                <span className="block text-[11px] font-normal text-ink-soft">a month, set by you</span>
+              </span>
+            ) : mine ? (
               <span className="flex w-20 shrink-0 items-center rounded-xl neu-inset px-2 py-1.5">
                 <input
                   aria-label={`${a.name}'s percent`}
@@ -154,10 +162,21 @@ export default function ExtraMoney() {
   )
 }
 
-/** Your percents to start editing from: the ones you set, or Auto's when you haven't. */
+/**
+ * Your percents to start editing from: the ones you set, or Auto's when you haven't, for the accounts sharing the extra
+ * money. Scaled to add up to 100% when an account that had a percent now has an amount set instead (DECISIONS.md 409).
+ */
 function start(s: ExtraSettings): Record<string, string> {
-  const any = s.accounts.some((a) => a.setPercent !== null)
-  return Object.fromEntries(s.accounts.map((a) => [a.id, String(any ? (a.setPercent ?? 0) : a.percent)]))
+  const sharing = s.accounts.filter((a) => a.setAmountCents == null)
+  const any = sharing.some((a) => (a.setPercent ?? 0) > 0)
+  const raw = sharing.map((a) => (any ? (a.setPercent ?? 0) : a.percent))
+  const sum = raw.reduce((t, n) => t + n, 0)
+  const scaled = sum > 0 && sum !== 100 ? raw.map((n) => Math.floor((n * 100) / sum)) : raw
+  if (sum > 0 && sum !== 100) {
+    const top = scaled.indexOf(Math.max(...scaled))
+    scaled[top] += 100 - scaled.reduce((t, n) => t + n, 0)
+  }
+  return Object.fromEntries(sharing.map((a, i) => [a.id, String(scaled[i])]))
 }
 
 function describe(a: ExtraAccount) {
