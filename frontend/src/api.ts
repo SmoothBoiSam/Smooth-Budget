@@ -926,6 +926,8 @@ export interface RecurringItem {
   priceChangedOn: string | null
   monthlyCents: number
   lastDate: string
+  /** Its last charge is still pending at the bank (DECISIONS.md 411). */
+  lastPending?: boolean
   nextExpected: string
   dueDay: number | null
   occurrences: number

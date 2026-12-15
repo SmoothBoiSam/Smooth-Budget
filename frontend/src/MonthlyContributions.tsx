@@ -166,7 +166,9 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
                 <span className="text-right text-[11px] text-ink-soft tabular-nums">
                   {mode === 'amount' && a.kind !== 'Savings' && a.minimumCents > 0
                     ? `over the ${formatCents(a.minimumCents)} ${a.kind === 'Loan' ? 'payment' : 'minimum'}`
-                    : `${formatCents(a.monthCents)} this month`}
+                    : a.paidOff && mode === 'percent'
+                      ? 'Owes nothing: its share goes to the others'
+                      : `${formatCents(a.monthCents)} this month`}
                 </span>
               </div>
             </li>

@@ -390,7 +390,9 @@ function billStatus(b: RecurringItem, month: { start: string; end: string }, tod
   return b.status === 'possiblyCanceled'
     ? [`Stopped? Last ${formatDay(b.lastDate)}`, 'text-ink-faint']
     : paidThisMonth
-      ? [`Paid ${formatDay(b.lastDate)}`, 'text-good']
+      ? b.lastPending
+        ? [`Pending ${formatDay(b.lastDate)}`, 'text-good']
+        : [`Paid ${formatDay(b.lastDate)}`, 'text-good']
       : b.nextExpected < today
         ? [`Due ${formatDay(b.nextExpected)}: not seen yet`, 'text-gold-ink']
         : b.nextExpected <= month.end

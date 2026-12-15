@@ -20,7 +20,9 @@ public record RecurringItemDto(
     // price varies from charge to charge, so it's planned at its usual amount instead of flagged as a price change.
     int MergedCount = 0, bool Varies = false,
     // "Still going: keep looking" (DECISIONS.md 200): on since this day; Found = charges it has picked up since its old last one.
-    DateOnly? LookingSince = null, int Found = 0);
+    DateOnly? LookingSince = null, int Found = 0,
+    // Its last charge is still pending at the bank (DECISIONS.md 411).
+    bool LastPending = false);
 
 /// <summary>
 /// On the newer of two bills that may be one bill whose price changed (DECISIONS.md 181): the older one. That one carries
@@ -488,6 +490,9 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
 
     private sealed record Item(RecurringSeries Series, RecurringItemDto Dto, bool Dismissed);
 
+    /// <summary>How far back a line's own charges are looked at for its bill's last charge (DECISIONS.md 411).</summary>
+    private const int LineChargeDays = 62;
+
     private async Task<List<Item>> ItemsAsync(Guid householdId, CancellationToken ct)
     {
         var txns = await RecentAsync(householdId, ct);
@@ -541,6 +546,16 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.HouseholdId == householdId).ToDictionaryAsync(a => a.Id, ct);
         var billsInLine = series.Where(s => s.CategoryId is not null && rows.GetValueOrDefault(s.Key)?.Dismissed != true)
             .GroupBy(s => s.CategoryId!.Value).ToDictionary(g => g.Key, g => g.Count());
+        // A line's only bill is paid by any charge filed to its line (DECISIONS.md 411), one the bill hasn't taken in too: a
+        // pending charge often has another name from the bank, and a new price starts no pattern yet. Its last charge says
+        // when it's still pending.
+        var single = billsInLine.Where(kv => kv.Value == 1 && categories.GetValueOrDefault(kv.Key)?.Type == CategoryType.FixedBill).Select(kv => kv.Key).ToList();
+        var recentFrom = today.AddDays(-LineChargeDays);
+        var lineCharges = await db.Transactions.AsNoTracking()
+            .Where(t => t.HouseholdId == householdId && t.CategoryId != null && single.Contains(t.CategoryId.Value) && t.Date >= recentFrom && t.AmountCents > 0 && !t.IsTransfer)
+            .Select(t => new { Line = t.CategoryId!.Value, t.Date, t.Pending }).ToListAsync(ct);
+        var latestInLine = lineCharges.GroupBy(t => t.Line)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(t => t.Date).ThenByDescending(t => t.Pending).First());
         var multi = series.GroupBy(s => s.MerchantKey).Where(g => g.Count() > 1 || g.Any(s => s.Key != s.MerchantKey)).Select(g => g.Key).ToHashSet();
 
         return series.Select(s =>
@@ -553,16 +568,19 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                     s.AmountCents > s.PreviousAmountCents ? "priceUp" : "priceDown",
                 _ => "active",
             };
+            var lineLast = s.CategoryId is { } lineId && latestInLine.TryGetValue(lineId, out var lc) && lc.Date >= s.LastDate ? lc : null;
+            var last = lineLast?.Date ?? s.LastDate;
+            if (last > s.LastDate && status == "possiblyCanceled") status = "active";
             if (r?.CanceledOn is { } canceledOn && s.LastDate <= canceledOn)
                 status = "canceled";
-            var next = r?.DueDay is { } due && s.Frequency == Frequency.Monthly ? DueAfter(s.LastDate, due) : s.NextExpected;
+            var next = r?.DueDay is { } due && s.Frequency == Frequency.Monthly ? DueAfter(last, due) : s.NextExpected.AddDays(last.DayNumber - s.LastDate.DayNumber);
             var cat = s.CategoryId is { } cid ? categories.GetValueOrDefault(cid) : null;
             var account = accounts.GetValueOrDefault(s.AccountId);
             var dto = new RecurringItemDto(
                 // A line's only bill goes by the line's name, everywhere (DECISIONS.md 279, 408): they're one thing. Bills
                 // that share a line keep their own names until each gets its own line (348).
                 s.Key, (cat?.Type == CategoryType.FixedBill && billsInLine.GetValueOrDefault(cat.Id) == 1 ? cat.Name : null) ?? r?.Name ?? s.Name, s.Name, (r?.Kind ?? s.Kind).ToString(), s.Frequency.ToString(), status,
-                s.AmountCents, s.PreviousAmountCents, s.PriceChangedOn, s.MonthlyCents, s.LastDate, next, r?.DueDay, s.Occurrences,
+                s.AmountCents, s.PreviousAmountCents, s.PriceChangedOn, s.MonthlyCents, last, next, r?.DueDay, s.Occurrences,
                 // A bill on an account that's since closed is paid from what replaced it (DECISIONS.md 318).
                 account is null ? "" : AccountNames.Label(AccountNames.Successor(accounts.Values, account)),
                 cat?.Id, cat?.Name, cat?.Type == CategoryType.FixedBill, r?.Confirmed ?? false, s.PossibleDuplicate, !multi.Contains(s.MerchantKey),
@@ -573,7 +591,7 @@ public class RecurringService(AppDbContext db, CategorizationService categorizat
                     : null,
                 replacedBy.GetValueOrDefault(s.Key),
                 joined.GetValueOrDefault(s.Key).Count, joined.GetValueOrDefault(s.Key).Varies,
-                r?.KeepLookingOn, found.GetValueOrDefault(s.Key));
+                r?.KeepLookingOn, found.GetValueOrDefault(s.Key), lineLast is { Pending: true } p && p.Date == last);
             return new Item(s, dto, r?.Dismissed ?? false);
         }).ToList();
     }

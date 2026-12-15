@@ -202,6 +202,37 @@ public class BillLinesApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task A_charge_filed_to_a_bill_s_own_line_pays_it_and_says_when_it_s_pending()
+    {
+        // DECISIONS.md 411: a music plan on the 10th for four months; this month's charge is still pending, under another
+        // name from the bank, and you filed it to the line. The bill was paid on it, pending, and is next due a month on.
+        var (c, household, checking, _) = await NewHouseholdAsync();
+        Guid line = Guid.NewGuid();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Categories.Add(new Category { Id = line, HouseholdId = household, Name = "Test Music", Type = CategoryType.FixedBill, MonthlyLimitCents = 10_99 });
+            db.Transactions.AddRange(Enumerable.Range(0, 4).Select(i => T(household, checking, new DateOnly(2026, 10, 10).AddMonths(i), line, 10_99, "TEST TUNES")));
+            var pending = T(household, checking, new DateOnly(2027, 2, 9), line, 10_99, "TT DIGITAL SVC 8841");
+            pending.Pending = true;
+            db.Transactions.Add(pending);
+            await db.SaveChangesAsync();
+        }
+        var bill = Assert.Single((await c.GetFromJsonAsync<Bills.RecurringSummaryDto>("/api/recurring", Json))!.Items, i => i.CategoryId == line);
+        Assert.Equal((new DateOnly(2027, 2, 9), true, "active"), (bill.LastDate, bill.LastPending, bill.Status));
+        Assert.True(bill.NextExpected > new DateOnly(2027, 3, 1));
+
+        // Once it posts, it's just paid.
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Transactions.Where(t => t.HouseholdId == household && t.Merchant == "TT DIGITAL SVC 8841").ExecuteUpdateAsync(u => u.SetProperty(t => t.Pending, false));
+        }
+        bill = Assert.Single((await c.GetFromJsonAsync<Bills.RecurringSummaryDto>("/api/recurring", Json))!.Items, i => i.CategoryId == line);
+        Assert.Equal((new DateOnly(2027, 2, 9), false), (bill.LastDate, bill.LastPending));
+    }
+
+    [Fact]
     public async Task Review_files_a_charge_as_a_new_bill_or_one_you_already_have()
     {
         // DECISIONS.md 225: a repeating charge the app found is offered as a new bill, named after it; saying so gives it
