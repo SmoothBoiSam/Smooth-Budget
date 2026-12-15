@@ -53,6 +53,17 @@ public static class FlightsEndpoints
 
         g.MapGet("/trips", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.MonthsAsync(ctx.User.HouseholdId(), ct)));
 
+        // The commute planner (L10, DECISIONS.md 416): your station and minutes, and a trip's trains.
+        g.MapGet("/commute", async (HttpContext ctx, CommuteService c, CancellationToken ct) => Results.Ok(await c.SettingsAsync(ctx.User.HouseholdId(), ct)));
+        g.MapPut("/commute", async (CommuteSettingsRequest req, HttpContext ctx, CommuteService c, CancellationToken ct) =>
+            Answer(await c.SaveAsync(ctx.User.HouseholdId(), req, ct)));
+        g.MapGet("/commute/trip", async (int year, int month, string key, HttpContext ctx, FlightsService f, CommuteService c, CancellationToken ct) =>
+        {
+            var t = (await f.TripsAsync(ctx.User.HouseholdId(), ct)).FirstOrDefault(x => x.Year == year && x.Month == month && x.Pairing.Key == key);
+            if (t is null) return Results.NotFound();
+            return await c.PlanAsync(ctx.User.HouseholdId(), t.Pairing, ct) is { } plan ? Results.Ok(plan) : Results.NoContent();
+        });
+
         // A trip's key has spaces and slashes ("N1459 11/06"), so it goes in the query.
         g.MapGet("/trip", async (int year, int month, string key, HttpContext ctx, FlightsService f, CancellationToken ct) =>
             await f.TripAsync(ctx.User.HouseholdId(), year, month, key, ct) is { } t ? Results.Ok(t) : Results.NotFound());

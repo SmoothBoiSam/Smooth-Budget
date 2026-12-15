@@ -33,6 +33,7 @@ import FlightsMap, { type MapLine, type MapPin, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK, HOME_BACK } from './nav'
+import { CommuteCard, CommuteLine, CommuteSettingsCard } from './Commute'
 import { ServiceSettingsCard } from './FlightLive'
 import { LegScreen, LiveSettingsCard, NextFlightCard } from './NextFlight'
 import { useResume } from './offline'
@@ -145,7 +146,15 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
           </div>
         </Card>
       )}
-      {home?.hasSchedule && next?.leg && <NextFlightCard next={next} />}
+      {home?.hasSchedule && next?.leg && (
+        <NextFlightCard
+          next={next}
+          commute={
+            // The train, on the next flight when it's the next trip's first (L10).
+            home.commute?.out && !home.now && home.next && next.leg.date === home.next.firstDay && next.leg.origin === home.commute.airport ? home.commute : null
+          }
+        />
+      )}
       {home?.now && (
         <Card title="Flying now">
           <a href={tripHref(home.now)} className="block px-5 pt-4 pb-2">
@@ -183,13 +192,15 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
                 Report {home.next.report.slice(11, 16)}
                 {home.minutesToReport != null && <span className="text-ink-soft"> · {countdown(home.minutesToReport)}</span>}
               </span>
-              {home.leaveBy ? (
+              {home.commute?.out ? (
+                <CommuteLine plan={home.commute} className="mt-0.5" />
+              ) : home.leaveBy ? (
                 <span className="mt-0.5 block text-sm font-semibold text-gold-ink">Leave by {home.leaveBy}</span>
               ) : null}
               {home.next.overnights.length > 0 && <span className="mt-1 block truncate text-xs text-ink-soft">Overnights: {home.next.overnights.join(' · ')}</span>}
             </span>
           </a>
-          {home.leaveMinutes == null && (
+          {home.leaveMinutes == null && !home.commute && (
             <p className="px-5 pb-4 text-xs text-ink-soft">
               <a href="#/flights/settings" className="font-semibold text-accent">
                 Set when you leave home
@@ -259,7 +270,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
             />
           </Field>
           <p id="leave-help" className="mt-2 text-xs text-ink-soft">
-            Your next trip shows "Leave by", that long before report. Leave it empty to hide it.
+            Your next trip shows "Leave by", that long before report. Leave it empty to hide it. With a train station picked below, the train decides instead.
           </p>
           <Button type="submit" disabled={busy} className="mt-4 w-full">
             {busy ? 'Saving…' : 'Save'}
@@ -267,6 +278,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
           {saved && <p className="mt-2 text-center text-xs font-semibold text-good">Saved</p>}
         </form>
       )}
+      <CommuteSettingsCard onError={fail} />
       <LiveSettingsCard onSignedOut={onSignedOut} />
       <ServiceSettingsCard onError={fail} />
     </Page>
@@ -463,6 +475,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
         <Tile label="Away" value={hm(trip.tafbMinutes)} />
         <Tile label="Flights" value={String(t.legs)} />
       </section>
+
+      {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} />}
 
       {trip.days.map((d) => (
         <TripDayCard key={d.date} day={d} isToday={d.date === today} />

@@ -2366,7 +2366,38 @@ export type FlightsHome = {
   leaveMinutes: number | null
   overnights: number
   crew: number
+  /** With your station set, the train that gets you to the next trip (L10). */
+  commute: CommutePlan | null
 }
+/** A train on your commute. status is "On time", "6 min late" or "2 min early" when the live feed has it. */
+export type CommuteTrain = {
+  route: string
+  headsign: string | null
+  from: string
+  to: string
+  departs: string
+  arrives: string
+  scheduledDeparts: string
+  status: string | null
+  live: boolean
+}
+export type CommuteOut = { date: string; leaveBy: string; train: CommuteTrain; backup: CommuteTrain | null; arriveBy: string; report: string; change: string | null }
+export type CommuteHome = { date: string; release: string; train: CommuteTrain; home: string }
+export type CommutePlan = { station: string; airport: string; out: CommuteOut | null; home: CommuteHome | null; note: string | null }
+export type CommuteSettings = {
+  stationId: string | null
+  stationName: string | null
+  minutesToStation: number
+  minutesFromAirport: number
+  bufferMinutes: number
+  showBackup: boolean
+  stations: { id: string; name: string }[]
+  agency: string
+  airportName: string | null
+  scheduleFetchedUtc: string | null
+  scheduleUntil: string | null
+}
+export type CommuteSettingsRequest = Pick<CommuteSettings, 'stationId' | 'minutesToStation' | 'minutesFromAirport' | 'bufferMinutes' | 'showBackup'>
 export type CrewListItem = { id: string; name: string; positions: string; trips: number; last: string | null; next: string | null; tags: string[]; rating: number | null }
 export type CrewTrip = { year: number; month: number; key: string; code: string; firstDay: string; lastDay: string; position: string; legs: string; review: CrewReview | null }
 export type CrewReviewPage = { trip: TripSummary; people: TripCrewMember[]; done: number; quickTags: string[] }
@@ -2437,6 +2468,11 @@ export const flightsApi = {
   home: () => request<FlightsHome>('GET', '/flights'),
   settings: (leaveMinutes: number | null) => request<void>('PUT', '/flights/settings', { leaveMinutes }),
   trips: () => request<TripMonth[]>('GET', '/flights/trips'),
+  commute: () => request<CommuteSettings>('GET', '/flights/commute'),
+  saveCommute: (s: CommuteSettingsRequest) => request<void>('PUT', '/flights/commute', s),
+  /** A trip's commute; nothing when you haven't picked a station or the trip doesn't start or end at the airport. */
+  tripCommute: (year: number, month: number, key: string) =>
+    request<CommutePlan | undefined>('GET', `/flights/commute/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
   trip: (year: number, month: number, key: string) => request<TripInfo>('GET', `/flights/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
   crew: () => request<CrewListItem[]>('GET', '/flights/crew'),
   crewMember: (id: string) => request<CrewDetail>('GET', `/flights/crew/${id}`),

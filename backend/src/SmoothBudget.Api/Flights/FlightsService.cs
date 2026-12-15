@@ -32,7 +32,7 @@ public sealed record TripDto(
 public sealed record TripMonthDto(int Year, int Month, IReadOnlyList<TripSummaryDto> Trips);
 public sealed record FlightsHomeDto(
     bool HasSchedule, TripSummaryDto? Now, TripDayDto? Today, TripSummaryDto? Next, int? MinutesToReport, string? LeaveBy, int? LeaveMinutes,
-    int Overnights, int Crew);
+    int Overnights, int Crew, CommutePlanDto? Commute = null);
 public sealed record FlightSettingsRequest(int? LeaveMinutes);
 /// <param name="Tags">From your latest review of them.</param>
 /// <param name="Rating">Your latest rating of them.</param>
@@ -66,7 +66,7 @@ public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Droppe
 /// overnights, crew and pay; the crew you've flown with (owner-only, names decrypted only here); overnight pages kept
 /// across trips; and the Flights settings.
 /// </summary>
-public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBox secrets, PaydayService pay)
+public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBox secrets, PaydayService pay, CommuteService commute)
 {
     public static readonly string[] AmenityList = ["gym", "pool", "breakfast", "shuttle", "laundry", "kitchenette"];
     public static readonly string[] PlaceKinds = ["food", "coffee", "gym", "walk", "shop", "other"];
@@ -109,10 +109,13 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         if (current is not null && current.Pairing.Days.FirstOrDefault(d => d.Date == DateOnly.FromDateTime(now)) is { } day)
             today = Day(current, day, overnights, await FlownAsync(householdId, day.Date, day.Date, ct));
         int? minutes = next is null ? null : (int)Math.Ceiling((next.Pairing.Start - now).TotalMinutes);
-        string? leaveBy = next is not null && settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", CultureInfo.InvariantCulture) : null;
+        // With a station set, the train decides when to leave (L10); otherwise your minutes before report.
+        var plan = next is null ? null : await commute.PlanAsync(householdId, next.Pairing, ct);
+        string? leaveBy = plan?.Out?.LeaveBy
+            ?? (next is not null && settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", CultureInfo.InvariantCulture) : null);
         var crew = await db.CrewMembers.CountAsync(c => c.HouseholdId == householdId, ct);
         return new FlightsHomeDto(trips.Count > 0, current is null ? null : Summary(current, now), today, next is null ? null : Summary(next, now), minutes, leaveBy,
-            settings?.LeaveMinutes, overnights.Count, crew);
+            settings?.LeaveMinutes, overnights.Count, crew, plan);
     }
 
     public async Task<string?> SaveSettingsAsync(Guid householdId, FlightSettingsRequest req, CancellationToken ct)

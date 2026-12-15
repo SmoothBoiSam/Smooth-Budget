@@ -38,6 +38,16 @@ public static class DemoFlights
             HouseholdId = household, Source = rules.Source, Revision = rules.Revision, RevisionDate = rules.RevisionDate,
             Json = System.Text.Json.JsonSerializer.Serialize(rules), LoadedUtc = now,
         });
+        // The commute (L10): the station just before the airport on the agency's schedule, once it's loaded (it's public).
+        var stations = await db.TransitTimetables.AsNoTracking().Select(t => t.Json).FirstOrDefaultAsync(ct) is { } json
+            ? System.Text.Json.JsonSerializer.Deserialize<SmoothBudget.Core.Commute.Timetable>(json, System.Text.Json.JsonSerializerOptions.Web)?.Stations ?? []
+            : [];
+        var station = stations.Count >= 2 ? stations[^2] : null;
+        db.CommuteSettings.Add(new CommuteSettings
+        {
+            HouseholdId = household, StationId = station?.Id, StationName = station?.Name, MinutesToStation = 12, MinutesFromAirport = 20, BufferMinutes = 15,
+            ShowBackup = true, UpdatedUtc = now,
+        });
         var map = await flights.OvernightsByKeyAsync(household, await flights.TripsAsync(household, ct), ct);
         if (map.TryGetValue(("PIR", "Riverside Suites"), out var pir))
         {

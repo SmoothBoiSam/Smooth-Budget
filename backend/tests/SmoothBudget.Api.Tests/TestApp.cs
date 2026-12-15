@@ -32,6 +32,8 @@ public class TestApp : WebApplicationFactory<Program>
     public FakeFlightData LiveFeed { get; } = new();
     /// <summary>NOAA's aviation weather (L8), answering made-up recorded responses; empty lists otherwise.</summary>
     public FakeFlightData Weather { get; } = new() { Empty = "[]" };
+    /// <summary>The transit agency (L10): the made-up schedule zip and a live feed, never RTD itself.</summary>
+    public FakeTransit Transit { get; } = new();
     public string ConnectionString { get; }
     private readonly string _databaseName = $"smoothbudget_test_{Guid.NewGuid():N}";
     private readonly string _adminConnectionString;
@@ -76,6 +78,9 @@ public class TestApp : WebApplicationFactory<Program>
             services.AddHttpClient<SmoothBudget.Api.Flights.AeroApiClient>().ConfigurePrimaryHttpMessageHandler(() => FlightData);
             services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>().ConfigurePrimaryHttpMessageHandler(() => LiveFeed);
             services.AddHttpClient<SmoothBudget.Api.Flights.AviationWeatherClient>().ConfigurePrimaryHttpMessageHandler(() => Weather);
+            services.RemoveAll<SmoothBudget.Api.Flights.TransitOptions>();
+            services.AddSingleton(new SmoothBudget.Api.Flights.TransitOptions { AirportStation = "Airport Station", RunInBackground = false });
+            services.AddHttpClient<SmoothBudget.Api.Flights.TransitClient>().ConfigurePrimaryHttpMessageHandler(() => Transit);
 
             if (UseRealPlaid)
                 return;
@@ -136,4 +141,26 @@ public static class TestPushKeys
 {
     public static readonly string Public = Convert.ToBase64String([4, .. Enumerable.Repeat((byte)7, 64)]).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     public static readonly string Private = Convert.ToBase64String(Enumerable.Repeat((byte)9, 32).ToArray()).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+/// <summary>The transit agency's schedule (with an ETag, answering 304 when it hasn't changed) and live feed, made up.</summary>
+public sealed class FakeTransit : HttpMessageHandler
+{
+    public byte[] Schedule { get; set; } = SmoothBudget.Tests.Shared.MadeUpTransit.Zip();
+    public string ETag { get; set; } = "\"v1\"";
+    public byte[] Live { get; set; } = SmoothBudget.Tests.Shared.MadeUpTransit.Feed();
+    public System.Collections.Concurrent.ConcurrentQueue<string> Requests { get; } = new();
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var path = request.RequestUri!.AbsolutePath;
+        Requests.Enqueue(path);
+        if (path.EndsWith(".pb", StringComparison.Ordinal))
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(Live) });
+        if (request.Headers.IfNoneMatch.Any(t => t.Tag == ETag))
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotModified));
+        var res = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(Schedule) };
+        res.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(ETag);
+        return Task.FromResult(res);
+    }
 }

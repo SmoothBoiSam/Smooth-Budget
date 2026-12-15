@@ -120,6 +120,7 @@ public static class DemoMode
         await db.LegWatches.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.ServiceRuleSets.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CarrierOverrides.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.CommuteSettings.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.FlightSettings.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.TaskSnoozes.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarFeeds.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

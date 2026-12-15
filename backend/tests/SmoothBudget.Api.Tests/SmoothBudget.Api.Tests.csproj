@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Compile Include="..\SmoothBudget.Core.Tests\PayFixtures.cs" Link="PayFixtures.cs" />
+    <Compile Include="..\SmoothBudget.Core.Tests\MadeUpTransit.cs" Link="MadeUpTransit.cs" />
   </ItemGroup>
 
   <ItemGroup>

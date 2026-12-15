@@ -58,6 +58,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<FlightDataUsage> FlightDataUsage => Set<FlightDataUsage>();
     public DbSet<ServiceRuleSet> ServiceRuleSets => Set<ServiceRuleSet>();
     public DbSet<CarrierOverride> CarrierOverrides => Set<CarrierOverride>();
+    public DbSet<CommuteSettings> CommuteSettings => Set<CommuteSettings>();
+    public DbSet<TransitTimetable> TransitTimetables => Set<TransitTimetable>();
     public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -358,6 +360,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Source).HasMaxLength(300);
             e.Property(x => x.Revision).HasMaxLength(300);
             e.Property(x => x.RevisionDate).HasMaxLength(300);
+        });
+
+        b.Entity<CommuteSettings>(e =>
+        {
+            e.HasKey(x => x.HouseholdId);
+            e.HasOne<Household>().WithOne().HasForeignKey<CommuteSettings>(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.StationId).HasMaxLength(64);
+            e.Property(x => x.StationName).HasMaxLength(120);
+        });
+
+        b.Entity<TransitTimetable>(e =>
+        {
+            e.HasKey(x => x.Agency);
+            e.Property(x => x.Agency).HasMaxLength(20);
+            e.Property(x => x.ETag).HasMaxLength(200);
+            e.Property(x => x.LastModified).HasMaxLength(100);
         });
 
         b.Entity<CarrierOverride>(e =>

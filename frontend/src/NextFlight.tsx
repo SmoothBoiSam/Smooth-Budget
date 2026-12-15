@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ApiError, flightsApi, type Briefing, type LegLive, type LiveSettings, type NextFlight, type PlanePosition, type RonInfo } from './api'
+import { ApiError, flightsApi, type Briefing, type CommutePlan, type LegLive, type LiveSettings, type NextFlight, type PlanePosition, type RonInfo } from './api'
 import { typeName } from './aircraft'
 import { shortDay } from './days'
+import { CommuteLine } from './Commute'
 import { LiveBadge, PhaseCard, ServiceCard, TurbulenceCard, WeatherCard, WeatherLayerToggles, type LayerState } from './FlightLive'
 import { clock, useSaveBriefings } from './legPhases'
 import FlightsMap, { type MapLine, type MapPin, type MapPlane, type MapWeather, type Spot } from './FlightsMap'
@@ -66,7 +67,7 @@ function InboundLine({ leg }: { leg: LegLive }) {
 }
 
 /** The next flight on Flights home: tap for its page. */
-export function NextFlightCard({ next }: { next: NextFlight }) {
+export function NextFlightCard({ next, commute }: { next: NextFlight; commute?: CommutePlan | null }) {
   // The next flight and the rest of its day are kept on the phone, for flights without wifi (L8).
   useSaveBriefings(next)
   const l = next.leg
@@ -96,6 +97,7 @@ export function NextFlightCard({ next }: { next: NextFlight }) {
               {l.wifi === false ? ' · no wifi expected' : ''}
             </span>
           )}
+          {commute && l.phase === 'before' && <CommuteLine plan={commute} className="mt-1" />}
           <InboundLine leg={l} />
           {l.ron && l.ron.state !== 'no' && (
             <span className="mt-1.5 inline-block rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-gold-ink">{ronText(l.ron)}</span>

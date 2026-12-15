@@ -1095,6 +1095,43 @@ public class FlightSettings
 }
 
 /// <summary>
+/// The commute planner's settings (plan 5.4, L10, DECISIONS.md 416): your station and the minutes around it. No home
+/// address is ever stored: the station and the minutes are all the planner needs.
+/// </summary>
+public class CommuteSettings
+{
+    public Guid HouseholdId { get; set; }
+    /// <summary>The station's id in the agency's schedule; null until you pick one.</summary>
+    public string? StationId { get; set; }
+    public string? StationName { get; set; }
+    /// <summary>From home to the station.</summary>
+    public int MinutesToStation { get; set; } = 10;
+    /// <summary>From the airport's train station to where you report (and back after release).</summary>
+    public int MinutesFromAirport { get; set; } = 20;
+    /// <summary>How early you want to be there before report.</summary>
+    public int BufferMinutes { get; set; } = 15;
+    /// <summary>Show the train before yours as a backup.</summary>
+    public bool ShowBackup { get; set; } = true;
+    public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>
+/// The transit agency's schedule (L10, DECISIONS.md 416), trimmed to the trains that reach the airport and kept as JSON:
+/// public data, shared by everyone, refreshed when the agency publishes a new one.
+/// </summary>
+public class TransitTimetable
+{
+    public string Agency { get; set; } = "";
+    public string? ETag { get; set; }
+    public string? LastModified { get; set; }
+    /// <summary>When this copy was downloaded.</summary>
+    public DateTime FetchedUtc { get; set; }
+    /// <summary>When the agency was last asked for a newer one.</summary>
+    public DateTime CheckedUtc { get; set; }
+    public string Json { get; set; } = "";
+}
+
+/// <summary>
 /// The service rules (plan 5.4, L8, DECISIONS.md 414): the owner's private rules file, built from the company's service
 /// manual, loaded into this account only. One per household; never shared, never in the repo.
 /// </summary>

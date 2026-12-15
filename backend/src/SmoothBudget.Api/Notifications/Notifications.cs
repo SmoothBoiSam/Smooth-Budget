@@ -116,6 +116,7 @@ public class NotificationService(
         ("tail", "Tail changed", "When the plane for one of your next flights changes (Flights)."),
         ("planelate", "Your plane is running late", "When the plane coming in for your next flight is due 15 minutes or more later than before (Flights)."),
         ("ron", "RON prep", "At about top of descent on a day's last leg when the plane stays the night, with your checklist (Flights)."),
+        ("commute", "Commute", "The evening before a trip and about 30 minutes before you need to leave, with your train, and the next one if yours is late or cancelled (Flights)."),
     ];
 
     /// <summary>

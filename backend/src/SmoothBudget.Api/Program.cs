@@ -199,6 +199,16 @@ builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AviationWeatherClient>((
 });
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightBriefingService>();
 builder.Services.AddHostedService<SmoothBudget.Api.Flights.FlightWatchBackground>();
+// The commute planner (L10, DECISIONS.md 416): RTD's free schedule and live feed, from the server with a generic app name.
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.TransitOptions>();
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.TransitCache>();
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.TransitClient>(http =>
+{
+    http.Timeout = TimeSpan.FromMinutes(2);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
+});
+builder.Services.AddScoped<SmoothBudget.Api.Flights.CommuteService>();
+builder.Services.AddHostedService<SmoothBudget.Api.Flights.CommuteBackground>();
 // Leave headroom over the 5 MB CSV limit for multipart framing.
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = ImportService.MaxFileBytes + 64 * 1024);
 

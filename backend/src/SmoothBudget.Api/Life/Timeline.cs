@@ -18,7 +18,7 @@ namespace SmoothBudget.Api.Life;
 /// </summary>
 /// <param name="Source">The sub app it belongs to ("budget"; later "pets", "days", "flights", "quests").</param>
 /// <param name="SourceId">Stable within its source, so the same item has the same id each time.</param>
-/// <param name="Kind">"trip", "payday", "bill" or "card" today.</param>
+/// <param name="Kind">"trip", "commute", "payday", "bill" or "card", and each sub app's own.</param>
 /// <param name="End">When it ends, for things with a length (a trip). Null for a moment or a whole day.</param>
 /// <param name="AllDay">A day, not a time: <paramref name="Start"/> is that day's midnight.</param>
 /// <param name="Link">The app route that opens it ("#/income").</param>
@@ -62,13 +62,27 @@ public sealed class TimelineService(IEnumerable<ITimelineSource> sources)
 /// shares theirs with you (DECISIONS.md 335). Theirs show only the days and the report and release times: no trip code,
 /// route or pay.
 /// </summary>
-public sealed class TripTimelineSource(AppDbContext db) : ITimelineSource
+public sealed class TripTimelineSource(AppDbContext db, SmoothBudget.Api.Flights.CommuteService commute) : ITimelineSource
 {
     public async Task<IReadOnlyList<TimelineItem>> ItemsAsync(Guid householdId, Guid viewerUserId, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var items = new List<TimelineItem>();
+        var settings = await db.CommuteSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        var table = settings?.StationId is null ? null : await commute.TimetableAsync(ct);
         foreach (var (year, month, p) in await PairingsAsync(db, householdId, from, to, ct))
         {
+            // The commute (L10): a short block before the trip from when you leave home, and the ride home after release.
+            if (table is not null && await commute.PlanAsync(householdId, p, ct, settings, table, live: false) is { } c)
+            {
+                var link = TripLink(year, month, p.Key);
+                if (c.Out is { } o && DateTime.ParseExact($"{o.Date:yyyy-MM-dd} {o.LeaveBy}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var leave)
+                    items.Add(new TimelineItem("budget", $"commute:{p.Key}", "commute", "Commute", leave, p.Start, false,
+                        $"Catch the {o.Train.Departs} {o.Train.Route} at {c.Station}", link, "trip"));
+                if (c.Home is { } h && DateTime.ParseExact($"{h.Date:yyyy-MM-dd} {h.Train.Departs}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var ride)
+                    items.Add(new TimelineItem("budget", $"commute-home:{p.Key}", "commute", "Commute home", ride,
+                        DateTime.ParseExact($"{h.Date:yyyy-MM-dd} {h.Home}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var home && home >= ride ? home : home.AddDays(1), false,
+                        $"The {h.Train.Departs} {h.Train.Route} from {h.Train.From}, home about {h.Home}", link, "trip"));
+            }
             var legs = p.Days.Sum(d => d.Legs.Count);
             var days = p.Days.Count;
             var route = string.Join("–", p.Days.SelectMany(d => d.Legs).Select(l => l.Origin)
