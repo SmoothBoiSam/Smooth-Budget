@@ -1,0 +1,241 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using SmoothBudget.Api.Data;
+
+namespace SmoothBudget.Api.Flights;
+
+/// <param name="Lands">When it lands where your flight leaves from, local there.</param>
+/// <param name="Left">It has taken off.</param>
+/// <param name="LateMinutes">Past its own schedule.</param>
+/// <param name="SpareMinutes">From its landing to your posted departure; below zero, it lands after.</param>
+public sealed record InboundDto(string? Flight, string? From, string? Lands, bool Left, bool Landed, int? LateMinutes, int? SpareMinutes);
+/// <param name="State">"yes", "no" or "likely".</param>
+/// <param name="Source">"yours", "data" or "guess".</param>
+public sealed record RonDto(string State, string Source, string? NextFlight, string? NextOut, IReadOnlyList<string> Checklist, IReadOnlyList<string> Checked);
+/// <param name="TailSource">"yours", "live" or "schedule".</param>
+/// <param name="Phase">"before", "out" (left the gate), "air", "landed" (on the ground there) or "in" (at the gate).</param>
+/// <param name="DelayMinutes">The expected departure past the posted one.</param>
+public sealed record LegLiveDto(
+    Guid Id, DateOnly Date, string Flight, string Origin, string Destination, string Departure, string Arrival, bool Deadhead,
+    string? Tail, string TailSource, string? PlannedTail, string? TailFrom, string? Aircraft,
+    string? ExpectedOut, string? ActualOut, string? ActualOff, string? ActualOn, string? ExpectedIn, string? ActualIn, int? DelayMinutes,
+    string? Status, bool Cancelled, string Phase, InboundDto? Inbound, RonDto? Ron, DateTime DepartureUtc, DateTime ArrivalUtc);
+public sealed record ConditionsDto(string Airport, string? Weather, string? Wind, string? Clouds, string? Raw, string? Observed, string? Delay);
+/// <param name="State">"on", "off" (no key), "nocode" (no airline code yet) or "capped" (this month's cap is used).</param>
+public sealed record FlightDataStatusDto(string State, string Note, int UsedCents, int CapDollars);
+/// <param name="Later">Your other legs from here to 3 days out.</param>
+public sealed record NextFlightDto(
+    LegLiveDto? Leg, IReadOnlyList<LegLiveDto> Later, AirportDto? From, AirportDto? To, AirportDto? InboundFrom, IReadOnlyList<ConditionsDto> Conditions,
+    FlightDataStatusDto Data);
+/// <summary>The brief version on a trip's leg rows: the plane and the times as flown.</summary>
+public sealed record LegFlownDto(Guid Id, string? Tail, string? TailFrom, string? Out, string? In, string? Ron);
+public sealed record LiveSettingsDto(string? OperatorCode, IReadOnlyList<string> RonChecklist, int RonAfterHour, FlightDataStatusDto Data);
+public sealed record LiveSettingsRequest(string? OperatorCode, IReadOnlyList<string>? RonChecklist, int? RonAfterHour);
+public sealed record TailRequest(string? Tail);
+public sealed record RonMarkRequest(string? Mark);
+public sealed record ChecklistRequest(IReadOnlyList<string>? Checked);
+
+/// <summary>The next-flight screen and its settings (plan 5.4, L7, DECISIONS.md 412).</summary>
+public sealed partial class FlightLiveService(
+    AppDbContext db, TimeProvider clock, FlightWatchService watch, AeroApiClient api, LiveFeedClient feed, FlightDataOptions options,
+    FlightDataMeter meter, AirportConditionsCache cache)
+{
+    private static string Hm(DateTime utc, TimeZoneInfo zone) => FlightWatchService.Local(utc, zone).ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    public async Task<FlightDataStatusDto> StatusAsync(FlightSettings? s, CancellationToken ct)
+    {
+        var (mils, capped) = await meter.UsedAsync(db, ct);
+        var cents = (int)Math.Round(mils / 10.0);
+        var month = FlightWatchService.Local(clock.GetUtcNow().UtcDateTime, TimeZoneInfo.Utc);
+        var next = new DateTime(month.Year, month.Month, 1).AddMonths(1);
+        return !options.IsConfigured ? new("off", "Live flight data is off. Tails and times come from your schedule.", cents, options.MonthlyCapDollars)
+            : s?.OperatorCode is null ? new("nocode", "Add your airline's code in Flights settings to turn on live flight data.", cents, options.MonthlyCapDollars)
+            : capped ? new("capped", $"This month's ${options.MonthlyCapDollars} of flight data is used, so it's paused until {next:MMM d}. Tails and times come from your schedule until then.", cents, options.MonthlyCapDollars)
+            : new("on", "Live from the flight-data service.", cents, options.MonthlyCapDollars);
+    }
+
+    public static LegLiveDto Dto(LegWatch w, FlightSettings? s, TimeZoneInfo home)
+    {
+        var from = FlightWatchService.Zone(w.OriginZone, home);
+        var to = FlightWatchService.Zone(w.DestinationZone, home);
+        var (tail, source) = FlightWatchService.Tail(w);
+        var dep = FlightWatchService.DepartureUtc(w, home);
+        var postedOut = w.ScheduledOutUtc ?? dep;
+        var expectedOut = w.ActualOutUtc is null ? w.EstimatedOutUtc : null;
+        int? delay = (w.ActualOutUtc ?? w.EstimatedOutUtc) is { } o && w.ScheduledOutUtc is not null ? (int)Math.Round((o - postedOut).TotalMinutes) : null;
+        var phase = w.ActualInUtc is not null ? "in" : w.ActualOnUtc is not null ? "landed" : w.ActualOffUtc is not null ? "air" : w.ActualOutUtc is not null ? "out" : "before";
+
+        InboundDto? inbound = null;
+        if (w.InboundFaFlightId is not null && (w.InboundIdent is not null || w.InboundEstimatedInUtc is not null))
+        {
+            var lands = w.InboundActualInUtc ?? w.InboundEstimatedInUtc;
+            inbound = new InboundDto(w.InboundIdent, w.InboundOrigin, lands is { } l ? Hm(l, from) : null, w.InboundActualOffUtc is not null,
+                w.InboundActualInUtc is not null,
+                lands is { } a && w.InboundScheduledInUtc is { } si ? (int)Math.Round((a - si).TotalMinutes) : null,
+                lands is { } b ? (int)Math.Round((postedOut - b).TotalMinutes) : null);
+        }
+
+        RonDto? ron = null;
+        var state = w.RonMark ?? w.Ron ?? (FlightWatchService.RonLikely(w, s?.RonAfterHour ?? 20) ? "likely" : null);
+        if (w.LastOfDay && state is not null)
+            ron = new RonDto(state, w.RonMark is not null ? "yours" : w.Ron is not null ? "data" : "guess", w.RonNextFlight,
+                w.RonNextOutUtc is { } n ? FlightWatchService.Local(n, to).ToString("ddd HH:mm", CultureInfo.InvariantCulture) : null,
+                (IReadOnlyList<string>?)s?.RonChecklist ?? FlightWatchService.DefaultChecklist, w.RonChecked);
+
+        return new LegLiveDto(w.Id, w.Date, w.Flight, w.Origin, w.Destination, w.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
+            w.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), w.Deadhead, tail, source, w.PlannedTail, w.TailFrom, w.AircraftType,
+            expectedOut is { } e ? Hm(e, from) : null, w.ActualOutUtc is { } ao ? Hm(ao, from) : null, w.ActualOffUtc is { } af ? Hm(af, from) : null,
+            w.ActualOnUtc is { } an ? Hm(an, to) : null, w.ActualInUtc is null && w.EstimatedInUtc is { } ei ? Hm(ei, to) : null,
+            w.ActualInUtc is { } ai ? Hm(ai, to) : null, delay, w.Status, w.Cancelled, phase, inbound, ron, dep, FlightWatchService.ArrivalUtc(w, home));
+    }
+
+    /// <summary>Your next leg (or the one you're on), with what's known about it.</summary>
+    public async Task<NextFlightDto> NextAsync(Guid householdId, CancellationToken ct) => await BuildAsync(householdId, null, ct);
+
+    public async Task<NextFlightDto?> LegAsync(Guid householdId, Guid id, CancellationToken ct) =>
+        await db.LegWatches.AnyAsync(w => w.Id == id && w.HouseholdId == householdId, ct) ? await BuildAsync(householdId, id, ct) : null;
+
+    private async Task<NextFlightDto> BuildAsync(Guid householdId, Guid? id, CancellationToken ct)
+    {
+        var legs = await watch.SyncAsync(householdId, ct);
+        var home = await watch.HomeZoneAsync(householdId, ct);
+        var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        LegWatch? leg;
+        if (id is { } want)
+            leg = legs.FirstOrDefault(w => w.Id == want) ?? await db.LegWatches.SingleAsync(w => w.Id == want, ct);
+        else
+            leg = legs.FirstOrDefault(w => !w.Cancelled && w.ActualInUtc is null && FlightWatchService.ArrivalUtc(w, home) > now)
+                  ?? legs.FirstOrDefault(w => FlightWatchService.ArrivalUtc(w, home) > now);
+        var status = await StatusAsync(s, ct);
+        if (leg is null) return new NextFlightDto(null, [], null, null, null, [], status);
+
+        var later = legs.Where(w => w.Date > leg.Date || w.Date == leg.Date && w.Seq > leg.Seq).Select(w => Dto(w, s, home)).ToList();
+        var conditions = new List<ConditionsDto>();
+        var dep = FlightWatchService.DepartureUtc(leg, home);
+        // Weather and delays only near the flight, and only while the data is on.
+        if (status.State == "on" && leg.ActualInUtc is null && dep - now < TimeSpan.FromHours(24))
+            foreach (var airport in new[] { leg.Origin, leg.Destination })
+                conditions.Add(await ConditionsAsync(airport, ct));
+        return new NextFlightDto(Dto(leg, s, home), later, FlightsService.Where(leg.Origin), FlightsService.Where(leg.Destination),
+            leg.InboundOrigin is { } io && leg.InboundActualInUtc is null ? FlightsService.Where(io) : null, conditions, status);
+    }
+
+    private async Task<ConditionsDto> ConditionsAsync(string airport, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (cache.Items.TryGetValue(airport, out var hit) && now - hit.At < TimeSpan.FromMinutes(30) && hit.Value is ConditionsDto kept) return kept;
+        var wx = await api.WeatherAsync(db, airport, ct);
+        var delays = await api.DelaysAsync(db, airport, ct);
+        string? delay = null;
+        if (delays is { DelaySecs: > 0 } d)
+        {
+            var why = d.Reasons?.Select(r => r.Reason).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
+            delay = $"Delays about {Math.Max(1, (int)Math.Round(d.DelaySecs.Value / 60.0))} min{(why is null ? "" : $": {why}")}";
+        }
+        var weather = wx is null ? null
+            : string.Join(", ", new[] { wx.Conditions, wx.TempAir is { } t ? $"{Math.Round(t)}°C" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        var c = new ConditionsDto(airport, string.IsNullOrEmpty(weather) ? null : weather, wx?.WindFriendly, wx?.CloudFriendly, wx?.RawData,
+            wx?.Time is { } at ? at.ToUniversalTime().ToString("HH:mm'Z'", CultureInfo.InvariantCulture) : null, delay);
+        cache.Items[airport] = (now, c);
+        return c;
+    }
+
+    // ---------------------------------------------------------------- yours: tail, RON, checklist
+
+    [GeneratedRegex("^[A-Z0-9]{2,10}$")]
+    private static partial Regex TailShape();
+
+    public async Task<string?> SetTailAsync(Guid householdId, Guid id, string? tail, CancellationToken ct)
+    {
+        var w = await db.LegWatches.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
+        if (w is null) return "not found";
+        var t = FlightWatchService.Norm(tail);
+        if (tail is { Length: > 0 } && (t is null || !TailShape().IsMatch(t))) return "Enter the tail as letters and numbers, like N123AB.";
+        w.OverrideTail = t;
+        // Another plane: what was known about the RON is for the old one, and its position is asked for by the new tail.
+        (w.Ron, w.RonNextFlight, w.RonNextOutUtc, w.RonTries, w.RonCheckUtc) = (null, null, null, 0, null);
+        await db.SaveChangesAsync(ct);
+        return null;
+    }
+
+    public async Task<string?> SetRonAsync(Guid householdId, Guid id, string? mark, CancellationToken ct)
+    {
+        var w = await db.LegWatches.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
+        if (w is null) return "not found";
+        if (mark is not (null or "yes" or "no")) return "Pick yes, no or neither.";
+        w.RonMark = mark;
+        await db.SaveChangesAsync(ct);
+        return null;
+    }
+
+    public async Task<string?> SetCheckedAsync(Guid householdId, Guid id, IReadOnlyList<string>? done, CancellationToken ct)
+    {
+        var w = await db.LegWatches.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
+        if (w is null) return "not found";
+        var list = (await db.FlightSettings.AsNoTracking().Where(x => x.HouseholdId == householdId).Select(x => x.RonChecklist).SingleOrDefaultAsync(ct))
+                   ?? [.. FlightWatchService.DefaultChecklist];
+        w.RonChecked = (done ?? []).Where(list.Contains).Distinct().ToList();
+        await db.SaveChangesAsync(ct);
+        return null;
+    }
+
+    // ---------------------------------------------------------------- where the plane is
+
+    /// <summary>
+    /// The plane's position: from the free feed by its tail, or, when the feed can't see it and it's flying, from the paid
+    /// service at most every 5 minutes per leg.
+    /// </summary>
+    public async Task<PlanePosition?> PositionAsync(Guid householdId, Guid id, CancellationToken ct)
+    {
+        var w = await db.LegWatches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
+        if (w is null || FlightWatchService.Tail(w).Tail is not { } tail) return null;
+        if (await feed.ByTailAsync(tail, ct) is { } seen) return seen;
+        var flying = w.ActualOffUtc is not null && w.ActualOnUtc is null ? w.FaFlightId
+            : w.InboundActualOffUtc is not null && w.InboundActualInUtc is null ? w.InboundFaFlightId : null;
+        if (flying is null || !options.IsConfigured) return null;
+        var now = clock.GetUtcNow().UtcDateTime;
+        var key = "pos:" + flying;
+        if (cache.Items.TryGetValue(key, out var hit) && now - hit.At < TimeSpan.FromMinutes(5)) return hit.Value as PlanePosition;
+        var p = await api.PositionAsync(db, flying, ct);
+        PlanePosition? where = p is null ? null
+            : new PlanePosition(p.Latitude, p.Longitude, p.Altitude is { } a ? a * 100 : null, p.Groundspeed, p.Heading,
+                p.Timestamp is { } t ? DateTime.SpecifyKind(t.ToUniversalTime(), DateTimeKind.Utc) : now, false, "service");
+        cache.Items[key] = (now, where);
+        return where;
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    public async Task<LiveSettingsDto> SettingsAsync(Guid householdId, CancellationToken ct)
+    {
+        var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        return new LiveSettingsDto(s?.OperatorCode, (IReadOnlyList<string>?)s?.RonChecklist ?? FlightWatchService.DefaultChecklist, s?.RonAfterHour ?? 20, await StatusAsync(s, ct));
+    }
+
+    [GeneratedRegex("^[A-Z]{3}$")]
+    private static partial Regex CodeShape();
+
+    public async Task<string?> SaveSettingsAsync(Guid householdId, LiveSettingsRequest req, CancellationToken ct)
+    {
+        var code = req.OperatorCode?.Trim().ToUpperInvariant();
+        if (code is { Length: > 0 } && !CodeShape().IsMatch(code)) return "The airline code is three letters (its ICAO code).";
+        if (req.RonAfterHour is < 0 or > 23) return "Pick an hour from 0 to 23.";
+        var items = req.RonChecklist?.Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().ToList();
+        if (items is { Count: > 20 } || items?.Any(x => x.Length > 60) == true) return "Keep the checklist to 20 items of up to 60 characters.";
+        var s = await db.FlightSettings.SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        if (s is null) db.FlightSettings.Add(s = new FlightSettings { HouseholdId = householdId });
+        var turnedOn = s.OperatorCode is null && code is { Length: > 0 };
+        s.OperatorCode = code is { Length: > 0 } ? code : null;
+        if (items is not null) s.RonChecklist = items.SequenceEqual(FlightWatchService.DefaultChecklist) ? null : items;
+        if (req.RonAfterHour is { } h) s.RonAfterHour = h;
+        s.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        // Just turned on: every leg is due now.
+        if (turnedOn)
+            await db.LegWatches.Where(w => w.HouseholdId == householdId && w.ActualInUtc == null)
+                .ExecuteUpdateAsync(x => x.SetProperty(w => w.NextCheckUtc, clock.GetUtcNow().UtcDateTime), ct);
+        return null;
+    }
+}

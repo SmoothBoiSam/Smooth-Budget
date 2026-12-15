@@ -113,7 +113,27 @@ public class NotificationService(
         ("bank", "Bank needs you", "When a bank connection stops syncing and needs you to sign in again. Weekly until it's fixed."),
         ("csv", "Add a newer file", "When an account you add files to hasn't had a new one in two weeks. Weekly until you add one."),
         ("review", "Weekly review reminder", "Sunday evening, when purchases are waiting for you to confirm."),
+        ("tail", "Tail changed", "When the plane for one of your next flights changes (Flights)."),
+        ("planelate", "Your plane is running late", "When the plane coming in for your next flight is due 15 minutes or more later than before (Flights)."),
     ];
+
+    /// <summary>
+    /// Sends a push about something that just happened elsewhere (a tail change, a late plane: DECISIONS.md 412), any time
+    /// of day, once per key, unless you turned its kind off.
+    /// </summary>
+    public async Task<bool> SendEventAsync(Guid householdId, string type, string key, PushMessage message, CancellationToken ct)
+    {
+        var off = await db.Households.Where(h => h.Id == householdId).Select(h => h.NotificationsOff).SingleAsync(ct);
+        if (off.Contains(type) || await db.NotificationLogs.AnyAsync(l => l.HouseholdId == householdId && l.Key == key, ct)) return false;
+        var devices = await db.PushDevices.Where(d => d.HouseholdId == householdId).ToListAsync(ct);
+        if (devices.Count == 0) return false;
+        foreach (var device in devices)
+            if (!await sender.SendAsync(device, message, ct))
+                db.PushDevices.Remove(device);
+        db.NotificationLogs.Add(new NotificationLog { HouseholdId = householdId, Key = key, SentUtc = clock.GetUtcNow().UtcDateTime });
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
 
     public async Task<List<NotificationTypeDto>> TypesAsync(Guid householdId, CancellationToken ct)
     {

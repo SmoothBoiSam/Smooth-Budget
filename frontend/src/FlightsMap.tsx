@@ -6,6 +6,8 @@ import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
 
 export type Spot = { lat: number; lon: number }
 export type MapLine = { from: Spot; to: Spot; highlight?: boolean; times?: number }
+/** A plane on the map (L7): it moves without redrawing anything else. */
+export type MapPlane = { at: Spot; track: number | null; label: string }
 export type MapPin = {
   at: Spot
   label: string
@@ -70,6 +72,7 @@ export default function FlightsMap({
   height = 240,
   onPick,
   label,
+  plane,
 }: {
   lines?: MapLine[]
   pins?: MapPin[]
@@ -78,10 +81,12 @@ export default function FlightsMap({
   height?: number
   onPick?: (s: Spot) => void
   label: string
+  plane?: MapPlane | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
   const markers = useRef<Marker[]>([])
+  const planeMarker = useRef<Marker | null>(null)
   const lib = useRef<typeof import('maplibre-gl') | null>(null)
   const pick = useRef(onPick)
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -154,6 +159,8 @@ export default function FlightsMap({
       observer?.disconnect()
       markers.current.forEach((mk) => mk.remove())
       markers.current = []
+      planeMarker.current?.remove()
+      planeMarker.current = null
       map.current?.remove()
       map.current = null
     }
@@ -181,6 +188,29 @@ export default function FlightsMap({
       m.fitBounds(b, { padding: 36, maxZoom: 14, duration: 0 })
     }
   }, [data, state, center, zoom])
+
+  // The plane: one marker, moved and turned in place.
+  const planeAt = plane ? `${plane.at.lat},${plane.at.lon},${plane.track ?? 0},${plane.label}` : ''
+  useEffect(() => {
+    const m = map.current
+    const L = lib.current
+    if (!m || !L || state !== 'ready') return
+    if (!planeAt) {
+      planeMarker.current?.remove()
+      planeMarker.current = null
+      return
+    }
+    const [lat, lon, track, ...name] = planeAt.split(',')
+    if (!planeMarker.current) {
+      const el = document.createElement('div')
+      el.className = 'text-gold drop-shadow'
+      el.innerHTML =
+        '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" stroke="#fff" stroke-width="1"><path d="M12 2c.8 0 1.4.7 1.4 1.6v5.3l7.6 4.6v2l-7.6-2.4v4.6l2.2 1.7v1.6L12 20l-3.6 1v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.6-4.6V3.6C10.6 2.7 11.2 2 12 2z"/></svg>'
+      planeMarker.current = new L.Marker({ element: el, anchor: 'center', rotationAlignment: 'map' }).setLngLat([+lon, +lat]).addTo(m)
+    }
+    planeMarker.current.setLngLat([+lon, +lat]).setRotation(+track)
+    planeMarker.current.getElement().setAttribute('aria-label', name.join(','))
+  }, [planeAt, state])
 
   return (
     <div className="relative overflow-hidden rounded-3xl neu" style={{ height }}>

@@ -12,6 +12,7 @@ import {
   type FlightLeg,
   type FlightStats,
   type FlightsHome,
+  type NextFlight,
   type GoBack,
   type OvernightInfo,
   type OvernightListItem,
@@ -24,6 +25,7 @@ import {
   type TripCrewMember,
   type TripSummary,
 } from './api'
+import { typeName } from './aircraft'
 import { AppTasks } from './AppTasks'
 import { ask } from './confirm'
 import { shortDay } from './days'
@@ -31,6 +33,7 @@ import FlightsMap, { type MapLine, type MapPin, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK, HOME_BACK } from './nav'
+import { LegScreen, LiveSettingsCard, NextFlightCard } from './NextFlight'
 import { useResume } from './offline'
 import { fieldCls } from './pets'
 import { Chips, Field } from './PetsParts'
@@ -45,8 +48,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 /** Minutes as hours:minutes, the way schedules print them (4:15). */
 const hm = (m: number) => `${Math.floor(m / 60)}:${pad(Math.abs(m % 60))}`
 /** The schedule's fleet code as people say it. */
-const aircraftName = (code: string | null) =>
-  !code ? null : ({ CR2: 'CRJ200', CR7: 'CRJ700', CR9: 'CRJ900', E75: 'E175', E7W: 'E175', E175: 'E175' } as Record<string, string>)[code.toUpperCase()] ?? code
+const aircraftName = typeName
 const monthName = (y: number, m: number) => new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const dayRange = (first: string, last: string) => (first === last ? shortDay(first) : `${shortDay(first)} – ${shortDay(last)}`)
 function countdown(min: number) {
@@ -92,6 +94,7 @@ export default function FlightsApp({ onSignedOut }: { onSignedOut: () => void })
   if (page === 'overnights') return <OvernightsScreen onSignedOut={onSignedOut} />
   if (page === 'stats') return <StatsScreen onSignedOut={onSignedOut} />
   if (page === 'settings') return <SettingsScreen onSignedOut={onSignedOut} />
+  if (page === 'leg' && a) return <LegScreen key={a} id={a} onSignedOut={onSignedOut} />
   return <FlightsHomeScreen onSignedOut={onSignedOut} />
 }
 
@@ -99,9 +102,13 @@ export default function FlightsApp({ onSignedOut }: { onSignedOut: () => void })
 
 function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [home, setHome] = useState<FlightsHome | null>(null)
+  const [next, setNext] = useState<NextFlight | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fail = useFail(onSignedOut, setError)
-  const load = useCallback(() => flightsApi.home().then(setHome).catch(fail), [fail])
+  const load = useCallback(() => {
+    flightsApi.next().then(setNext).catch(() => undefined)
+    return flightsApi.home().then(setHome).catch(fail)
+  }, [fail])
   useEffect(() => {
     void load()
   }, [load])
@@ -137,6 +144,7 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
           </div>
         </Card>
       )}
+      {home?.hasSchedule && next?.leg && <NextFlightCard next={next} />}
       {home?.now && (
         <Card title="Flying now">
           <a href={tripHref(home.now)} className="block px-5 pt-4 pb-2">
@@ -258,6 +266,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
           {saved && <p className="mt-2 text-center text-xs font-semibold text-good">Saved</p>}
         </form>
       )}
+      <LiveSettingsCard onSignedOut={onSignedOut} />
     </Page>
   )
 }
@@ -336,8 +345,11 @@ function TripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
  */
 function LegRow({ leg, highlight = false, last = false }: { leg: FlightLeg; highlight?: boolean; last?: boolean }) {
   const type = aircraftName(leg.aircraft)
+  const f = leg.flown
+  const tail = f?.tail ?? leg.tail
   return (
     <li className={`relative flex items-start gap-3 px-5 py-3 text-sm ${highlight ? 'bg-gold/10' : ''}`}>
+      {f && <a href={`#/flights/leg/${f.id}`} className="absolute inset-0" aria-label={`Flight ${leg.flight}: live details`} />}
       <span className="w-12 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-soft">{leg.flight}</span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 font-semibold">
@@ -348,16 +360,25 @@ function LegRow({ leg, highlight = false, last = false }: { leg: FlightLeg; high
           {leg.departure}–{leg.arrival} · {hm(leg.blockMinutes)}
           {leg.miles ? ` · ${leg.miles} mi` : ''}
         </span>
-        {(leg.tail || type) && (
+        {(tail || type) && (
           <span className="mt-0.5 block text-xs text-ink-soft">
-            {leg.tail && (
+            {tail && (
               <>
-                <span className="font-semibold text-ink">{leg.tail}</span> <span>(planned)</span>
+                <span className="font-semibold text-ink">{tail}</span> {f?.tail && f.tail !== leg.tail ? null : <span>(planned)</span>}
               </>
             )}
-            {leg.tail && type ? ' · ' : ''}
+            {tail && type ? ' · ' : ''}
             {type}
+            {f?.tailFrom ? <span className="font-semibold text-gold-ink"> · changed from {f.tailFrom}</span> : null}
           </span>
+        )}
+        {f && (f.out || f.in) && (
+          <span className="mt-0.5 block text-xs text-ink-soft">
+            Flown {f.out ?? '…'}–{f.in ?? '…'}
+          </span>
+        )}
+        {f?.ron && f.ron !== 'no' && (
+          <span className="mt-1 inline-block rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-bold text-gold-ink">{f.ron === 'yes' ? 'RON' : 'RON likely'}</span>
         )}
       </span>
       {leg.turnMinutes != null && !last && (

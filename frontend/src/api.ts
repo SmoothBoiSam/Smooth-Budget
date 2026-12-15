@@ -2166,7 +2166,66 @@ export type FlightLeg = {
   turnMinutes: number | null
   aircraft: string | null
   miles: number | null
+  /** Where live flight data followed this leg (L7): the plane and the times as flown. */
+  flown?: LegFlown | null
 }
+export type LegFlown = { id: string; tail: string | null; tailFrom: string | null; out: string | null; in: string | null; ron: RonState | null }
+export type RonState = 'yes' | 'no' | 'likely'
+export type InboundInfo = {
+  flight: string | null
+  from: string | null
+  /** When it lands where your flight leaves from, local there. */
+  lands: string | null
+  left: boolean
+  landed: boolean
+  lateMinutes: number | null
+  /** From its landing to your posted departure; below zero, it lands after. */
+  spareMinutes: number | null
+}
+export type RonInfo = { state: RonState; source: 'yours' | 'data' | 'guess'; nextFlight: string | null; nextOut: string | null; checklist: string[]; checked: string[] }
+export type LegPhase = 'before' | 'out' | 'air' | 'landed' | 'in'
+export type LegLive = {
+  id: string
+  date: string
+  flight: string
+  origin: string
+  destination: string
+  departure: string
+  arrival: string
+  deadhead: boolean
+  tail: string | null
+  tailSource: 'yours' | 'live' | 'schedule'
+  plannedTail: string | null
+  tailFrom: string | null
+  aircraft: string | null
+  expectedOut: string | null
+  actualOut: string | null
+  actualOff: string | null
+  actualOn: string | null
+  expectedIn: string | null
+  actualIn: string | null
+  delayMinutes: number | null
+  status: string | null
+  cancelled: boolean
+  phase: LegPhase
+  inbound: InboundInfo | null
+  ron: RonInfo | null
+  departureUtc: string
+  arrivalUtc: string
+}
+export type AirportConditions = { airport: string; weather: string | null; wind: string | null; clouds: string | null; raw: string | null; observed: string | null; delay: string | null }
+export type FlightDataStatus = { state: 'on' | 'off' | 'nocode' | 'capped'; note: string; usedCents: number; capDollars: number }
+export type NextFlight = {
+  leg: LegLive | null
+  later: LegLive[]
+  from: AirportInfo | null
+  to: AirportInfo | null
+  inboundFrom: AirportInfo | null
+  conditions: AirportConditions[]
+  data: FlightDataStatus
+}
+export type PlanePosition = { lat: number; lon: number; altitudeFeet: number | null; speedKnots: number | null; track: number | null; seenUtc: string; onGround: boolean; source: 'feed' | 'service' }
+export type LiveSettings = { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number; data: FlightDataStatus }
 export type OvernightRef = { id: string; airport: string; city: string | null; hotel: string | null; layoverMinutes: number | null }
 export type TripDay = {
   date: string
@@ -2338,4 +2397,13 @@ export const flightsApi = {
   updatePlace: (id: string, p: PlaceInput) => request<OvernightPlace>('PUT', `/flights/places/${id}`, p),
   removePlace: (id: string) => request<void>('DELETE', `/flights/places/${id}`),
   stats: (range: StatsRange) => request<FlightStats>('GET', `/flights/stats?range=${range}`),
+  next: () => request<NextFlight>('GET', '/flights/next'),
+  leg: (id: string) => request<NextFlight>('GET', `/flights/legs/${id}`),
+  /** Undefined when nothing can see the plane right now. */
+  position: (id: string) => request<PlanePosition | undefined>('GET', `/flights/legs/${id}/position`),
+  setTail: (id: string, tail: string | null) => request<void>('PUT', `/flights/legs/${id}/tail`, { tail }),
+  setRon: (id: string, mark: 'yes' | 'no' | null) => request<void>('PUT', `/flights/legs/${id}/ron`, { mark }),
+  setChecked: (id: string, checked: string[]) => request<void>('PUT', `/flights/legs/${id}/checklist`, { checked }),
+  liveSettings: () => request<LiveSettings>('GET', '/flights/live-settings'),
+  saveLiveSettings: (s: { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number }) => request<void>('PUT', '/flights/live-settings', s),
 }

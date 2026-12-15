@@ -18,7 +18,7 @@ namespace SmoothBudget.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1050,6 +1050,23 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("FeedingGuideRows");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.FlightDataUsage", b =>
+                {
+                    b.Property<string>("Month")
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)");
+
+                    b.Property<int>("Calls")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Mils")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Month");
+
+                    b.ToTable("FlightDataUsage");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.FlightSettings", b =>
                 {
                     b.Property<Guid>("HouseholdId")
@@ -1057,6 +1074,16 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<int?>("LeaveMinutes")
                         .HasColumnType("integer");
+
+                    b.Property<string>("OperatorCode")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<int>("RonAfterHour")
+                        .HasColumnType("integer");
+
+                    b.PrimitiveCollection<List<string>>("RonChecklist")
+                        .HasColumnType("text[]");
 
                     b.Property<DateTime>("UpdatedUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1285,6 +1312,188 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.HasIndex("HouseholdId");
 
                     b.ToTable("ImportBatches");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.LegWatch", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ActualInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ActualOffUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ActualOnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ActualOutUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AircraftType")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<TimeOnly>("Arrival")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("CheckedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Deadhead")
+                        .HasColumnType("boolean");
+
+                    b.Property<TimeOnly>("Departure")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<string>("DestinationZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("EndsAtBase")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("EstimatedInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EstimatedOutUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FaFlightId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Flight")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("InboundActualInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("InboundActualOffUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("InboundAlertedInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("InboundEstimatedInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("InboundFaFlightId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("InboundIdent")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("InboundOrigin")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<DateTime?>("InboundScheduledInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("LastOfDay")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("LiveTail")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTime?>("NextCheckUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<string>("OriginZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("OverrideTail")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("PlannedTail")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTime>("ReportUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Ron")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<DateTime?>("RonCheckUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<List<string>>("RonChecked")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("RonMark")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<string>("RonNextFlight")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<DateTime?>("RonNextOutUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RonTries")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("ScheduledInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("ScheduledOutUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("TailChangedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TailFrom")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NextCheckUtc");
+
+                    b.HasIndex("HouseholdId", "Date", "Flight", "Origin")
+                        .IsUnique();
+
+                    b.ToTable("LegWatches");
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.Milestone", b =>
@@ -2658,6 +2867,15 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.LegWatch", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.Milestone", b =>

@@ -170,6 +170,26 @@ builder.Services.AddSingleton(new SmoothBudget.Api.Notifications.PushOptions
 builder.Services.AddHttpClient<SmoothBudget.Api.Notifications.IPushSender, SmoothBudget.Api.Notifications.WebPushSender>(http => http.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddScoped<SmoothBudget.Api.Notifications.NotificationService>();
 builder.Services.AddHostedService<SmoothBudget.Api.Notifications.NotificationBackground>();
+// Live flight data (L7, DECISIONS.md 412). Off until AEROAPI_KEY is set; the monthly cap keeps the cost known.
+var flightData = new SmoothBudget.Api.Flights.FlightDataOptions { ApiKey = config["AEROAPI_KEY"] };
+if (int.TryParse(config["AEROAPI_MONTHLY_CAP_DOLLARS"], out var flightCap) && flightCap >= 0) flightData.MonthlyCapDollars = flightCap;
+builder.Services.AddSingleton(flightData);
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.FlightDataMeter>();
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.AirportConditionsCache>();
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AeroApiClient>((sp, http) =>
+{
+    http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.FlightDataOptions>().BaseAddress;
+    http.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>((sp, http) =>
+{
+    http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.FlightDataOptions>().LiveFeedAddress;
+    http.Timeout = TimeSpan.FromSeconds(10);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
+});
+builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightWatchService>();
+builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightLiveService>();
+builder.Services.AddHostedService<SmoothBudget.Api.Flights.FlightWatchBackground>();
 // Leave headroom over the 5 MB CSV limit for multipart framing.
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = ImportService.MaxFileBytes + 64 * 1024);
 

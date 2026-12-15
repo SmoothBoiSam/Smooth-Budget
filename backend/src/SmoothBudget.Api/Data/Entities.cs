@@ -1079,7 +1079,89 @@ public class FlightSettings
 {
     public Guid HouseholdId { get; set; }
     public int? LeaveMinutes { get; set; }
+    /// <summary>The airline's ICAO code (three letters) that goes before your flight numbers for live flight data (L7).</summary>
+    public string? OperatorCode { get; set; }
+    /// <summary>What you do when the plane stays overnight (L7). Null means the default list.</summary>
+    public List<string>? RonChecklist { get; set; }
+    /// <summary>A day's last leg landing at an outstation from this hour is "RON likely" when there's no data (L7).</summary>
+    public int RonAfterHour { get; set; } = 20;
     public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>
+/// One of your legs that live flight data follows (plan 5.4, L7, DECISIONS.md 412): from the schedule, then filled in by the
+/// flight-data service. Its tail (the service's, the schedule's or yours), its times as flown, the plane coming in for it,
+/// and whether the plane stays overnight. Kept after the flight as your logbook's actual times.
+/// </summary>
+public class LegWatch
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    /// <summary>The leg's date and times as the schedule prints them (local at each airport).</summary>
+    public DateOnly Date { get; set; }
+    public int Seq { get; set; }
+    public required string Flight { get; set; }
+    public required string Origin { get; set; }
+    public required string Destination { get; set; }
+    public TimeOnly Departure { get; set; }
+    public TimeOnly Arrival { get; set; }
+    public bool Deadhead { get; set; }
+    /// <summary>The duty day's last leg, and whether it ends where the trip started.</summary>
+    public bool LastOfDay { get; set; }
+    public bool EndsAtBase { get; set; }
+    /// <summary>The day's report, about, in UTC: watching starts 12 hours before it.</summary>
+    public DateTime ReportUtc { get; set; }
+    public string? PlannedTail { get; set; }
+    public string? LiveTail { get; set; }
+    /// <summary>The tail before the latest change, for "Changed from".</summary>
+    public string? TailFrom { get; set; }
+    public DateTime? TailChangedUtc { get; set; }
+    /// <summary>Yours: it wins until the flight leaves.</summary>
+    public string? OverrideTail { get; set; }
+    public string? AircraftType { get; set; }
+    public string? FaFlightId { get; set; }
+    public string? Status { get; set; }
+    public bool Cancelled { get; set; }
+    public string? OriginZone { get; set; }
+    public string? DestinationZone { get; set; }
+    public DateTime? ScheduledOutUtc { get; set; }
+    public DateTime? EstimatedOutUtc { get; set; }
+    public DateTime? ActualOutUtc { get; set; }
+    public DateTime? ActualOffUtc { get; set; }
+    public DateTime? ActualOnUtc { get; set; }
+    public DateTime? ScheduledInUtc { get; set; }
+    public DateTime? EstimatedInUtc { get; set; }
+    public DateTime? ActualInUtc { get; set; }
+    /// <summary>The plane's flight before this one, while it's on its way.</summary>
+    public string? InboundFaFlightId { get; set; }
+    public string? InboundIdent { get; set; }
+    public string? InboundOrigin { get; set; }
+    public DateTime? InboundScheduledInUtc { get; set; }
+    public DateTime? InboundEstimatedInUtc { get; set; }
+    public DateTime? InboundActualOffUtc { get; set; }
+    public DateTime? InboundActualInUtc { get; set; }
+    /// <summary>The arrival last told about: a new push only when it moves 15 minutes or more past this.</summary>
+    public DateTime? InboundAlertedInUtc { get; set; }
+    /// <summary>From the data: "yes" when the plane's next flight is the next day after 4 hours or more, "no" otherwise.</summary>
+    public string? Ron { get; set; }
+    public string? RonNextFlight { get; set; }
+    public DateTime? RonNextOutUtc { get; set; }
+    public int RonTries { get; set; }
+    /// <summary>Yours: "yes" or "no", over the data and the guess.</summary>
+    public string? RonMark { get; set; }
+    public List<string> RonChecked { get; set; } = [];
+    public DateTime? CheckedUtc { get; set; }
+    public DateTime? NextCheckUtc { get; set; }
+    public DateTime? RonCheckUtc { get; set; }
+}
+
+/// <summary>What flight data cost this month (L7), in thousandths of a dollar, for the monthly cap. One row a month.</summary>
+public class FlightDataUsage
+{
+    /// <summary>"2027-02".</summary>
+    public required string Month { get; set; }
+    public int Mils { get; set; }
+    public int Calls { get; set; }
 }
 
 /// <summary>

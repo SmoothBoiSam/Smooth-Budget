@@ -117,6 +117,7 @@ public static class DemoMode
         await db.CrewMembers.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.OvernightPlaces.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.Overnights.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.LegWatches.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.FlightSettings.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.TaskSnoozes.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.CalendarFeeds.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

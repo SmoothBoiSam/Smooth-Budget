@@ -54,6 +54,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CrewAlias> CrewAliases => Set<CrewAlias>();
     public DbSet<FlightSettings> FlightSettings => Set<FlightSettings>();
     public DbSet<Overnight> Overnights => Set<Overnight>();
+    public DbSet<LegWatch> LegWatches => Set<LegWatch>();
+    public DbSet<FlightDataUsage> FlightDataUsage => Set<FlightDataUsage>();
     public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -328,6 +330,28 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.HasKey(x => x.HouseholdId);
             e.HasOne<Household>().WithOne().HasForeignKey<FlightSettings>(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.OperatorCode).HasMaxLength(4);
+        });
+
+        b.Entity<LegWatch>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            foreach (var p in new[] { "Flight", "PlannedTail", "LiveTail", "TailFrom", "OverrideTail", "AircraftType", "InboundIdent", "RonNextFlight" })
+                e.Property(p).HasMaxLength(12);
+            foreach (var p in new[] { "Origin", "Destination", "InboundOrigin" })
+                e.Property(p).HasMaxLength(4);
+            foreach (var p in new[] { "FaFlightId", "InboundFaFlightId", "OriginZone", "DestinationZone", "Status" })
+                e.Property(p).HasMaxLength(64);
+            e.Property(x => x.Ron).HasMaxLength(4);
+            e.Property(x => x.RonMark).HasMaxLength(4);
+            e.HasIndex(x => new { x.HouseholdId, x.Date, x.Flight, x.Origin }).IsUnique();
+            e.HasIndex(x => x.NextCheckUtc);
+        });
+
+        b.Entity<FlightDataUsage>(e =>
+        {
+            e.HasKey(x => x.Month);
+            e.Property(x => x.Month).HasMaxLength(7);
         });
 
         b.Entity<Overnight>(e =>

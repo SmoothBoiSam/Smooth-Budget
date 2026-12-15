@@ -11,7 +11,7 @@ namespace SmoothBudget.Api.Flights;
 public sealed record AirportDto(string Code, double? Lat, double? Lon, string? City);
 public sealed record LegDto(
     int Seq, string Flight, string Origin, string Destination, string Departure, string Arrival, int BlockMinutes, bool Deadhead,
-    string? Tail, int? TurnMinutes, string? Aircraft, int? Miles);
+    string? Tail, int? TurnMinutes, string? Aircraft, int? Miles, LegFlownDto? Flown = null);
 public sealed record OvernightRefDto(Guid Id, string Airport, string? City, string? Hotel, int? LayoverMinutes);
 public sealed record TripDayDto(
     DateOnly Date, string Report, string Release, int DutyMinutes, int BlockMinutes, int CreditMinutes, IReadOnlyList<LegDto> Legs, OvernightRefDto? Overnight);
@@ -107,7 +107,7 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
         TripDayDto? today = null;
         if (current is not null && current.Pairing.Days.FirstOrDefault(d => d.Date == DateOnly.FromDateTime(now)) is { } day)
-            today = Day(current, day, overnights);
+            today = Day(current, day, overnights, await FlownAsync(householdId, day.Date, day.Date, ct));
         int? minutes = next is null ? null : (int)Math.Ceiling((next.Pairing.Start - now).TotalMinutes);
         string? leaveBy = next is not null && settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", CultureInfo.InvariantCulture) : null;
         var crew = await db.CrewMembers.CountAsync(c => c.HouseholdId == householdId, ct);
@@ -142,7 +142,8 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         if (t is null) return null;
         var now = await NowLocalAsync(householdId, ct);
         var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
-        var days = t.Pairing.Days.Select(d => Day(t, d, overnights)).ToList();
+        var flown = await FlownAsync(householdId, t.FirstDay, t.LastDay, ct);
+        var days = t.Pairing.Days.Select(d => Day(t, d, overnights, flown)).ToList();
 
         var c = await pay.ContextAsync(householdId, ct);
         var overtime = c.Months.TryGetValue((year, month), out var m) && m.OvertimeKeys.Contains(key);
@@ -159,11 +160,26 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
 
     public static AirportDto Where(string code) => Airports.Find(code) is { } a ? new(a.Code, a.Lat, a.Lon, a.City) : new(code.ToUpperInvariant(), null, null, null);
 
-    private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights)
+    /// <summary>For a trip's legs (L7): the plane and the times as flown, where live flight data followed them.</summary>
+    private async Task<Dictionary<(DateOnly, string, string), LegFlownDto>> FlownAsync(Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var rows = await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && w.Date >= from && w.Date <= to).ToListAsync(ct);
+        if (rows.Count == 0) return [];
+        var home = ScheduleCsvParser.FindZone(await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct)) ?? TimeZoneInfo.Utc;
+        var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        return rows.ToDictionary(w => (w.Date, w.Flight, w.Origin), w =>
+        {
+            var d = FlightLiveService.Dto(w, s, home);
+            return new LegFlownDto(w.Id, d.Tail, d.TailFrom, d.ActualOut, d.ActualIn, d.Ron?.State);
+        });
+    }
+
+    private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights, Dictionary<(DateOnly, string, string), LegFlownDto> flown)
     {
         var legs = d.Legs.Select(l => new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
             l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.Aircraft,
-            l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination))).ToList();
+            l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination),
+            flown.GetValueOrDefault((d.Date, l.Flight, l.Origin.ToUpperInvariant())))).ToList();
         OvernightRefDto? night = null;
         if (t.Nights.FirstOrDefault(n => n.Night == d.Date) is { Airport: not null } n && overnights.TryGetValue((n.Airport, Cut(n.Hotel, 60)), out var o))
             night = new OvernightRefDto(o.Id, n.Airport, Airports.Find(n.Airport)?.City, n.Hotel.Length > 0 ? n.Hotel : null, n.Layover);

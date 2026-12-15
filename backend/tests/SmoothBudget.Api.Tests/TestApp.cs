@@ -27,6 +27,9 @@ public class TestApp : WebApplicationFactory<Program>
     public FakePlaid Plaid { get; } = new();
     public FakeWebhookKeys WebhookKeys { get; } = new();
     public FakePushSender Push { get; } = new();
+    /// <summary>The flight-data service and the free position feed, answering made-up recorded responses (L7).</summary>
+    public FakeFlightData FlightData { get; } = new();
+    public FakeFlightData LiveFeed { get; } = new();
     public string ConnectionString { get; }
     private readonly string _databaseName = $"smoothbudget_test_{Guid.NewGuid():N}";
     private readonly string _adminConnectionString;
@@ -65,6 +68,11 @@ public class TestApp : WebApplicationFactory<Program>
             services.AddSingleton(new SmoothBudget.Api.Notifications.PushOptions { PublicKey = TestPushKeys.Public, PrivateKey = TestPushKeys.Private });
             services.RemoveAll<SmoothBudget.Api.Notifications.IPushSender>();
             services.AddSingleton<SmoothBudget.Api.Notifications.IPushSender>(Push);
+            // Never the real flight-data service or feed: a test key, no background checks, and recorded answers.
+            services.RemoveAll<SmoothBudget.Api.Flights.FlightDataOptions>();
+            services.AddSingleton(new SmoothBudget.Api.Flights.FlightDataOptions { ApiKey = "test-key", RunInBackground = false, PerMinute = 10_000 });
+            services.AddHttpClient<SmoothBudget.Api.Flights.AeroApiClient>().ConfigurePrimaryHttpMessageHandler(() => FlightData);
+            services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>().ConfigurePrimaryHttpMessageHandler(() => LiveFeed);
 
             if (UseRealPlaid)
                 return;

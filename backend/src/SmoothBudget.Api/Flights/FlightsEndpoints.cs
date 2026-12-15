@@ -16,6 +16,22 @@ public static class FlightsEndpoints
                 ? Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest)
                 : Results.NoContent());
 
+        // Live flight data (L7): the next leg, any leg of the next few days, your tail, RON and checklist, and the plane's position.
+        g.MapGet("/next", async (HttpContext ctx, FlightLiveService f, CancellationToken ct) => Results.Ok(await f.NextAsync(ctx.User.HouseholdId(), ct)));
+        g.MapGet("/legs/{id:guid}", async (Guid id, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            await f.LegAsync(ctx.User.HouseholdId(), id, ct) is { } leg ? Results.Ok(leg) : Results.NotFound());
+        g.MapGet("/legs/{id:guid}/position", async (Guid id, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            await f.PositionAsync(ctx.User.HouseholdId(), id, ct) is { } p ? Results.Ok(p) : Results.NoContent());
+        g.MapPut("/legs/{id:guid}/tail", async (Guid id, TailRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            Answer(await f.SetTailAsync(ctx.User.HouseholdId(), id, req.Tail, ct)));
+        g.MapPut("/legs/{id:guid}/ron", async (Guid id, RonMarkRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            Answer(await f.SetRonAsync(ctx.User.HouseholdId(), id, req.Mark, ct)));
+        g.MapPut("/legs/{id:guid}/checklist", async (Guid id, ChecklistRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            Answer(await f.SetCheckedAsync(ctx.User.HouseholdId(), id, req.Checked, ct)));
+        g.MapGet("/live-settings", async (HttpContext ctx, FlightLiveService f, CancellationToken ct) => Results.Ok(await f.SettingsAsync(ctx.User.HouseholdId(), ct)));
+        g.MapPut("/live-settings", async (LiveSettingsRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            Answer(await f.SaveSettingsAsync(ctx.User.HouseholdId(), req, ct)));
+
         g.MapGet("/trips", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.MonthsAsync(ctx.User.HouseholdId(), ct)));
 
         // A trip's key has spaces and slashes ("N1459 11/06"), so it goes in the query.
@@ -80,6 +96,11 @@ public static class FlightsEndpoints
                 : Results.Problem("The range is month, year, 12m or all.", statusCode: StatusCodes.Status400BadRequest);
         });
     }
+
+    private static IResult Answer(string? problem) =>
+        problem is null ? Results.NoContent()
+        : problem == "not found" ? Results.NotFound()
+        : Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
 
     private static IResult Answer((PlaceDto? Place, string? Problem) r) =>
         r.Problem is not null ? Results.Problem(r.Problem, statusCode: StatusCodes.Status400BadRequest)
