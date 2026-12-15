@@ -142,7 +142,7 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
     }
 
     private static ServicePlan Plan(LegWatch w, ServiceRules? rules, string carrier, TimingDto timing, TimeZoneInfo home, string? turbulence) =>
-        ServicePlanner.Plan(rules, carrier, ServicePlanner.AircraftName(w.AircraftType ?? w.ScheduleAircraft), w.Origin, w.Destination,
+        ServicePlanner.Plan(rules, carrier, ServicePlanner.LegAircraft(w.AircraftType, w.ScheduleAircraft), w.Origin, w.Destination,
             Airports.Miles(w.Origin, w.Destination), CruiseMinutes(w, timing, home), turbulence, w.ServiceBand);
 
     /// <summary>The whole briefing, for the phone to keep: the flight, its weather, the service and the timers.</summary>

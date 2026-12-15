@@ -103,6 +103,43 @@ public class FlightLiveTests
     }
 
     [Fact]
+    public void A_cabin_written_for_some_types_wins_for_them_with_its_own_name()
+    {
+        var rules = new ServiceRules(null, "Test 2", null,
+        [
+            new ServicePartner("UA", null, null, [new ServiceAircraft("CRJ550", "dual", true)], null,
+            [
+                new ServiceBand("Short", 1, 400,
+                [
+                    new CabinService("single", [new ServiceItem("Water walk", 10, 1)], null, "2.1", null, "Economy"),
+                    new CabinService("first", [new ServiceItem("Drinks", 10, 1)], null, "3.4", ["CRJ700", "E175"]),
+                    new CabinService("first", [new ServiceItem("Drinks and snack basket", 15, 1)], null, "3.1", ["CRJ550"]),
+                    new CabinService("main", [new ServiceItem("Water walk", 10, 1)], null, "3.3", ["CRJ550"], "Economy Plus and Economy"),
+                ]),
+            ], null, null, null, null),
+        ]);
+        Assert.True(ServicePlanner.Read(System.Text.Json.JsonSerializer.Serialize(rules, System.Text.Json.JsonSerializerOptions.Web)).Problem is null);
+
+        var crj550 = ServicePlanner.Plan(rules, "UA", ServicePlanner.AircraftName("CR5"), "DEN", "COS", 100, null, null, null);
+        Assert.Equal([("first", "First class", "3.1"), ("main", "Economy Plus and Economy", "3.3")], crj550.Cabins.Select(c => (c.Cabin, c.Title, c.Reference)));
+        var e175 = ServicePlanner.Plan(rules, "UA", "E175", "DEN", "COS", 100, null, null, null);
+        Assert.Equal(["3.4"], e175.Cabins.Select(c => c.Reference));
+        var unknown = ServicePlanner.Plan(rules, "UA", null, "DEN", "COS", 100, null, null, null);
+        Assert.Equal([("single", "Economy")], unknown.Cabins.Select(c => (c.Cabin, c.Title)));
+        Assert.StartsWith("The aircraft isn't known yet", unknown.Note);
+    }
+
+    [Theory]
+    [InlineData("CRJ7", "CR5", "CRJ550")] // flight data can't tell a CRJ550 from a CRJ700; the schedule can
+    [InlineData("CRJ7", "CR7", "CRJ700")]
+    [InlineData("E75L", "CR7", "E175")] // a swap on the day
+    [InlineData(null, "ERJ-175", "E175")]
+    [InlineData(null, "CRJ 200", "CRJ200")]
+    [InlineData(null, null, null)]
+    public void The_leg_type_comes_from_flight_data_then_the_schedule(string? live, string? schedule, string? want) =>
+        Assert.Equal(want, ServicePlanner.LegAircraft(live, schedule));
+
+    [Fact]
     public void Short_time_drops_the_least_needed_items_first_and_keeps_the_must_dos()
     {
         var plan = ServicePlanner.Plan(Rules(), "UA", "CRJ200", "COS", "SLC", 500, 32, null, null);

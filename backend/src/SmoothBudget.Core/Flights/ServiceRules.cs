@@ -23,7 +23,11 @@ public sealed record ServiceAircraft(string Type, string Cabins, bool? Wifi);
 public sealed record ServiceBand(string Name, int FromMiles, int ToMiles, IReadOnlyList<CabinService> Cabins);
 
 /// <param name="Cabin">"single" (one class), or in dual class "first", "plus" or "main".</param>
-public sealed record CabinService(string Cabin, IReadOnlyList<ServiceItem> Items, IReadOnlyList<string>? Steps, string? Reference);
+/// <param name="Aircraft">The types this cabin's service is for, when a band's service differs by type; null or empty for any.</param>
+/// <param name="Title">The manual's name for the cabin ("Economy Plus and Economy"); the usual name when null.</param>
+public sealed record CabinService(
+    string Cabin, IReadOnlyList<ServiceItem> Items, IReadOnlyList<string>? Steps, string? Reference, IReadOnlyList<string>? Aircraft = null,
+    string? Title = null);
 
 /// <param name="Priority">1 always happens; 2 and 3 are dropped, 3 first, when time is short.</param>
 public sealed record ServiceItem(string Name, int Minutes, int Priority);
@@ -89,16 +93,27 @@ public static class ServicePlanner
     };
 
     /// <summary>"CRJ200", "CRJ700", "E175" from the schedule's fleet code or the flight-data service's type code.</summary>
-    public static string? AircraftName(string? code) => code?.Trim().ToUpperInvariant() switch
+    public static string? AircraftName(string? code) => code is null ? null : new string(code.Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant() switch
     {
-        null or "" => null,
+        "" => null,
         "CR2" or "CRJ2" or "CRJ200" => "CRJ200",
+        "CR5" or "CRJ5" or "CRJ550" => "CRJ550",
         "CR7" or "CRJ7" or "CRJ700" => "CRJ700",
         "CR9" or "CRJ9" or "CRJ900" => "CRJ900",
-        "E75" or "E75L" or "E75S" or "E7W" or "E175" => "E175",
+        "E75" or "E75L" or "E75S" or "E7W" or "E175" or "ERJ175" => "E175",
         "E70" or "E170" => "E170",
         var other => other,
     };
+
+    /// <summary>
+    /// The leg's type: what flight data says is flying (a swap on the day shows there first), else your schedule's (the CSV's
+    /// A/C Type, or the fleet on the text export). Flight data calls a CRJ550 a CRJ700, so a schedule saying CRJ550 wins then.
+    /// </summary>
+    public static string? LegAircraft(string? flightData, string? schedule)
+    {
+        var (live, planned) = (AircraftName(flightData), AircraftName(schedule));
+        return live is null || (live == "CRJ700" && planned == "CRJ550") ? planned : live;
+    }
 
     /// <summary>Wifi isn't expected on the CRJ200 (plan 5.4); the rules file can say otherwise per type. Null when the type isn't known.</summary>
     public static bool? Wifi(string? aircraft, ServicePartner? partner) =>
@@ -142,18 +157,25 @@ public static class ServicePlanner
         var isShort = false;
         if (band is not null)
         {
-            var want = band.Cabins.Where(x => dual ? x.Cabin != "single" : x.Cabin == "single").ToList();
-            if (want.Count == 0) want = band.Cabins.ToList(); // a band written for one layout serves the other too
+            // Service written for this type wins; else the service for any type; else (an odd file) all of it.
+            var forType = band.Cabins.Where(x => aircraft is not null && x.Aircraft?.Any(t => AircraftName(t) == aircraft) == true).ToList();
+            var general = band.Cabins.Where(x => x.Aircraft is null or { Count: 0 }).ToList();
+            var pool = forType.Count > 0 ? forType : general.Count > 0 ? general : band.Cabins.ToList();
+            var want = pool.Where(x => dual ? x.Cabin != "single" : x.Cabin == "single").ToList();
+            if (want.Count == 0) want = pool; // a band written for one layout serves the other too
             foreach (var cab in want.OrderBy(x => Array.IndexOf(CabinOrder, x.Cabin)))
             {
                 var (kept, dropped) = Fit(cab.Items, cruiseMinutes);
                 if (dropped.Count > 0) isShort = true;
-                cabins.Add(new CabinPlan(cab.Cabin, CabinTitle(cab.Cabin), kept, dropped, cab.Steps ?? [], cab.Reference, kept.Sum(k => k.Minutes)));
+                cabins.Add(new CabinPlan(cab.Cabin, cab.Title is { Length: > 0 } t ? t : CabinTitle(cab.Cabin), kept, dropped, cab.Steps ?? [], cab.Reference,
+                    kept.Sum(k => k.Minutes)));
             }
         }
 
         var rough = turbulence == "moderate";
-        var note = band is null ? "The distance isn't known, so pick the service from your trip sheet." : null;
+        var note = band is null ? "The distance isn't known, so pick the service from your trip sheet."
+            : aircraft is null && band.Cabins.Any(x => x.Aircraft is { Count: > 0 }) ? "The aircraft isn't known yet, so this is the service for any type. It changes once the plane is."
+            : null;
         return new ServicePlan(carrier, name, true, rules.Revision, band?.Name, bands.Select(b => b.Name).ToList(), miles, downgraded, overridden, cabins,
             cruiseMinutes, isShort, TurbulenceText(turbulence), rough ? partner.Turbulence?.First ?? [] : [], rough ? partner.Turbulence?.Drop ?? [] : [],
             partner.Reference, note, Catering(partner, destination, aircraft), phases, wifi);
@@ -238,6 +260,7 @@ public static class ServicePlanner
                 {
                     if (c is null || !CabinOrder.Contains(c.Cabin)) return (null, $"{p.Code} {b.Name}: a cabin is single, first, plus or main.");
                     if (c.Items is null || c.Items.Count > 40 || c.Steps?.Count > 40) return (null, $"{p.Code} {b.Name}: keep each cabin to 40 items and 40 steps.");
+                    if (c.Aircraft is { Count: > 10 }) return (null, $"{p.Code} {b.Name}: list at most 10 aircraft for a cabin.");
                     if (c.Items.Any(i => i is null || string.IsNullOrWhiteSpace(i.Name) || i.Minutes is < 0 or > 300 || i.Priority is < 1 or > 3))
                         return (null, $"{p.Code} {b.Name}: each item needs a name, minutes and a priority from 1 to 3.");
                 }
@@ -265,6 +288,8 @@ public static class ServicePlanner
                     foreach (var i in c.Items) yield return i.Name;
                     foreach (var s in c.Steps ?? []) yield return s;
                     if (c.Reference is not null) yield return c.Reference;
+                    if (c.Title is not null) yield return c.Title;
+                    foreach (var t in c.Aircraft ?? []) if (t is not null) yield return t;
                 }
             foreach (var s in p.Catering ?? []) if (s.Note is not null) yield return s.Note;
         }

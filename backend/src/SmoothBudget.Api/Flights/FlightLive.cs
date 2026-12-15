@@ -86,7 +86,7 @@ public sealed partial class FlightLiveService(
                 w.RonNextOutUtc is { } n ? FlightWatchService.Local(n, to).ToString("ddd HH:mm", CultureInfo.InvariantCulture) : null,
                 (IReadOnlyList<string>?)s?.RonChecklist ?? FlightWatchService.DefaultChecklist, w.RonChecked);
 
-        var aircraft = w.AircraftType ?? w.ScheduleAircraft;
+        var aircraft = SmoothBudget.Core.Flights.ServicePlanner.LegAircraft(w.AircraftType, w.ScheduleAircraft) ?? w.AircraftType ?? w.ScheduleAircraft;
         var arr = FlightWatchService.ArrivalUtc(w, home);
         var times = new LegTimesDto(
             w.ActualOutUtc ?? w.EstimatedOutUtc ?? dep, w.ActualOutUtc is not null ? "actual" : w.EstimatedOutUtc is not null ? "expected" : "posted",

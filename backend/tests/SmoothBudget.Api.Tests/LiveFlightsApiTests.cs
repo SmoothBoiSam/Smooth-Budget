@@ -89,7 +89,7 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal("Today's 13:00 to COS is now N200BB (was N100AA).", tail.Body);
 
         var next = (await NextAsync(c))!;
-        Assert.Equal(("N200BB", "live", "N100AA", "CRJ7"), (next.Leg!.Tail, next.Leg.TailSource, next.Leg.TailFrom, next.Leg.Aircraft));
+        Assert.Equal(("N200BB", "live", "N100AA", "CRJ700"), (next.Leg!.Tail, next.Leg.TailSource, next.Leg.TailFrom, next.Leg.Aircraft));
         Assert.Equal("on", next.Data.State);
         // The trip's leg row shows the plane too.
         var trip = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString("T1001 02/04")}", Json))!;
