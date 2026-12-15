@@ -17,6 +17,11 @@
     <PackageReference Include="WebPush" Version="1.0.13" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The made-up service rules (L8): the demo's, the tests', and the shape for your own private file. -->
+    <EmbeddedResource Include="Flights\service-rules.example.json" LogicalName="service-rules.example.json" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

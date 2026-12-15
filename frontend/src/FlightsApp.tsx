@@ -33,6 +33,7 @@ import FlightsMap, { type MapLine, type MapPin, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK, HOME_BACK } from './nav'
+import { ServiceSettingsCard } from './FlightLive'
 import { LegScreen, LiveSettingsCard, NextFlightCard } from './NextFlight'
 import { useResume } from './offline'
 import { fieldCls } from './pets'
@@ -267,6 +268,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
         </form>
       )}
       <LiveSettingsCard onSignedOut={onSignedOut} />
+      <ServiceSettingsCard onError={fail} />
     </Page>
   )
 }

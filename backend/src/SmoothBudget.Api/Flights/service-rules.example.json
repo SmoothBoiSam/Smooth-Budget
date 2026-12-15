@@ -1,0 +1,117 @@
+{
+  "source": "Made-up example (not from any real manual)",
+  "revision": "Example 1",
+  "revisionDate": "2027-01-01",
+  "partners": [
+    {
+      "code": "UA",
+      "name": "United Express",
+      "reference": "Example chapter 3",
+      "aircraft": [
+        { "type": "CRJ200", "cabins": "single", "wifi": false },
+        { "type": "CRJ700", "cabins": "dual", "wifi": true },
+        { "type": "E175", "cabins": "dual", "wifi": true }
+      ],
+      "downgradeCities": ["ASE", "EGE"],
+      "bands": [
+        {
+          "name": "Short", "fromMiles": 1, "toMiles": 300,
+          "cabins": [
+            { "cabin": "single", "items": [{ "name": "Water on request", "minutes": 5, "priority": 1 }], "steps": ["Offer water from the galley."], "reference": "Example 3.1" },
+            { "cabin": "first", "items": [{ "name": "Drink before departure", "minutes": 5, "priority": 1 }], "steps": ["Offer a drink at the seat before the doors close."], "reference": "Example 3.1" },
+            { "cabin": "main", "items": [{ "name": "Water on request", "minutes": 5, "priority": 1 }], "steps": ["Offer water from the galley."], "reference": "Example 3.1" }
+          ]
+        },
+        {
+          "name": "Medium", "fromMiles": 301, "toMiles": 900,
+          "cabins": [
+            {
+              "cabin": "single",
+              "items": [
+                { "name": "Drinks", "minutes": 20, "priority": 1 },
+                { "name": "Snack basket", "minutes": 10, "priority": 2 },
+                { "name": "Trash pass", "minutes": 5, "priority": 1 }
+              ],
+              "steps": ["Drinks from front to back.", "Snack basket behind the drinks.", "Trash pass before descent."],
+              "reference": "Example 3.2"
+            },
+            {
+              "cabin": "first",
+              "items": [
+                { "name": "Drink before departure", "minutes": 5, "priority": 1 },
+                { "name": "Drinks and snack", "minutes": 15, "priority": 1 },
+                { "name": "Refills", "minutes": 5, "priority": 3 }
+              ],
+              "steps": ["Take drink orders at the seat.", "Serve the snack with the drinks.", "Refills if time allows."],
+              "reference": "Example 3.2"
+            },
+            {
+              "cabin": "plus",
+              "items": [{ "name": "Extra snack", "minutes": 5, "priority": 2 }],
+              "steps": ["Offer the extra snack with the drinks."],
+              "reference": "Example 3.2"
+            },
+            {
+              "cabin": "main",
+              "items": [
+                { "name": "Drinks", "minutes": 20, "priority": 1 },
+                { "name": "Snack basket", "minutes": 10, "priority": 2 },
+                { "name": "Trash pass", "minutes": 5, "priority": 1 }
+              ],
+              "steps": ["Drinks from front to back.", "Snack basket behind the drinks.", "Trash pass before descent."],
+              "reference": "Example 3.2"
+            }
+          ]
+        },
+        {
+          "name": "Long", "fromMiles": 901, "toMiles": 5000,
+          "cabins": [
+            {
+              "cabin": "single",
+              "items": [
+                { "name": "Drinks", "minutes": 25, "priority": 1 },
+                { "name": "Snack basket", "minutes": 10, "priority": 2 },
+                { "name": "Second drinks", "minutes": 15, "priority": 3 },
+                { "name": "Trash pass", "minutes": 5, "priority": 1 }
+              ],
+              "steps": ["Drinks from front to back.", "Snack basket.", "Second drinks if time allows.", "Trash pass before descent."],
+              "reference": "Example 3.3"
+            },
+            {
+              "cabin": "first",
+              "items": [
+                { "name": "Drink before departure", "minutes": 5, "priority": 1 },
+                { "name": "Meal or snack", "minutes": 20, "priority": 1 },
+                { "name": "Refills", "minutes": 10, "priority": 3 }
+              ],
+              "steps": ["Take orders at the seat.", "Serve the meal or snack.", "Refills and clear."],
+              "reference": "Example 3.3"
+            },
+            {
+              "cabin": "main",
+              "items": [
+                { "name": "Drinks", "minutes": 25, "priority": 1 },
+                { "name": "Snack basket", "minutes": 10, "priority": 2 },
+                { "name": "Second drinks", "minutes": 15, "priority": 3 },
+                { "name": "Trash pass", "minutes": 5, "priority": 1 }
+              ],
+              "steps": ["Drinks from front to back.", "Snack basket.", "Second drinks if time allows.", "Trash pass before descent."],
+              "reference": "Example 3.3"
+            }
+          ]
+        }
+      ],
+      "turbulence": {
+        "first": ["Water and cold drinks only", "Snack basket from the galley"],
+        "drop": ["Hot drinks", "Second drinks"],
+        "reference": "Example 3.9"
+      },
+      "catering": [
+        { "airport": "DEN", "aircraft": ["CRJ200"], "provides": "full", "note": "Example: you stock the carts; ask for the ice to be drained.", "reference": "Example 5.1" },
+        { "airport": "DEN", "provides": "full", "note": "Example: the caterer stocks the carts.", "reference": "Example 5.1" },
+        { "airport": "SLC", "provides": "ice", "reference": "Example 5.1" }
+      ],
+      "cateringReminder": "A plane can be catered for several legs at once: check the catering receipts for how many are covered."
+    }
+  ]
+}

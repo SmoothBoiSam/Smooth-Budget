@@ -80,6 +80,23 @@ public static class Airports
 
     public static Airport? Find(string code) => Table.GetValueOrDefault(code.Trim());
 
+    /// <summary>
+    /// The four-letter code weather reports use (L8): K before a lower-48 code, C before a Canadian Y code, P for Alaska and
+    /// Hawaii (PANC, PHNL and the like).
+    /// </summary>
+    public static string Icao(string code)
+    {
+        var c = code.Trim().ToUpperInvariant();
+        if (c.Length == 4) return c;
+        return c switch
+        {
+            "ANC" or "FAI" or "JNU" or "KTN" or "SIT" or "BET" or "ADQ" or "OME" or "OTZ" or "BRW" or "CDV" or "YAK" or "DLG" or "AKN" => "P" + c,
+            "HNL" or "OGG" or "KOA" or "LIH" or "ITO" => "P" + c,
+            _ when c.StartsWith('Y') => "C" + c,
+            _ => "K" + c,
+        };
+    }
+
     /// <summary>Great-circle statute miles between two airports, or null when either isn't known.</summary>
     public static int? Miles(string from, string to)
     {

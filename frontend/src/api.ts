@@ -2212,6 +2212,62 @@ export type LegLive = {
   ron: RonInfo | null
   departureUtc: string
   arrivalUtc: string
+  /** L8: the partner (UA unless you changed it), whether wifi is expected, the block, the four times and your service band. */
+  carrier: string
+  carrierName: string
+  wifi: boolean | null
+  blockMinutes: number | null
+  times: LegTimes
+  serviceBand: string | null
+}
+export type TimeKind = 'actual' | 'expected' | 'posted'
+export type LegTimes = { out: string; outKind: TimeKind; off: string | null; offKind: TimeKind | null; on: string | null; onKind: TimeKind | null; in: string; inKind: TimeKind }
+export type Rating = 'smooth' | 'light' | 'moderate'
+export type AirportWeather = {
+  airport: string
+  now: string | null
+  category: string | null
+  observedUtc: string | null
+  raw: string | null
+  forecast: string | null
+  forecastForUtc: string | null
+  rawForecast: string | null
+}
+export type WeatherAreaInfo = { id: string; kind: string; hazard: string; rating: Rating; levels: string | null; untilUtc: string | null; text: string; area: [number, number][]; onRoute: boolean }
+export type RideReport = { lat: number; lon: number; rating: Rating; level: string | null; aircraft: string | null; seenUtc: string; raw: string; onRoute: boolean }
+export type LegWeather = { airports: AirportWeather[]; turbulence: Rating; summary: string; areas: WeatherAreaInfo[]; reports: RideReport[]; fetchedUtc: string }
+export type ServiceItemPlan = { name: string; minutes: number; priority: number }
+export type CabinPlan = { cabin: string; title: string; items: ServiceItemPlan[]; dropped: string[]; steps: string[]; reference: string | null; minutes: number }
+export type CateringPlan = { airport: string; provides: 'full' | 'ice' | 'none'; text: string; reminder: string | null; reference: string | null }
+export type ServicePlan = {
+  carrier: string
+  carrierName: string
+  rulesSet: boolean
+  revision: string | null
+  band: string | null
+  bands: string[]
+  miles: number | null
+  downgraded: boolean
+  overridden: boolean
+  cabins: CabinPlan[]
+  cruiseMinutes: number | null
+  short: boolean
+  turbulenceNote: string | null
+  turbulenceFirst: string[]
+  turbulenceDrop: string[]
+  reference: string | null
+  note: string | null
+  catering: CateringPlan | null
+  phases: Record<string, string>
+  wifi: boolean | null
+}
+export type Timing = { boarding: number; taxiOut: number; climb: number; descent: number; taxiIn: number }
+export type Briefing = { flight: NextFlight; weather: LegWeather | null; service: ServicePlan; timing: Timing; savedUtc: string }
+export type ServiceSettings = {
+  rules: { source: string | null; revision: string; revisionDate: string | null; loadedUtc: string; partners: string[] } | null
+  carriers: { flight: string; carrier: string; name: string }[]
+  choices: { code: string; name: string }[]
+  timing: Timing
 }
 export type AirportConditions = { airport: string; weather: string | null; wind: string | null; clouds: string | null; raw: string | null; observed: string | null; delay: string | null }
 export type FlightDataStatus = { state: 'on' | 'off' | 'nocode' | 'capped'; note: string; usedCents: number; capDollars: number }
@@ -2406,4 +2462,12 @@ export const flightsApi = {
   setChecked: (id: string, checked: string[]) => request<void>('PUT', `/flights/legs/${id}/checklist`, { checked }),
   liveSettings: () => request<LiveSettings>('GET', '/flights/live-settings'),
   saveLiveSettings: (s: { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number }) => request<void>('PUT', '/flights/live-settings', s),
+  briefing: (id: string) => request<Briefing>('GET', `/flights/legs/${id}/briefing`),
+  weather: (id: string) => request<LegWeather>('GET', `/flights/legs/${id}/weather`),
+  setService: (id: string, band: string | null) => request<void>('PUT', `/flights/legs/${id}/service`, { band }),
+  setCarrier: (flight: string, carrier: string | null) => request<void>('PUT', '/flights/carriers', { flight, carrier }),
+  serviceSettings: () => request<ServiceSettings>('GET', '/flights/service-settings'),
+  saveServiceSettings: (t: Timing) => request<void>('PUT', '/flights/service-settings', t),
+  saveRules: (json: string) => request<void>('PUT', '/flights/service-rules', { json }),
+  removeRules: () => request<void>('DELETE', '/flights/service-rules'),
 }

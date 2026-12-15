@@ -1,10 +1,15 @@
-// What the app keeps on this device so it can open offline (milestone 10). Only the signed-in account and the last
-// Home summary are kept, and both are cleared when you sign out or your session ends.
+// What the app keeps on this device so it can open offline (milestone 10). Only the signed-in account, the last Home
+// summary and your next flights' briefings (L8) are kept, and all are cleared when you sign out or your session ends.
 import { useEffect, useState } from 'react'
-import type { HomeSummary, Me } from './api'
+import type { Briefing, HomeSummary, Me } from './api'
 
 const ME_KEY = 'smoothbudget.me'
 const HOME_KEY = 'smoothbudget.home'
+/** A flight's briefing (L8), one per leg, so its screen works without wifi. */
+const BRIEFING_KEY = 'smoothbudget.briefing.'
+/** When you tapped "Pushed back" or "Airborne" on a flight without live times (L8). */
+const SYNC_KEY = 'smoothbudget.phasesync.'
+export type PhaseSync = { pushed?: number; airborne?: number }
 
 function read<T>(key: string): T | null {
   try {
@@ -32,8 +37,25 @@ export const saved = {
     return h && h.householdId === householdId ? h : null
   },
   setHome: (householdId: string, summary: HomeSummary) => write(HOME_KEY, { householdId, savedUtc: new Date().toISOString(), summary }),
+  briefing: (legId: string) => read<Briefing>(BRIEFING_KEY + legId),
+  /** Keeps this leg's briefing and drops ones for flights that landed more than a day ago. */
+  setBriefing: (legId: string, b: Briefing) => {
+    write(BRIEFING_KEY + legId, b)
+    try {
+      for (const key of Object.keys(localStorage).filter((k) => k.startsWith(BRIEFING_KEY))) {
+        const old = read<Briefing>(key)
+        const landed = old?.flight.leg ? Date.parse(old.flight.leg.arrivalUtc) : 0
+        if (!old || Date.now() - landed > 86_400_000) localStorage.removeItem(key)
+      }
+    } catch {
+      /* nothing to tidy */
+    }
+  },
+  sync: (legId: string) => read<PhaseSync>(SYNC_KEY + legId) ?? {},
+  setSync: (legId: string, s: PhaseSync) => write(SYNC_KEY + legId, s),
   clear: () => {
     try {
+      for (const key of Object.keys(localStorage).filter((k) => k.startsWith(BRIEFING_KEY) || k.startsWith(SYNC_KEY))) localStorage.removeItem(key)
       localStorage.removeItem(ME_KEY)
       localStorage.removeItem(HOME_KEY)
     } catch {

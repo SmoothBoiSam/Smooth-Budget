@@ -668,6 +668,25 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("CareRoutines");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.CarrierOverride", b =>
+                {
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Flight")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<string>("Carrier")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.HasKey("HouseholdId", "Flight");
+
+                    b.ToTable("CarrierOverrides");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.Category", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1072,6 +1091,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("BoardingMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ClimbMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DescentMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("LeaveMinutes")
                         .HasColumnType("integer");
 
@@ -1084,6 +1112,12 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.PrimitiveCollection<List<string>>("RonChecklist")
                         .HasColumnType("text[]");
+
+                    b.Property<int>("TaxiInMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("TaxiOutMinutes")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("UpdatedUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1339,6 +1373,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<TimeOnly>("Arrival")
                         .HasColumnType("time without time zone");
 
+                    b.Property<int?>("BlockMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("Cancelled")
                         .HasColumnType("boolean");
 
@@ -1367,6 +1404,12 @@ namespace SmoothBudget.Api.Data.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<DateTime?>("EstimatedInUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EstimatedOffUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("EstimatedOnUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("EstimatedOutUtc")
@@ -1463,8 +1506,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<DateTime?>("RonNextOutUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTime?>("RonRemindedUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("RonTries")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ScheduleAircraft")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
 
                     b.Property<DateTime?>("ScheduledInUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1474,6 +1524,10 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<int>("Seq")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ServiceBand")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
 
                     b.Property<string>("Status")
                         .HasMaxLength(64)
@@ -2246,6 +2300,36 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("ScheduleMonths");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.ServiceRuleSet", b =>
+                {
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("LoadedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Revision")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("RevisionDate")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.HasKey("HouseholdId");
+
+                    b.ToTable("ServiceRuleSets");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.SweepTask", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2744,6 +2828,15 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.CarrierOverride", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.Category", b =>
                 {
                     b.HasOne("SmoothBudget.Api.Data.Household", null)
@@ -3004,6 +3097,15 @@ namespace SmoothBudget.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.ServiceRuleSet", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithOne()
+                        .HasForeignKey("SmoothBudget.Api.Data.ServiceRuleSet", "HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.SweepTask", b =>

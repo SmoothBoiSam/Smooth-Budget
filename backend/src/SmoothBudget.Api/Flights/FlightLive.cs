@@ -20,7 +20,10 @@ public sealed record LegLiveDto(
     Guid Id, DateOnly Date, string Flight, string Origin, string Destination, string Departure, string Arrival, bool Deadhead,
     string? Tail, string TailSource, string? PlannedTail, string? TailFrom, string? Aircraft,
     string? ExpectedOut, string? ActualOut, string? ActualOff, string? ActualOn, string? ExpectedIn, string? ActualIn, int? DelayMinutes,
-    string? Status, bool Cancelled, string Phase, InboundDto? Inbound, RonDto? Ron, DateTime DepartureUtc, DateTime ArrivalUtc);
+    string? Status, bool Cancelled, string Phase, InboundDto? Inbound, RonDto? Ron, DateTime DepartureUtc, DateTime ArrivalUtc,
+    string Carrier, string CarrierName, bool? Wifi, int? BlockMinutes, LegTimesDto Times, string? ServiceBand);
+/// <summary>The leg's four times in UTC for the phase timers (L8), each "actual", "expected" or "posted".</summary>
+public sealed record LegTimesDto(DateTime Out, string OutKind, DateTime? Off, string? OffKind, DateTime? On, string? OnKind, DateTime In, string InKind);
 public sealed record ConditionsDto(string Airport, string? Weather, string? Wind, string? Clouds, string? Raw, string? Observed, string? Delay);
 /// <param name="State">"on", "off" (no key), "nocode" (no airline code yet) or "capped" (this month's cap is used).</param>
 public sealed record FlightDataStatusDto(string State, string Note, int UsedCents, int CapDollars);
@@ -39,7 +42,7 @@ public sealed record ChecklistRequest(IReadOnlyList<string>? Checked);
 /// <summary>The next-flight screen and its settings (plan 5.4, L7, DECISIONS.md 412).</summary>
 public sealed partial class FlightLiveService(
     AppDbContext db, TimeProvider clock, FlightWatchService watch, AeroApiClient api, LiveFeedClient feed, FlightDataOptions options,
-    FlightDataMeter meter, AirportConditionsCache cache)
+    FlightDataMeter meter, AirportConditionsCache cache, AviationWeatherClient noaa)
 {
     private static string Hm(DateTime utc, TimeZoneInfo zone) => FlightWatchService.Local(utc, zone).ToString("HH:mm", CultureInfo.InvariantCulture);
 
@@ -55,7 +58,7 @@ public sealed partial class FlightLiveService(
             : new("on", "Live from the flight-data service.", cents, options.MonthlyCapDollars);
     }
 
-    public static LegLiveDto Dto(LegWatch w, FlightSettings? s, TimeZoneInfo home)
+    public static LegLiveDto Dto(LegWatch w, FlightSettings? s, TimeZoneInfo home, string carrier = "UA")
     {
         var from = FlightWatchService.Zone(w.OriginZone, home);
         var to = FlightWatchService.Zone(w.DestinationZone, home);
@@ -83,11 +86,20 @@ public sealed partial class FlightLiveService(
                 w.RonNextOutUtc is { } n ? FlightWatchService.Local(n, to).ToString("ddd HH:mm", CultureInfo.InvariantCulture) : null,
                 (IReadOnlyList<string>?)s?.RonChecklist ?? FlightWatchService.DefaultChecklist, w.RonChecked);
 
+        var aircraft = w.AircraftType ?? w.ScheduleAircraft;
+        var arr = FlightWatchService.ArrivalUtc(w, home);
+        var times = new LegTimesDto(
+            w.ActualOutUtc ?? w.EstimatedOutUtc ?? dep, w.ActualOutUtc is not null ? "actual" : w.EstimatedOutUtc is not null ? "expected" : "posted",
+            w.ActualOffUtc ?? w.EstimatedOffUtc, w.ActualOffUtc is not null ? "actual" : w.EstimatedOffUtc is not null ? "expected" : null,
+            w.ActualOnUtc ?? w.EstimatedOnUtc, w.ActualOnUtc is not null ? "actual" : w.EstimatedOnUtc is not null ? "expected" : null,
+            arr, w.ActualInUtc is not null ? "actual" : w.EstimatedInUtc is not null ? "expected" : "posted");
         return new LegLiveDto(w.Id, w.Date, w.Flight, w.Origin, w.Destination, w.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
-            w.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), w.Deadhead, tail, source, w.PlannedTail, w.TailFrom, w.AircraftType,
+            w.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), w.Deadhead, tail, source, w.PlannedTail, w.TailFrom, aircraft,
             expectedOut is { } e ? Hm(e, from) : null, w.ActualOutUtc is { } ao ? Hm(ao, from) : null, w.ActualOffUtc is { } af ? Hm(af, from) : null,
             w.ActualOnUtc is { } an ? Hm(an, to) : null, w.ActualInUtc is null && w.EstimatedInUtc is { } ei ? Hm(ei, to) : null,
-            w.ActualInUtc is { } ai ? Hm(ai, to) : null, delay, w.Status, w.Cancelled, phase, inbound, ron, dep, FlightWatchService.ArrivalUtc(w, home));
+            w.ActualInUtc is { } ai ? Hm(ai, to) : null, delay, w.Status, w.Cancelled, phase, inbound, ron, dep, arr,
+            carrier, SmoothBudget.Core.Flights.ServicePlanner.Carriers.GetValueOrDefault(carrier, carrier),
+            SmoothBudget.Core.Flights.ServicePlanner.Wifi(SmoothBudget.Core.Flights.ServicePlanner.AircraftName(aircraft), null), w.BlockMinutes, times, w.ServiceBand);
     }
 
     /// <summary>Your next leg (or the one you're on), with what's known about it.</summary>
@@ -111,35 +123,47 @@ public sealed partial class FlightLiveService(
         var status = await StatusAsync(s, ct);
         if (leg is null) return new NextFlightDto(null, [], null, null, null, [], status);
 
-        var later = legs.Where(w => w.Date > leg.Date || w.Date == leg.Date && w.Seq > leg.Seq).Select(w => Dto(w, s, home)).ToList();
+        var carriers = await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Flight, c => c.Carrier, ct);
+        string Carrier(LegWatch w) => carriers.GetValueOrDefault(w.Flight) ?? SmoothBudget.Core.Flights.ServicePlanner.CarrierOf(w.Flight);
+        var later = legs.Where(w => w.Date > leg.Date || w.Date == leg.Date && w.Seq > leg.Seq).Select(w => Dto(w, s, home, Carrier(w))).ToList();
         var conditions = new List<ConditionsDto>();
         var dep = FlightWatchService.DepartureUtc(leg, home);
-        // Weather and delays only near the flight, and only while the data is on.
-        if (status.State == "on" && leg.ActualInUtc is null && dep - now < TimeSpan.FromHours(24))
-            foreach (var airport in new[] { leg.Origin, leg.Destination })
-                conditions.Add(await ConditionsAsync(airport, ct));
-        return new NextFlightDto(Dto(leg, s, home), later, FlightsService.Where(leg.Origin), FlightsService.Where(leg.Destination),
+        // Weather (free, from NOAA) near the flight; delays from the paid service only while it's on.
+        if (leg.ActualInUtc is null && dep - now < TimeSpan.FromHours(24))
+            conditions.AddRange(await ConditionsAsync([leg.Origin, leg.Destination], status.State == "on", ct));
+        return new NextFlightDto(Dto(leg, s, home, Carrier(leg)), later, FlightsService.Where(leg.Origin), FlightsService.Where(leg.Destination),
             leg.InboundOrigin is { } io && leg.InboundActualInUtc is null ? FlightsService.Where(io) : null, conditions, status);
     }
 
-    private async Task<ConditionsDto> ConditionsAsync(string airport, CancellationToken ct)
+    /// <summary>Each airport's weather now in plain English (NOAA, free) and, while the paid data is on, its delays (kept 30 minutes).</summary>
+    private async Task<List<ConditionsDto>> ConditionsAsync(string[] airports, bool paid, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        if (cache.Items.TryGetValue(airport, out var hit) && now - hit.At < TimeSpan.FromMinutes(30) && hit.Value is ConditionsDto kept) return kept;
-        var wx = await api.WeatherAsync(db, airport, ct);
-        var delays = await api.DelaysAsync(db, airport, ct);
-        string? delay = null;
-        if (delays is { DelaySecs: > 0 } d)
+        var metars = await noaa.MetarsAsync(airports, ct);
+        var list = new List<ConditionsDto>();
+        foreach (var airport in airports)
         {
-            var why = d.Reasons?.Select(r => r.Reason).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
-            delay = $"Delays about {Math.Max(1, (int)Math.Round(d.DelaySecs.Value / 60.0))} min{(why is null ? "" : $": {why}")}";
+            string? delay = null;
+            if (paid)
+            {
+                if (cache.Items.TryGetValue("delay:" + airport, out var hit) && now - hit.At < TimeSpan.FromMinutes(30)) delay = hit.Value as string;
+                else
+                {
+                    var delays = await api.DelaysAsync(db, airport, ct);
+                    if (delays is { DelaySecs: > 0 } d)
+                    {
+                        var why = d.Reasons?.Select(r => r.Reason).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
+                        delay = $"Delays about {Math.Max(1, (int)Math.Round(d.DelaySecs.Value / 60.0))} min{(why is null ? "" : $": {why}")}";
+                    }
+                    if (delays is not null) cache.Items["delay:" + airport] = (now, delay);
+                }
+            }
+            var m = metars.GetValueOrDefault(airport);
+            var said = m is null ? null : SmoothBudget.Core.Flights.FlightWeather.Describe(AviationWeatherClient.Report(m));
+            list.Add(new ConditionsDto(airport, string.IsNullOrEmpty(said) ? null : said, null, SmoothBudget.Core.Flights.FlightWeather.Category(m?.FltCat), m?.RawOb,
+                m?.ObsTime is { } o ? AviationWeatherClient.FromUnix(o).ToString("HH:mm'Z'", CultureInfo.InvariantCulture) : null, delay));
         }
-        var weather = wx is null ? null
-            : string.Join(", ", new[] { wx.Conditions, wx.TempAir is { } t ? $"{Math.Round(t)}°C" : null }.Where(x => !string.IsNullOrWhiteSpace(x)));
-        var c = new ConditionsDto(airport, string.IsNullOrEmpty(weather) ? null : weather, wx?.WindFriendly, wx?.CloudFriendly, wx?.RawData,
-            wx?.Time is { } at ? at.ToUniversalTime().ToString("HH:mm'Z'", CultureInfo.InvariantCulture) : null, delay);
-        cache.Items[airport] = (now, c);
-        return c;
+        return list;
     }
 
     // ---------------------------------------------------------------- yours: tail, RON, checklist

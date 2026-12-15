@@ -8,6 +8,43 @@ export type Spot = { lat: number; lon: number }
 export type MapLine = { from: Spot; to: Spot; highlight?: boolean; times?: number }
 /** A plane on the map (L7): it moves without redrawing anything else. */
 export type MapPlane = { at: Spot; track: number | null; label: string }
+type Rating = 'smooth' | 'light' | 'moderate'
+/**
+ * Live weather on the map (L8): the US radar mosaic, turbulence and thunderstorm areas shaded by how rough, and pilot
+ * reports as dots by how rough. Each layer can be off.
+ */
+export type MapWeather = {
+  radar: boolean
+  areas: { area: [number, number][]; rating: Rating; text: string }[]
+  reports: { lat: number; lon: number; rating: Rating; text: string }[]
+  showAreas: boolean
+  showReports: boolean
+}
+
+// Iowa State's free NEXRAD radar mosaic tiles (Iowa Environmental Mesonet), credited on the map.
+const RADAR = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png'
+const RATE_COLOR = ['match', ['get', 'rating'], 'moderate', '#e0533d', 'light', '#F2B533', '#3fa56b'] as unknown as string
+
+function weatherData(w: MapWeather | null) {
+  return {
+    areas: {
+      type: 'FeatureCollection' as const,
+      features: (w?.areas ?? []).map((a) => ({
+        type: 'Feature' as const,
+        properties: { rating: a.rating, text: a.text },
+        geometry: { type: 'Polygon' as const, coordinates: [a.area[0] === a.area[a.area.length - 1] ? a.area : [...a.area, a.area[0]]] },
+      })),
+    },
+    reports: {
+      type: 'FeatureCollection' as const,
+      features: (w?.reports ?? []).map((r) => ({
+        type: 'Feature' as const,
+        properties: { rating: r.rating, text: r.text },
+        geometry: { type: 'Point' as const, coordinates: [r.lon, r.lat] },
+      })),
+    },
+  }
+}
 export type MapPin = {
   at: Spot
   label: string
@@ -60,6 +97,18 @@ function pinElement(p: MapPin, onOpen?: (href: string) => void) {
   return el
 }
 
+function drawWeather(m: MapLibreMap, w: MapWeather | null) {
+  if (!m.getSource('wx-areas')) return
+  const d = weatherData(w)
+  ;(m.getSource('wx-areas') as GeoJSONSource).setData(d.areas)
+  ;(m.getSource('wx-reports') as GeoJSONSource).setData(d.reports)
+  const show = (id: string, on: boolean) => m.getLayer(id) && m.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
+  show('radar', !!w?.radar)
+  show('wx-areas', !!w?.showAreas)
+  show('wx-areas-edge', !!w?.showAreas)
+  show('wx-reports', !!w?.showReports)
+}
+
 /**
  * An interactive map: pan, zoom and rotate like a maps app. Lines are flights (gold when highlighted), pins are airports,
  * the hotel and saved places. With onPick, a tap on the map picks a spot (to pin a place or the hotel).
@@ -73,6 +122,7 @@ export default function FlightsMap({
   onPick,
   label,
   plane,
+  weather = null,
 }: {
   lines?: MapLine[]
   pins?: MapPin[]
@@ -82,6 +132,7 @@ export default function FlightsMap({
   onPick?: (s: Spot) => void
   label: string
   plane?: MapPlane | null
+  weather?: MapWeather | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
@@ -92,12 +143,15 @@ export default function FlightsMap({
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const data = JSON.stringify({ lines, pins })
   const drawn = useRef(data)
+  const wx = JSON.stringify(weather)
+  const wxDrawn = useRef(wx)
   const start = useRef({ center, zoom })
 
   useEffect(() => {
     pick.current = onPick
     drawn.current = data
-  }, [onPick, data])
+    wxDrawn.current = wx
+  }, [onPick, data, wx])
 
   // Make the map once; it follows the app's light or dark theme.
   useEffect(() => {
@@ -125,6 +179,22 @@ export default function FlightsMap({
         })
         created.on('style.load', () => {
           // Again after a theme change, which swaps the style and its layers.
+          if (!created.getSource('radar')) {
+            created.addSource('radar', { type: 'raster', tiles: [RADAR], tileSize: 256, attribution: 'Radar: Iowa Environmental Mesonet' })
+            created.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.55 }, layout: { visibility: 'none' } })
+            const empty = weatherData(null)
+            created.addSource('wx-areas', { type: 'geojson', data: empty.areas })
+            created.addLayer({ id: 'wx-areas', type: 'fill', source: 'wx-areas', paint: { 'fill-color': RATE_COLOR, 'fill-opacity': 0.18 }, layout: { visibility: 'none' } })
+            created.addLayer({ id: 'wx-areas-edge', type: 'line', source: 'wx-areas', paint: { 'line-color': RATE_COLOR, 'line-width': 1.2, 'line-opacity': 0.7 }, layout: { visibility: 'none' } })
+            created.addSource('wx-reports', { type: 'geojson', data: empty.reports })
+            created.addLayer({
+              id: 'wx-reports',
+              type: 'circle',
+              source: 'wx-reports',
+              paint: { 'circle-color': RATE_COLOR, 'circle-radius': 5, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+              layout: { visibility: 'none' },
+            })
+          }
           if (!created.getSource('legs')) {
             created.addSource('legs', { type: 'geojson', data: lineData([]) })
             created.addLayer({
@@ -140,6 +210,7 @@ export default function FlightsMap({
             })
           }
           ;(created.getSource('legs') as GeoJSONSource).setData(lineData((JSON.parse(drawn.current) as { lines: MapLine[] }).lines))
+          drawWeather(created, JSON.parse(wxDrawn.current) as MapWeather | null)
           setState('ready')
         })
         // The credit line opens itself as the map loads; fold it once the map settles, so it doesn't cover a small map.
@@ -188,6 +259,13 @@ export default function FlightsMap({
       m.fitBounds(b, { padding: 36, maxZoom: 14, duration: 0 })
     }
   }, [data, state, center, zoom])
+
+  // The weather layers, redrawn when they change or are turned on or off.
+  useEffect(() => {
+    const m = map.current
+    if (!m || state !== 'ready') return
+    drawWeather(m, JSON.parse(wx) as MapWeather | null)
+  }, [wx, state])
 
   // The plane: one marker, moved and turned in place.
   const planeAt = plane ? `${plane.at.lat},${plane.at.lon},${plane.track ?? 0},${plane.label}` : ''

@@ -189,6 +189,15 @@ builder.Services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>((sp, htt
 });
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightWatchService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightLiveService>();
+// Aviation weather (L8, DECISIONS.md 413): NOAA's free data API, from the server, with a generic app name.
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.AviationWeatherOptions>();
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AviationWeatherClient>((sp, http) =>
+{
+    http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.AviationWeatherOptions>().BaseAddress;
+    http.Timeout = TimeSpan.FromSeconds(15);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
+});
+builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightBriefingService>();
 builder.Services.AddHostedService<SmoothBudget.Api.Flights.FlightWatchBackground>();
 // Leave headroom over the 5 MB CSV limit for multipart framing.
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = ImportService.MaxFileBytes + 64 * 1024);

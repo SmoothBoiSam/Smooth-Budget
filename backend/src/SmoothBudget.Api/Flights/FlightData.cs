@@ -66,7 +66,9 @@ public sealed record FaFlight(
     [property: JsonPropertyName("actual_on")] DateTime? ActualOn,
     [property: JsonPropertyName("scheduled_in")] DateTime? ScheduledIn,
     [property: JsonPropertyName("estimated_in")] DateTime? EstimatedIn,
-    [property: JsonPropertyName("actual_in")] DateTime? ActualIn);
+    [property: JsonPropertyName("actual_in")] DateTime? ActualIn,
+    [property: JsonPropertyName("estimated_off")] DateTime? EstimatedOff = null,
+    [property: JsonPropertyName("estimated_on")] DateTime? EstimatedOn = null);
 
 public sealed record FaFlights([property: JsonPropertyName("flights")] IReadOnlyList<FaFlight>? Flights);
 

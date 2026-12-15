@@ -1085,7 +1085,36 @@ public class FlightSettings
     public List<string>? RonChecklist { get; set; }
     /// <summary>A day's last leg landing at an outstation from this hour is "RON likely" when there's no data (L7).</summary>
     public int RonAfterHour { get; set; } = 20;
+    /// <summary>The phase timers (L8): boarding starts this long before departure; taxi, climb and descent take about this long.</summary>
+    public int BoardingMinutes { get; set; } = 30;
+    public int TaxiOutMinutes { get; set; } = 15;
+    public int ClimbMinutes { get; set; } = 20;
+    public int DescentMinutes { get; set; } = 25;
+    public int TaxiInMinutes { get; set; } = 8;
     public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>
+/// The service rules (plan 5.4, L8, DECISIONS.md 414): the owner's private rules file, built from the company's service
+/// manual, loaded into this account only. One per household; never shared, never in the repo.
+/// </summary>
+public class ServiceRuleSet
+{
+    public Guid HouseholdId { get; set; }
+    public string? Source { get; set; }
+    public required string Revision { get; set; }
+    public string? RevisionDate { get; set; }
+    public required string Json { get; set; }
+    public DateTime LoadedUtc { get; set; }
+}
+
+/// <summary>A flight number whose carrier you changed (L8): any other is United Express. Kept for next month's schedule too.</summary>
+public class CarrierOverride
+{
+    public Guid HouseholdId { get; set; }
+    public required string Flight { get; set; }
+    /// <summary>"UA", "DL", "AA" or "AS".</summary>
+    public required string Carrier { get; set; }
 }
 
 /// <summary>
@@ -1119,6 +1148,13 @@ public class LegWatch
     /// <summary>Yours: it wins until the flight leaves.</summary>
     public string? OverrideTail { get; set; }
     public string? AircraftType { get; set; }
+    /// <summary>From the schedule (L8): its fleet code and block time, before any flight data.</summary>
+    public string? ScheduleAircraft { get; set; }
+    public int? BlockMinutes { get; set; }
+    /// <summary>Yours, from the trip sheet (L8): the service band to use instead of the one the distance gives.</summary>
+    public string? ServiceBand { get; set; }
+    /// <summary>When the top-of-descent RON reminder went (L8).</summary>
+    public DateTime? RonRemindedUtc { get; set; }
     public string? FaFlightId { get; set; }
     public string? Status { get; set; }
     public bool Cancelled { get; set; }
@@ -1128,6 +1164,9 @@ public class LegWatch
     public DateTime? EstimatedOutUtc { get; set; }
     public DateTime? ActualOutUtc { get; set; }
     public DateTime? ActualOffUtc { get; set; }
+    /// <summary>The service's estimates for takeoff and landing (L8): the landing moves with winds and routing.</summary>
+    public DateTime? EstimatedOffUtc { get; set; }
+    public DateTime? EstimatedOnUtc { get; set; }
     public DateTime? ActualOnUtc { get; set; }
     public DateTime? ScheduledInUtc { get; set; }
     public DateTime? EstimatedInUtc { get; set; }

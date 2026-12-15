@@ -414,7 +414,7 @@ public class BillsApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Every kind starts on.
         var types = (await c.GetFromJsonAsync<List<SmoothBudget.Api.Notifications.NotificationTypeDto>>("/api/push/types", Json))!;
-        Assert.Equal(["payday", "bills", "over", "low", "cash", "price", "partner", "bank", "csv", "review", "tail", "planelate"], types.Select(t => t.Id));
+        Assert.Equal(["payday", "bills", "over", "low", "cash", "price", "partner", "bank", "csv", "review", "tail", "planelate", "ron"], types.Select(t => t.Id));
         Assert.All(types, t => Assert.True(t.On));
 
         // Bills turned off: the morning before City Electric is due says nothing about it, but the bank still gets through.

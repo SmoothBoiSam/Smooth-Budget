@@ -51,6 +51,8 @@ public sealed class FlightWatchService(
     public static DateTime ArrivalUtc(LegWatch w, TimeZoneInfo home)
     {
         if ((w.ActualInUtc ?? w.EstimatedInUtc ?? w.ScheduledInUtc) is { } known) return known;
+        // Without the data's time zone there, the schedule's block time from departure is the surer answer (L8).
+        if (w.DestinationZone is null && w.BlockMinutes is > 0 and var block) return DepartureUtc(w, home).AddMinutes(block);
         var arrive = w.Date.ToDateTime(w.Arrival);
         var utc = ToUtc(arrive, Zone(w.DestinationZone, home));
         // Past midnight: the arrival is the next day.
@@ -85,7 +87,8 @@ public sealed class FlightWatchService(
                         HouseholdId = householdId, Date = d.Date, Seq = l.Seq, Flight = l.Flight, Origin = l.Origin.ToUpperInvariant(),
                         Destination = l.Destination.ToUpperInvariant(), Departure = l.Departure, Arrival = l.Arrival, Deadhead = l.Deadhead,
                         LastOfDay = i == legs.Count - 1, EndsAtBase = l.Destination.Equals(baseAirport, StringComparison.OrdinalIgnoreCase),
-                        ReportUtc = report, PlannedTail = Norm(l.Tail),
+                        ReportUtc = report, PlannedTail = Norm(l.Tail), ScheduleAircraft = l.Aircraft?.Trim() is { Length: > 0 and <= 12 } ac ? ac : null,
+                        BlockMinutes = l.BlockMinutes > 0 ? l.BlockMinutes : null,
                     });
                 }
             }
@@ -97,6 +100,7 @@ public sealed class FlightWatchService(
             {
                 (e.Seq, e.Destination, e.Departure, e.Arrival, e.Deadhead, e.LastOfDay, e.EndsAtBase, e.ReportUtc, e.PlannedTail) =
                     (w.Seq, w.Destination, w.Departure, w.Arrival, w.Deadhead, w.LastOfDay, w.EndsAtBase, w.ReportUtc, w.PlannedTail);
+                (e.ScheduleAircraft, e.BlockMinutes) = (w.ScheduleAircraft, w.BlockMinutes);
                 continue;
             }
             w.Id = Guid.NewGuid();
@@ -136,7 +140,36 @@ public sealed class FlightWatchService(
             await RonAsync(w, home, now, ct);
             await db.SaveChangesAsync(ct);
         }
+        foreach (var w in legs.Where(w => RonReminderDue(w, settings, home, now)).ToList())
+        {
+            w.RonRemindedUtc = now;
+            await RonReminderAsync(w, settings, ct);
+            await db.SaveChangesAsync(ct);
+        }
         return checkedCount;
+    }
+
+    /// <summary>About top of descent: the expected landing (or the arrival less taxi in) less the descent you set.</summary>
+    public static DateTime TopOfDescent(LegWatch w, FlightSettings? s, TimeZoneInfo home) =>
+        (w.ActualOnUtc ?? w.EstimatedOnUtc ?? ArrivalUtc(w, home).AddMinutes(-(s?.TaxiInMinutes ?? 8))).AddMinutes(-(s?.DescentMinutes ?? 25));
+
+    /// <summary>The plane stays the night, by your mark, the data or the guess (L8).</summary>
+    public static string? RonState(LegWatch w, FlightSettings? s) =>
+        w.RonMark ?? w.Ron ?? (RonLikely(w, s?.RonAfterHour ?? 20) ? "likely" : null);
+
+    /// <summary>Once, from about top of descent until it lands, on a day's last leg where the plane stays (DECISIONS.md 414).</summary>
+    public static bool RonReminderDue(LegWatch w, FlightSettings? s, TimeZoneInfo home, DateTime now) =>
+        w.LastOfDay && !w.Cancelled && !w.Deadhead && w.RonRemindedUtc is null && w.ActualOnUtc is null && w.ActualInUtc is null
+        && RonState(w, s) is "yes" or "likely" && (w.ActualOutUtc is not null || now >= DepartureUtc(w, home).AddMinutes(10))
+        && now >= TopOfDescent(w, s, home) && now <= ArrivalUtc(w, home).AddMinutes(30);
+
+    private Task RonReminderAsync(LegWatch w, FlightSettings? s, CancellationToken ct)
+    {
+        var list = (IReadOnlyList<string>?)s?.RonChecklist ?? DefaultChecklist;
+        var likely = RonState(w, s) == "likely";
+        return notes.SendEventAsync(w.HouseholdId, "ron", $"ron:{w.Id}", new PushMessage("RON prep",
+            $"Top of descent into {w.Destination}: the plane {(likely ? "likely stays" : "stays")} the night.{(list.Count > 0 ? " " + string.Join(", ", list) + "." : "")}",
+            $"#/flights/leg/{w.Id}", "ron"), ct);
     }
 
     /// <summary>Whether your previous leg brings this leg's plane: then there's nothing to watch coming in.</summary>
@@ -226,6 +259,7 @@ public sealed class FlightWatchService(
         w.DestinationZone = f.Destination?.Timezone ?? w.DestinationZone;
         (w.ScheduledOutUtc, w.EstimatedOutUtc, w.ActualOutUtc, w.ActualOffUtc, w.ActualOnUtc, w.ScheduledInUtc, w.EstimatedInUtc, w.ActualInUtc) =
             (U(f.ScheduledOut), U(f.EstimatedOut), U(f.ActualOut), U(f.ActualOff), U(f.ActualOn), U(f.ScheduledIn), U(f.EstimatedIn), U(f.ActualIn));
+        (w.EstimatedOffUtc, w.EstimatedOnUtc) = (U(f.EstimatedOff), U(f.EstimatedOn));
     }
 
     private async Task InboundAsync(LegWatch w, FaFlight f, TimeZoneInfo home, CancellationToken ct)

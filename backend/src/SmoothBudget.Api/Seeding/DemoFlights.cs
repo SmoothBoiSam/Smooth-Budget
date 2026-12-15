@@ -9,7 +9,8 @@ namespace SmoothBudget.Api.Seeding;
 /// The demo's Flights (plan 4.6, DECISIONS.md 390–393): made-up crew on its invented trips, a 75-minute "leave by", and
 /// its overnight in Pierre with amenities, notes and three made-up places pinned on the map, and crew reviews (L6): on the
 /// last trip that ended only the captain is reviewed, so its task has one left, and the captain flies the next trip too, so
-/// that trip shows your notes. Each person's newest earlier trip is reviewed and older ones skipped. Nothing here is real.
+/// that trip shows your notes. Each person's newest earlier trip is reviewed and older ones skipped. The made-up service
+/// rules (L8) are loaded. Nothing here is real.
 /// </summary>
 public static class DemoFlights
 {
@@ -30,6 +31,13 @@ public static class DemoFlights
             await flights.SaveCrewAsync(household, DemoPay.Schedule(m.Year, m.Month, PayRules.Default), ct);
 
         db.FlightSettings.Add(new FlightSettings { HouseholdId = household, LeaveMinutes = 75, UpdatedUtc = now });
+        // The made-up service rules (L8), so the demo's flights show a service plan and catering.
+        var rules = SmoothBudget.Core.Flights.ServicePlanner.Read(FlightBriefingService.ExampleRules()).Rules!;
+        db.ServiceRuleSets.Add(new ServiceRuleSet
+        {
+            HouseholdId = household, Source = rules.Source, Revision = rules.Revision, RevisionDate = rules.RevisionDate,
+            Json = System.Text.Json.JsonSerializer.Serialize(rules), LoadedUtc = now,
+        });
         var map = await flights.OvernightsByKeyAsync(household, await flights.TripsAsync(household, ct), ct);
         if (map.TryGetValue(("PIR", "Riverside Suites"), out var pir))
         {

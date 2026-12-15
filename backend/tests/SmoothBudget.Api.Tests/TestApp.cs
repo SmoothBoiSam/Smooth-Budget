@@ -30,6 +30,8 @@ public class TestApp : WebApplicationFactory<Program>
     /// <summary>The flight-data service and the free position feed, answering made-up recorded responses (L7).</summary>
     public FakeFlightData FlightData { get; } = new();
     public FakeFlightData LiveFeed { get; } = new();
+    /// <summary>NOAA's aviation weather (L8), answering made-up recorded responses; empty lists otherwise.</summary>
+    public FakeFlightData Weather { get; } = new() { Empty = "[]" };
     public string ConnectionString { get; }
     private readonly string _databaseName = $"smoothbudget_test_{Guid.NewGuid():N}";
     private readonly string _adminConnectionString;
@@ -73,6 +75,7 @@ public class TestApp : WebApplicationFactory<Program>
             services.AddSingleton(new SmoothBudget.Api.Flights.FlightDataOptions { ApiKey = "test-key", RunInBackground = false, PerMinute = 10_000 });
             services.AddHttpClient<SmoothBudget.Api.Flights.AeroApiClient>().ConfigurePrimaryHttpMessageHandler(() => FlightData);
             services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>().ConfigurePrimaryHttpMessageHandler(() => LiveFeed);
+            services.AddHttpClient<SmoothBudget.Api.Flights.AviationWeatherClient>().ConfigurePrimaryHttpMessageHandler(() => Weather);
 
             if (UseRealPlaid)
                 return;
