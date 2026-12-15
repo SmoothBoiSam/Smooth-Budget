@@ -80,5 +80,26 @@ public class PaybackApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(110_00, Line(await SummaryAsync(c), "Groceries").SpentCents);
         await c.PatchAsJsonAsync($"/api/transactions/{newCharge}", new UpdateTransactionRequest(groceries, false, null, Payback: false), Json);
         Assert.Equal(off.LeftToSpendCents, (await SummaryAsync(c)).LeftToSpendCents);
+
+        // A refund on the card always counts (DECISIONS.md 417): it comes off the category with Payback off or never set.
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Transactions.AddRange(
+                new Transaction
+                {
+                    Id = Guid.NewGuid(), HouseholdId = household, AccountId = cardId, CategoryId = groceries, Date = new DateOnly(2026, 12, 6), AmountCents = -12_00,
+                    Merchant = "TEST SHOP", Description = "TEST", Kind = TransactionKind.Refund, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+                },
+                new Transaction
+                {
+                    Id = Guid.NewGuid(), HouseholdId = household, AccountId = cardId, CategoryId = groceries, Date = new DateOnly(2026, 12, 6), AmountCents = -8_00,
+                    Merchant = "TEST SHOP", Description = "TEST", Kind = TransactionKind.Refund, Payback = false, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+                });
+            await db.SaveChangesAsync();
+        }
+        var refunded = await SummaryAsync(c);
+        Assert.Equal((10_00L, 80_00L), (Line(refunded, "Groceries").SpentCents, Line(refunded, "Groceries").CardKeptCents));
+        Assert.Equal(off.LeftToSpendCents + 20_00, refunded.LeftToSpendCents);
     }
 }

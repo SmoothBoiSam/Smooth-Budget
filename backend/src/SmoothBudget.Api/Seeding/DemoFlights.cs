@@ -45,7 +45,7 @@ public static class DemoFlights
         var station = stations.Count >= 2 ? stations[^2] : null;
         db.CommuteSettings.Add(new CommuteSettings
         {
-            HouseholdId = household, StationId = station?.Id, StationName = station?.Name, MinutesToStation = 12, MinutesFromAirport = 20, BufferMinutes = 15,
+            HouseholdId = household, StationId = station?.Id, StationName = station?.Name, MinutesToStation = 10, MinutesBeforeReport = 20, MinutesAfterRelease = 30,
             ShowBackup = true, UpdatedUtc = now,
         });
         var map = await flights.OvernightsByKeyAsync(household, await flights.TripsAsync(household, ct), ct);

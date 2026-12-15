@@ -238,16 +238,20 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
                   {/* With banks connected: one button that has Plaid check them all now (DECISIONS.md 242), at the bottom of the Left to Spend card (337). Pull to refresh stays free. */}
                   {summary.sync.state !== 'none' && online && (
                     <div className="mt-5 flex flex-col items-center gap-2 border-t border-ink/10 pt-5">
+                      <div className="flex items-center gap-4">
                       <button
                         type="button"
                         onClick={() => void updateBanks()}
                         disabled={loading}
-                        className="rounded-full neu-sm px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
+                        className="flex items-center gap-1.5 rounded-full neu-sm px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
                       >
-                        {loading && syncing ? 'Updating…' : 'Update bank data'}
+                        <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
+                          <path d="M13.5 2 4.5 13.5h6L9.5 22l9-11.5h-6z" />
+                        </svg>
+                        {loading && syncing ? 'Updating…' : 'Instant Update'}
                       </button>
                       {checksLeft && checksLeft.per > 0 && (
-                        <div className="w-24" role="img" aria-label={`${checksLeft.left} of ${checksLeft.per} bank updates left this month`}>
+                        <div className="w-16" role="img" aria-label={`${checksLeft.left} of ${checksLeft.per} bank updates left this month`}>
                           <p className="text-center text-[11px] tabular-nums text-ink-faint">
                             {checksLeft.left} / {checksLeft.per}
                           </p>
@@ -259,6 +263,7 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
                           </div>
                         </div>
                       )}
+                      </div>
                       {bankNote && (
                         <p role="status" className="max-w-xs text-center text-xs text-ink-soft">
                           {bankNote}

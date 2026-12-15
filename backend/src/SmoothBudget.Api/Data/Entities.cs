@@ -1104,12 +1104,12 @@ public class CommuteSettings
     /// <summary>The station's id in the agency's schedule; null until you pick one.</summary>
     public string? StationId { get; set; }
     public string? StationName { get; set; }
-    /// <summary>From home to the station.</summary>
+    /// <summary>You leave home this long before your train leaves the station.</summary>
     public int MinutesToStation { get; set; } = 10;
-    /// <summary>From the airport's train station to where you report (and back after release).</summary>
-    public int MinutesFromAirport { get; set; } = 20;
-    /// <summary>How early you want to be there before report.</summary>
-    public int BufferMinutes { get; set; } = 15;
+    /// <summary>Your train gets to the airport this long before report (the walk from the train and security).</summary>
+    public int MinutesBeforeReport { get; set; } = 20;
+    /// <summary>From release to the train home (off the plane, through the terminal to the platform).</summary>
+    public int MinutesAfterRelease { get; set; } = 30;
     /// <summary>Show the train before yours as a backup.</summary>
     public bool ShowBackup { get; set; } = true;
     public DateTime UpdatedUtc { get; set; }

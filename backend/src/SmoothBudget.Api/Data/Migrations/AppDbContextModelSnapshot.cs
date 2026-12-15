@@ -749,10 +749,10 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
-                    b.Property<int>("BufferMinutes")
+                    b.Property<int>("MinutesAfterRelease")
                         .HasColumnType("integer");
 
-                    b.Property<int>("MinutesFromAirport")
+                    b.Property<int>("MinutesBeforeReport")
                         .HasColumnType("integer");
 
                     b.Property<int>("MinutesToStation")

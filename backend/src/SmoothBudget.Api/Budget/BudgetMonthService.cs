@@ -256,8 +256,8 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
             .Where(t => t.HouseholdId == householdId && t.Date >= from && t.Date <= to && t.Account.IncludedInBudget)
             .Select(t => new BudgetTransaction(t.CategoryId, t.Date, t.AmountCents, t.IsTransfer, t.Pending, t.SplitFactor, t.Kind,
                 t.Account.Type == AccountType.CreditCard,
-                // Left on the card with Payback off (DECISIONS.md 397); the other side of Transactions.PaybackRule.PaidFromChecking.
-                t.Account.Type == AccountType.CreditCard && !t.IsTransfer && (t.Kind == TransactionKind.Purchase || t.Kind == TransactionKind.Refund)
+                // Left on the card with Payback off (DECISIONS.md 397; a refund always counts, 417); the other side of Transactions.PaybackRule.PaidFromChecking.
+                t.Account.Type == AccountType.CreditCard && !t.IsTransfer && t.Kind == TransactionKind.Purchase
                     && !(t.Payback ?? t.Date < Transactions.PaybackRule.Since),
                 t.OneTime))
             .ToListAsync(ct);

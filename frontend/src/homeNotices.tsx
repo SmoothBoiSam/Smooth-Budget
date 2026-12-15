@@ -37,10 +37,7 @@ export function homeNotices(s: HomeSummary, stale: boolean) {
     })
   // No card for maxed categories (DECISIONS.md 294): the spending tiles right above say so. The push notification stays (280).
   if (s.incomeUnknown) notices.push({ key: 'income', tone: 'todo', href: '#/budget/plan', act: true, text: 'Set this month’s income' })
-  if (s.uncategorizedCount > 0)
-    notices.push({ key: 'uncat', tone: 'todo', href: '#/tasks/transactions', act: true, text: `${s.uncategorizedCount} ${s.uncategorizedCount === 1 ? 'purchase needs' : 'purchases need'} a category` })
-  if (s.reviewCount > 0)
-    notices.push({ key: 'review', tone: 'todo', href: '#/tasks/transactions', act: true, text: `${s.reviewCount} ${s.reviewCount === 1 ? 'purchase' : 'purchases'} to confirm` })
+  // No card for purchases to confirm or to file: the Tasks button at the top of Budget counts them.
   for (const p of s.pendingSweeps)
     notices.push({
       key: `sweep-${p.id}`,

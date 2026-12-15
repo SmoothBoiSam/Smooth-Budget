@@ -520,7 +520,7 @@ function ReviewCard({
       if (billPick === NEW) await onCategoryCreated()
       return [`${pickedBill ? pickedBill.name : pickedLine ? `${pickedLine.name}: your bill there` : `New bill: ${billName.trim()}`}.${moved}`, true]
     }
-    const r = await budgetApi.updateTransaction(t.id, spendingPick, false, { oneTime, ...(t.onCard ? { payback } : {}) })
+    const r = await budgetApi.updateTransaction(t.id, spendingPick, false, { oneTime, ...(t.onCard && !moneyIn ? { payback } : {}) })
     const moved = r.billChargesMoved > 0 ? ` ${r.billChargesMoved} earlier ${r.billChargesMoved === 1 ? 'charge' : 'charges'} of this bill moved there too.` : ''
     const name = r.transaction.categoryName ?? selected?.name ?? 'Saved'
     return [
@@ -954,8 +954,8 @@ function ReviewCard({
       )}
 
       {/* Payback (DECISIONS.md 397), right above Confirm: off leaves a card charge on the card, tracked in its category
-          but not counted; on counts it and adds it to what the pay tasks send the card. */}
-      {tab === 'spending' && t.onCard && (
+          but not counted; on counts it and adds it to what the pay tasks send the card. A refund always counts (417). */}
+      {tab === 'spending' && t.onCard && !moneyIn && (
         <div className="mt-4 px-1">
           <div className="flex items-center justify-between gap-3">
             <span id={`payback-${t.id}`} className="text-sm font-medium">
@@ -976,11 +976,6 @@ function ReviewCard({
               />
             </button>
           </div>
-          <p className="mt-1 text-xs text-ink-faint">
-            {payback
-              ? 'Counts in your budget and Left to Spend, and the pay tasks send it to the card.'
-              : 'Left on the card: tracked in its category, but not counted in your budget or Left to Spend.'}
-          </p>
         </div>
       )}
 
@@ -1007,21 +1002,13 @@ function ReviewCard({
               />
             </button>
           </div>
-          <p className="mt-1 text-xs text-ink-faint">
-            {oneTime
-              ? "Counts this month, but future budgets leave it out, so it won't raise this category's limit."
-              : 'Future budgets plan from it like your usual spending.'}
-          </p>
         </div>
       )}
 
-      <button type="button" disabled={busy || !ready} onClick={() => void save()} className={`${reviewPrimary} mt-4`}>
-        {busy ? 'Saving…' : 'Confirm'}
-      </button>
-      {/* Right under Confirm (DECISIONS.md 259): the others from this merchant you haven't confirmed, filed the same way. */}
+      {/* Right above Confirm (DECISIONS.md 259, 417): the others from this merchant you haven't confirmed, filed the same way. */}
       {tab !== 'transfer' && (
-        <div className="mt-3 flex items-center justify-between gap-3 px-1">
-          <span id={`apply-${t.id}`} className="min-w-0 text-xs text-ink-soft">
+        <div className="mt-4 flex items-center justify-between gap-3 px-1">
+          <span id={`apply-${t.id}`} className="min-w-0 text-sm font-medium">
             Apply to all past transactions from {titleCase(t.merchant)}
           </span>
           <button
@@ -1040,6 +1027,9 @@ function ReviewCard({
           </button>
         </div>
       )}
+      <button type="button" disabled={busy || !ready} onClick={() => void save()} className={`${reviewPrimary} mt-4`}>
+        {busy ? 'Saving…' : 'Confirm'}
+      </button>
       {editing ? (
         <button type="button" onClick={onSkip} className={`${reviewSecondary} mt-3 w-full`}>
           Cancel

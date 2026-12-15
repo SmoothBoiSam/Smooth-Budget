@@ -70,9 +70,9 @@ public sealed record CommuteHomeDto(DateOnly Date, string Release, TrainDto Trai
 public sealed record CommutePlanDto(string Station, string Airport, CommuteOutDto? Out, CommuteHomeDto? Home, string? Note);
 public sealed record CommuteStationDto(string Id, string Name);
 public sealed record CommuteSettingsDto(
-    string? StationId, string? StationName, int MinutesToStation, int MinutesFromAirport, int BufferMinutes, bool ShowBackup,
+    string? StationId, string? StationName, int MinutesToStation, int MinutesBeforeReport, int MinutesAfterRelease, bool ShowBackup,
     IReadOnlyList<CommuteStationDto> Stations, string Agency, string? AirportName, DateTime? ScheduleFetchedUtc, DateOnly? ScheduleUntil);
-public sealed record CommuteSettingsRequest(string? StationId, int MinutesToStation, int MinutesFromAirport, int BufferMinutes, bool ShowBackup);
+public sealed record CommuteSettingsRequest(string? StationId, int MinutesToStation, int MinutesBeforeReport, int MinutesAfterRelease, bool ShowBackup);
 
 /// <summary>
 /// The commute planner (plan 5.4, L10, DECISIONS.md 416): from a trip's report, when to leave home and which train to catch,
@@ -168,14 +168,14 @@ public sealed class CommuteService(
         var s = await db.CommuteSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct) ?? new CommuteSettings();
         var table = await TimetableAsync(ct);
         var fetched = await db.TransitTimetables.AsNoTracking().Where(t => t.Agency == options.Agency).Select(t => (DateTime?)t.FetchedUtc).SingleOrDefaultAsync(ct);
-        return new CommuteSettingsDto(s.StationId, s.StationName, s.MinutesToStation, s.MinutesFromAirport, s.BufferMinutes, s.ShowBackup,
+        return new CommuteSettingsDto(s.StationId, s.StationName, s.MinutesToStation, s.MinutesBeforeReport, s.MinutesAfterRelease, s.ShowBackup,
             table?.Stations.Where(x => x.Id != table.Airport).Select(x => new CommuteStationDto(x.Id, x.Name)).ToList() ?? [],
             options.Agency, table?.AirportName, fetched, table?.Until);
     }
 
     public async Task<string?> SaveAsync(Guid householdId, CommuteSettingsRequest req, CancellationToken ct)
     {
-        if (req.MinutesToStation is < 0 or > 180 || req.MinutesFromAirport is < 0 or > 180 || req.BufferMinutes is < 0 or > 180)
+        if (req.MinutesToStation is < 0 or > 180 || req.MinutesBeforeReport is < 0 or > 180 || req.MinutesAfterRelease is < 0 or > 180)
             return "Pick from 0 to 180 minutes.";
         string? name = null;
         if (req.StationId is { Length: > 0 } id)
@@ -188,7 +188,7 @@ public sealed class CommuteService(
         var s = await db.CommuteSettings.SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
         if (s is null) db.CommuteSettings.Add(s = new CommuteSettings { HouseholdId = householdId });
         (s.StationId, s.StationName) = (name is null ? null : req.StationId, name);
-        (s.MinutesToStation, s.MinutesFromAirport, s.BufferMinutes, s.ShowBackup) = (req.MinutesToStation, req.MinutesFromAirport, req.BufferMinutes, req.ShowBackup);
+        (s.MinutesToStation, s.MinutesBeforeReport, s.MinutesAfterRelease, s.ShowBackup) = (req.MinutesToStation, req.MinutesBeforeReport, req.MinutesAfterRelease, req.ShowBackup);
         s.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
         return null;
@@ -221,7 +221,7 @@ public sealed class CommuteService(
         string? note = null;
         if (startsHere)
         {
-            var plan = CommutePlanner.Out(table, station, p.Start, settings.MinutesToStation, settings.MinutesFromAirport, settings.BufferMinutes);
+            var plan = CommutePlanner.Out(table, station, p.Start, settings.MinutesToStation, settings.MinutesBeforeReport, 0);
             if (plan is null) note = "No train gets you there in time for this report.";
             else
             {
@@ -229,7 +229,7 @@ public sealed class CommuteService(
                 TrainTime? planned = plan.Train;
                 if (live && now >= plan.LeaveBy.AddMinutes(-LiveFromMinutes) && now <= p.Start && await LiveAsync(ct) is { Count: > 0 } feed)
                 {
-                    withLive = CommutePlanner.Out(table, station, p.Start, settings.MinutesToStation, settings.MinutesFromAirport, settings.BufferMinutes,
+                    withLive = CommutePlanner.Out(table, station, p.Start, settings.MinutesToStation, settings.MinutesBeforeReport, 0,
                         x => CommutePlanner.Apply(x, feed, zone));
                     planned = CommutePlanner.Apply(plan.Train, feed, zone);
                 }
@@ -244,7 +244,7 @@ public sealed class CommuteService(
             Func<TrainTime, TrainTime?>? apply = null;
             if (live && now >= release.AddMinutes(-60) && now <= release.AddHours(2) && await LiveAsync(ct) is { Count: > 0 } feed)
                 apply = x => CommutePlanner.Apply(x, feed, zone);
-            if (CommutePlanner.Home(table, station, release, settings.MinutesFromAirport, settings.MinutesToStation, apply) is { } h)
+            if (CommutePlanner.Home(table, station, release, settings.MinutesAfterRelease, settings.MinutesToStation, apply) is { } h)
                 home = new CommuteHomeDto(DateOnly.FromDateTime(h.Train.Departs), Hm(release), Train(h.Train, table), Hm(h.Home));
         }
         return new CommutePlanDto(name, options.Airport, @out, home, note);
@@ -289,7 +289,7 @@ public sealed class CommuteService(
             .Where(p => p.Start > now && p.Start <= now.AddHours(40) && p.Days.SelectMany(d => d.Legs).FirstOrDefault()?.Origin.Equals(options.Airport, StringComparison.OrdinalIgnoreCase) == true)
             .MinBy(p => p.Start);
         if (next is null) return 0;
-        var scheduled = CommutePlanner.Out(table, settings.StationId, next.Start, settings.MinutesToStation, settings.MinutesFromAirport, settings.BufferMinutes);
+        var scheduled = CommutePlanner.Out(table, settings.StationId, next.Start, settings.MinutesToStation, settings.MinutesBeforeReport, 0);
         if (scheduled is null) return 0;
         var day = DateOnly.FromDateTime(scheduled.LeaveBy);
         var link = $"#/flights/trip/{next.Start.Year}-{next.Start.Month:00}/{Uri.EscapeDataString(next.Key)}";

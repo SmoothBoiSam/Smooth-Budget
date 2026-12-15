@@ -18,6 +18,24 @@ const outlined = (children: ReactNode) => (
   </g>
 )
 
+/** A scroll, rolled at the top and bottom, with a gold exclamation mark: Quests and tasks (one icon for both). */
+const scroll = art(
+  <>
+    {outlined(
+      <>
+        <rect x="8" y="6" width="16" height="20" fill={C.body} />
+        <rect x="4.5" y="3.5" width="23" height="5.5" rx="2.75" fill={C.body} />
+        <rect x="4.5" y="23" width="23" height="5.5" rx="2.75" fill={C.body} />
+      </>,
+    )}
+    {/* The rolled ends: a curl at each roll's outer end. */}
+    <circle cx="7.4" cy="6.25" r="1.5" fill="none" stroke={C.ring} strokeWidth={1.3} />
+    <circle cx="24.6" cy="25.75" r="1.5" fill="none" stroke={C.ring} strokeWidth={1.3} />
+    <rect x="14.5" y="10.5" width="3" height="8" rx="1.5" fill={C.coin} />
+    <circle cx="16" cy="21" r="1.6" fill={C.coin} />
+  </>,
+)
+
 /** Every icon: the tab bar, the Debt and Savings links on Plan, and the parts of Tasks. */
 export const icons = {
   home: <img src="/brand/logo.png" alt="" aria-hidden className="mx-auto size-7" />,
@@ -150,18 +168,8 @@ export const icons = {
       <rect x="14.25" y="21" width="3.5" height="3" rx="1" fill={C.coin} />
     </>,
   ),
-  /** A gold flag on a hilltop: the Quests app. */
-  quests: art(
-    <>
-      {outlined(
-        <>
-          <path d="M3.5 27.5 13 15.5l4.5 5 3.5-4 7.5 11z" fill={C.body} />
-          <rect x="15" y="4" width="2.4" height="17" rx="1.2" fill={C.ring} />
-        </>,
-      )}
-      <path d="M17.2 4.8h8.3l-2.4 3.4 2.4 3.4h-8.3z" fill={C.coin} stroke={C.coinRim} strokeWidth={1} strokeLinejoin="round" />
-    </>,
-  ),
+  /** A scroll with a gold exclamation mark: the Quests app, and tasks everywhere (the same icon). */
+  quests: scroll,
   /** A bed with a gold pillow: Overnights on Flights (DECISIONS.md 391). */
   hotel: art(
     <>
@@ -200,19 +208,7 @@ export const icons = {
       <path d="M21 21.5h4v6.5l-2-1.5-2 1.5z" fill={C.coin} />
     </>,
   ),
-  tasks: art(
-    <>
-      {outlined(
-        <>
-          <rect x="6" y="6" width="20" height="23" rx="3.5" fill={C.body} />
-          <rect x="11" y="3.5" width="10" height="5.5" rx="1.8" fill={C.ring} />
-        </>,
-      )}
-      <rect x="10" y="12.5" width="9" height="2.2" rx="1.1" fill={C.ring} />
-      <rect x="10" y="17.5" width="5.5" height="2.2" rx="1.1" fill={C.ring} />
-      <path d="m15.5 22.8 2.6 2.6 5.4-5.8" fill="none" stroke={C.coin} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-    </>,
-  ),
+  tasks: scroll,
   debt: art(
     <>
       {outlined(

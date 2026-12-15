@@ -2387,9 +2387,12 @@ export type CommutePlan = { station: string; airport: string; out: CommuteOut | 
 export type CommuteSettings = {
   stationId: string | null
   stationName: string | null
+  /** Leave home this long before the train. */
   minutesToStation: number
-  minutesFromAirport: number
-  bufferMinutes: number
+  /** The train gets to the airport this long before report. */
+  minutesBeforeReport: number
+  /** From release to the train home. */
+  minutesAfterRelease: number
   showBackup: boolean
   stations: { id: string; name: string }[]
   agency: string
@@ -2397,7 +2400,7 @@ export type CommuteSettings = {
   scheduleFetchedUtc: string | null
   scheduleUntil: string | null
 }
-export type CommuteSettingsRequest = Pick<CommuteSettings, 'stationId' | 'minutesToStation' | 'minutesFromAirport' | 'bufferMinutes' | 'showBackup'>
+export type CommuteSettingsRequest = Pick<CommuteSettings, 'stationId' | 'minutesToStation' | 'minutesBeforeReport' | 'minutesAfterRelease' | 'showBackup'>
 export type CrewListItem = { id: string; name: string; positions: string; trips: number; last: string | null; next: string | null; tags: string[]; rating: number | null }
 export type CrewTrip = { year: number; month: number; key: string; code: string; firstDay: string; lastDay: string; position: string; legs: string; review: CrewReview | null }
 export type CrewReviewPage = { trip: TripSummary; people: TripCrewMember[]; done: number; quickTags: string[] }

@@ -129,7 +129,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       {tasks && (
         <Remember id="home.tasks">
           <section aria-labelledby="quests-h" className="neu mt-6 rounded-3xl">
-            <a href="#/quests" className="flex items-center gap-2 px-4 pt-4 pb-2" aria-label={`Quests${todo.length ? `, ${todo.length} to do` : ''}`}>
+            <a href="#/quests" className="flex items-center gap-3 px-5 pt-4 pb-2" aria-label={`Quests${todo.length ? `, ${todo.length} to do` : ''}`}>
               <span className="w-7 shrink-0">{icons.quests}</span>
               <h2 id="quests-h" className="min-w-0 flex-1 truncate text-sm font-semibold">
                 Quests

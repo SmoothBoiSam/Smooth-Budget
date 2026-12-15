@@ -44,8 +44,8 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
         return (c, (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.HouseholdId, endpoint);
     }
 
-    private static Task<HttpResponseMessage> SaveAsync(HttpClient c, string? station, int toStation = 12, int fromAirport = 20, int buffer = 15) =>
-        c.PutAsJsonAsync("/api/flights/commute", new CommuteSettingsRequest(station, toStation, fromAirport, buffer, true), Json);
+    private static Task<HttpResponseMessage> SaveAsync(HttpClient c, string? station, int toStation = 10, int beforeReport = 20, int afterRelease = 30) =>
+        c.PutAsJsonAsync("/api/flights/commute", new CommuteSettingsRequest(station, toStation, beforeReport, afterRelease, true), Json);
 
     private static Task<CommutePlanDto?> PlanAsync(HttpClient c) =>
         c.GetFromJsonAsync<CommutePlanDto>($"/api/flights/commute/trip?year=2027&month=2&key={Uri.EscapeDataString("T1001 02/04")}", Json);
@@ -73,7 +73,7 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.BadRequest, (await SaveAsync(c, "200", toStation: 200)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await SaveAsync(c, "200")).StatusCode);
         s = (await c.GetFromJsonAsync<CommuteSettingsDto>("/api/flights/commute", Json))!;
-        Assert.Equal(("200", "Bravo Station", 12, 20, 15, true), (s.StationId, s.StationName, s.MinutesToStation, s.MinutesFromAirport, s.BufferMinutes, s.ShowBackup));
+        Assert.Equal(("200", "Bravo Station", 10, 20, 30, true), (s.StationId, s.StationName, s.MinutesToStation, s.MinutesBeforeReport, s.MinutesAfterRelease, s.ShowBackup));
 
         // Asked again within the day, the agency isn't; forced, it answers "not changed" and nothing is read again.
         using var scope = app.Services.CreateScope();
@@ -88,26 +88,27 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
         var (c, _, _) = await UserAsync(new DateTimeOffset(2027, 2, 1, 15, 0, 0, TimeSpan.Zero));
         Assert.Equal(HttpStatusCode.NoContent, (await SaveAsync(c, "200")).StatusCode);
 
+        // Report 12:15: at the airport by 11:55, so the 11:23 from Bravo (there 11:43); leave home 10 minutes before it.
         var plan = (await PlanAsync(c))!;
         var o = plan.Out!;
-        Assert.Equal((new DateOnly(2027, 2, 4), "10:56", "11:08", "11:28", "Bravo Station", "10:53", "11:40", "12:15"),
+        Assert.Equal((new DateOnly(2027, 2, 4), "11:13", "11:23", "11:43", "Bravo Station", "11:08", "11:55", "12:15"),
             (o.Date, o.LeaveBy, o.Train.Departs, o.Train.Arrives, o.Train.From, o.Backup!.Departs, o.ArriveBy, o.Report));
         Assert.Null(o.Change);
         Assert.Null(o.Train.Status); // days away: the schedule alone
-        Assert.Equal("Leave by 10:56 · Catch the 11:08 A Line at Bravo Station · At DEN 11:28 · Report 12:15", CommuteService.Line(plan));
-        // Sunday, back at 12:06 and 20 minutes to the station: the 12:30 weekend train, at Bravo 12:50, home 13:02.
-        Assert.Equal(("12:06", "12:30", "12:50", "13:02"), (plan.Home!.Release, plan.Home.Train.Departs, plan.Home.Train.Arrives, plan.Home.Home));
+        Assert.Equal("Leave by 11:13 · Catch the 11:23 A Line at Bravo Station · At DEN 11:43 · Report 12:15", CommuteService.Line(plan));
+        // Sunday, released at 12:06 and 30 minutes to the train: the 13:00 weekend train, at Bravo 13:20, home about 13:30.
+        Assert.Equal(("12:06", "13:00", "13:20", "13:30"), (plan.Home!.Release, plan.Home.Train.Departs, plan.Home.Train.Arrives, plan.Home.Home));
 
         // Flights home: "Leave by" comes from the train now.
         var home = (await c.GetFromJsonAsync<FlightsHomeDto>("/api/flights", Json))!;
-        Assert.Equal("10:56", home.LeaveBy);
-        Assert.Equal("11:08", home.Commute!.Out!.Train.Departs);
+        Assert.Equal("11:13", home.LeaveBy);
+        Assert.Equal("11:23", home.Commute!.Out!.Train.Departs);
 
         // Days: a short Commute block before the trip, and the ride home after it.
         var items = (await c.GetFromJsonAsync<TimelinePage>("/api/timeline?from=2027-02-04&to=2027-02-07", Json))!.Items.Where(i => i.Kind == "commute").ToList();
-        Assert.Equal([("Commute", "2027-02-04 10:56", "2027-02-04 12:15"), ("Commute home", "2027-02-07 12:30", "2027-02-07 13:02")],
+        Assert.Equal([("Commute", "2027-02-04 11:13", "2027-02-04 12:15"), ("Commute home", "2027-02-07 13:00", "2027-02-07 13:30")],
             items.Select(i => (i.Title, i.Start.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), i.End!.Value.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture))));
-        Assert.Equal("Catch the 11:08 A Line at Bravo Station", items[0].Detail);
+        Assert.Equal("Catch the 11:23 A Line at Bravo Station", items[0].Detail);
         Assert.Contains("T1001", Uri.UnescapeDataString(items[0].Link));
     }
 
@@ -122,21 +123,21 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(0, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 1, 30, 0, TimeSpan.Zero)));
         Assert.Equal(1, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 2, 5, 0, TimeSpan.Zero)));
         Assert.Equal(0, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 2, 6, 0, TimeSpan.Zero)));
-        Assert.Equal(("Tomorrow's commute", "Leave by 10:56 for the 11:08 A Line at Bravo Station. At DEN 11:28, report 12:15. Backup: the 10:53."),
+        Assert.Equal(("Tomorrow's commute", "Leave by 11:13 for the 11:23 A Line at Bravo Station. At DEN 11:43, report 12:15. Backup: the 11:08."),
             (Sent()[0].Title, Sent()[0].Body));
 
-        // Thursday 10:30: your 11:08 (10:58 from Alpha) is cancelled in the live feed. The next option, then the time to leave.
-        app.Transit.Live = MadeUpTransit.Feed(new MadeUpTransit.Update(MadeUpTransit.Out("10:58"), "20270204", Cancelled: true),
-            new MadeUpTransit.Update(MadeUpTransit.Out("10:43"), "20270204", Stops: new MadeUpTransit.Stop(Seq: 1, DepartureDelay: 0)));
+        // Thursday 10:45: your 11:23 (11:13 from Alpha) is cancelled in the live feed. The next option, then the time to leave.
+        app.Transit.Live = MadeUpTransit.Feed(new MadeUpTransit.Update(MadeUpTransit.Out("11:13"), "20270204", Cancelled: true),
+            new MadeUpTransit.Update(MadeUpTransit.Out("10:58"), "20270204", Stops: new MadeUpTransit.Stop(Seq: 1, DepartureDelay: 0)));
         app.Services.GetRequiredService<TransitCache>().Live = null;
-        Assert.Equal(2, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 17, 30, 0, TimeSpan.Zero)));
-        Assert.Equal(0, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 17, 31, 0, TimeSpan.Zero)));
+        Assert.Equal(2, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 17, 45, 0, TimeSpan.Zero)));
+        Assert.Equal(0, await RemindAsync(household, new DateTimeOffset(2027, 2, 4, 17, 46, 0, TimeSpan.Zero)));
         var sent = Sent();
-        Assert.Equal(("Your train changed", "Your 11:08 A Line is cancelled. Catch the 10:53 instead: leave by 10:41."), (sent[1].Title, sent[1].Body));
-        Assert.Equal(("Leave by 10:41", "For the 10:53 A Line at Bravo Station (on time). Report 12:15."), (sent[2].Title, sent[2].Body));
+        Assert.Equal(("Your train changed", "Your 11:23 A Line is cancelled. Catch the 11:08 instead: leave by 10:58."), (sent[1].Title, sent[1].Body));
+        Assert.Equal(("Leave by 10:58", "For the 11:08 A Line at Bravo Station (on time). Report 12:15."), (sent[2].Title, sent[2].Body));
 
         var plan = (await PlanAsync(c))!;
-        Assert.Equal(("10:41", "10:53", "On time", "Your 11:08 A Line is cancelled."), (plan.Out!.LeaveBy, plan.Out.Train.Departs, plan.Out.Train.Status, plan.Out.Change));
+        Assert.Equal(("10:58", "11:08", "On time", "Your 11:23 A Line is cancelled."), (plan.Out!.LeaveBy, plan.Out.Train.Departs, plan.Out.Train.Status, plan.Out.Change));
 
         // Commute reminders can be turned off like any other.
         Assert.Contains((await c.GetFromJsonAsync<List<SmoothBudget.Api.Notifications.NotificationTypeDto>>("/api/push/types", Json))!, t => t.Id == "commute");
@@ -165,7 +166,7 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
         var c = app.CreateClient();
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/auth/demo", null)).StatusCode);
         var s = (await c.GetFromJsonAsync<CommuteSettingsDto>("/api/flights/commute", Json))!;
-        Assert.Equal(("200", "Bravo Station", 12), (s.StationId, s.StationName, s.MinutesToStation));
+        Assert.Equal(("200", "Bravo Station", 10), (s.StationId, s.StationName, s.MinutesToStation));
         var home = (await c.GetFromJsonAsync<FlightsHomeDto>("/api/flights", Json))!;
         Assert.NotNull(home.Next);
         Assert.NotNull(home.Commute?.Out);

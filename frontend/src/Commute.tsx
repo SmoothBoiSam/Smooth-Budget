@@ -30,30 +30,7 @@ export function CommuteLine({ plan, className = '' }: { plan: CommutePlan; class
   )
 }
 
-function TrainRow({ label, t, extra }: { label: string; t: CommuteTrain; extra?: string }) {
-  return (
-    <li className="flex items-start justify-between gap-3 px-5 py-3">
-      <span className="min-w-0">
-        <span className="block text-xs text-ink-soft">{label}</span>
-        <span className="block font-semibold">
-          {t.departs} {t.route}
-          {t.headsign ? <span className="font-normal text-ink-soft"> to {t.headsign}</span> : null}
-        </span>
-        <span className="block text-xs text-ink-soft">
-          {t.from} → {t.to}
-          {t.departs !== t.scheduledDeparts && <> · was {t.scheduledDeparts}</>}
-          <Status t={t} />
-        </span>
-      </span>
-      <span className="shrink-0 text-right text-sm">
-        <span className="block font-semibold">{t.arrives}</span>
-        {extra && <span className="block text-xs text-ink-soft">{extra}</span>}
-      </span>
-    </li>
-  )
-}
-
-/** A trip's commute: when to leave, which train, a backup, and the ride home. */
+/** A trip's commute, short: when to leave home and which train; the backup in a line; the train home. */
 export function CommuteCard({ year, month, tripKey }: { year: number; month: number; tripKey: string }) {
   const [plan, setPlan] = useState<CommutePlan | null | undefined>(undefined)
   useEffect(() => {
@@ -67,21 +44,30 @@ export function CommuteCard({ year, month, tripKey }: { year: number; month: num
   const h = plan.home
   return (
     <Card title="Commute">
-      {o && (
-        <div className="px-5 pt-4">
-          <p className="text-lg font-bold text-gold-ink">Leave by {o.leaveBy}</p>
-          <p className="text-xs text-ink-soft">
-            {shortDay(o.date)} · at {plan.airport} by {o.arriveBy} for report at {o.report}
-          </p>
-          {o.change && <p className="mt-2 rounded-2xl bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-ink">{o.change}</p>}
-        </div>
-      )}
-      {plan.note && <p className="px-5 pt-4 text-sm text-ink-soft">{plan.note}</p>}
-      <ul className="divide-y divide-ink/10">
-        {o && <TrainRow label={`Catch the train at ${plan.station}`} t={o.train} extra={`at ${plan.airport}`} />}
-        {o?.backup && <TrainRow label="Backup" t={o.backup} extra={`at ${plan.airport}`} />}
-        {h && <TrainRow label={`Home after release at ${h.release} · ${shortDay(h.date)}`} t={h.train} extra={`home about ${h.home}`} />}
-      </ul>
+      <div className="divide-y divide-ink/10">
+        {o && (
+          <div className="px-5 py-4">
+            <p className="text-xs text-ink-soft">{shortDay(o.date)}</p>
+            <p className="text-lg font-bold text-gold-ink">Leave home by {o.leaveBy}</p>
+            <p className="text-sm">
+              Take the <b>{o.train.departs}</b> {o.train.route} from {plan.station}
+              <Status t={o.train} />
+            </p>
+            {o.change && <p className="mt-2 rounded-2xl bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-ink">{o.change}</p>}
+            {o.backup && <p className="mt-1 text-xs text-ink-soft">Backup: the {o.backup.departs}</p>}
+          </div>
+        )}
+        {plan.note && <p className="px-5 py-4 text-sm text-ink-soft">{plan.note}</p>}
+        {h && (
+          <div className="px-5 py-4">
+            <p className="text-xs text-ink-soft">{shortDay(h.date)} · home</p>
+            <p className="text-sm">
+              Take the <b>{h.train.departs}</b> {h.train.route} from {plan.airport}
+              <Status t={h.train} />
+            </p>
+          </div>
+        )}
+      </div>
     </Card>
   )
 }
@@ -118,7 +104,7 @@ export function CommuteSettingsCard({ onError }: { onError: (e: unknown) => void
   }
 
   if (!s) return <Loading label="Loading commute settings" />
-  const num = (key: 'minutesToStation' | 'minutesFromAirport' | 'bufferMinutes', label: string) => (
+  const num = (key: 'minutesToStation' | 'minutesBeforeReport' | 'minutesAfterRelease', label: string) => (
     <Field label={label}>
       <input className={fieldCls} inputMode="numeric" value={s[key]} onChange={(e) => setS({ ...s, [key]: clamp(e.target.value) })} />
     </Field>
@@ -145,12 +131,12 @@ export function CommuteSettingsCard({ onError }: { onError: (e: unknown) => void
             </select>
           </Field>
           <div className="grid grid-cols-3 items-end gap-2">
-            {num('minutesToStation', 'Home to station')}
-            {num('minutesFromAirport', 'Train to report')}
-            {num('bufferMinutes', 'Extra minutes')}
+            {num('minutesToStation', 'Leave before train')}
+            {num('minutesBeforeReport', 'At airport before report')}
+            {num('minutesAfterRelease', 'Release to train home')}
           </div>
           <p className="text-xs text-ink-soft">
-            Minutes. "Train to report" is the walk from the airport's train platform to where you report, and back after release.
+            Minutes. Your train gets to the airport that long before report, to walk from the train and through security; you leave home that long before it leaves; and the train home is the first one after release plus those minutes.
           </p>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={s.showBackup} onChange={(e) => setS({ ...s, showBackup: e.target.checked })} />
