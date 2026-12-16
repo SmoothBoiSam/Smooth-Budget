@@ -1,20 +1,30 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ApiError, questsApi, type LevelInfo, type MilestoneInfo, type QuestInfo, type QuestInput, type QuestsOverview } from './api'
+import { ApiError, questsApi, savingsApi, type MilestoneInfo, type QuestInfo, type QuestInput, type QuestsOverview, type SavingsSummary, type Todo } from './api'
 import { ask } from './confirm'
-import { addDays, isoDay, shortDay } from './days'
-import { QUESTS_BACK } from './nav'
-import { useResume } from './offline'
-import { fieldCls, labelCls } from './pets'
-import { Chips, Field } from './PetsParts'
-import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Remember, Sections, sheetCls, smallBtn, smallBtnOn } from './ui'
+import { addDays, isoDay } from './days'
+import { icons } from './icons'
+import { QUESTS_BACK, redirect } from './nav'
 
-// Smooth Quests' goals (plan 5.3, DECISIONS.md 387–389): quests with milestones and a roadmap, habits with a streak,
-// quests from Budget that tick themselves off, and light points and levels.
+/** Once a quest is started, the steps to it are done: its back button goes up to Quests. */
+const started = (id: string) => redirect(`#/quests/quest/${id}`, (h) => h.startsWith('#/quests/new') || h === '#/quests/quest/new')
+import { useResume } from './offline'
+import { PayCheckTasks } from './PayTasksScreen'
+import { fieldCls, labelCls } from './pets'
+import { Field } from './PetsParts'
+import { GoalSheet } from './SavingsGoals'
+import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, sheetCls, smallBtn, smallBtnOn } from './ui'
+
+// Smooth Quests' quests (plan 5.3, DECISIONS.md 387–389, 420): quests you make, with milestones and tasks, and quests
+// that track themselves: a savings goal, paying off a card or loan, and each paycheck's steps.
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
-const kindText: Record<QuestInfo['kind'], string> = { custom: 'Quest', habit: 'Habit', savings: 'From Savings', payoff: 'From Debt' }
+const kindText: Record<QuestInfo['kind'], string> = { manual: 'Quest', savings: 'Savings Quest', debt: 'Debt Payoff Quest', payperiod: 'Pay Period' }
+
+/** A quest's icon by its kind: mountains for one you made, the piggy bank, the card, the pay checklist. */
+const questIcon = (q: Pick<QuestInfo, 'kind'>) =>
+  q.kind === 'savings' ? icons.savings : q.kind === 'debt' ? icons.debt : q.kind === 'payperiod' ? icons.payTasks : icons.quests
 
 /** "Dec 5" (with the year when it isn't this one). */
 function dateText(iso: string) {
@@ -31,161 +41,50 @@ export function PacePill({ q }: { q: QuestInfo }) {
   return <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${tone}`}>{q.paceText}</span>
 }
 
-export function Bar({ percent, label }: { percent: number; label: string }) {
+/** A quest's bar: how far along, with a line where each milestone sits (one that's reached is a light line). */
+export function QuestBar({ q, thin }: { q: QuestInfo; thin?: boolean }) {
+  const lines = q.milestones.filter((m) => m.at > 0 && m.at < 100)
   return (
-    <span className="block h-2 overflow-hidden rounded-full bg-ink/[0.08]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={label}>
-      <span className="block h-full rounded-full bg-primary transition-[width]" style={{ width: `${percent}%` }} />
+    <span
+      className={`relative block overflow-hidden rounded-full bg-ink/[0.08] ${thin ? 'h-1.5' : 'h-2.5'}`}
+      role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={q.percent}
+      aria-label={`${q.name}: ${q.percent}% of the way`}
+    >
+      <span className="block h-full rounded-full bg-primary transition-[width]" style={{ width: `${q.percent}%` }} />
+      {lines.map((m) => (
+        <span key={m.id} aria-hidden className={`absolute inset-y-0 w-0.5 -translate-x-1/2 ${m.done ? 'bg-surface/70' : 'bg-ink/30'}`} style={{ left: `${m.at}%` }} />
+      ))}
     </span>
   )
 }
 
-/** Your level and points, with how far to the next level. */
-export function LevelCard({ level }: { level: LevelInfo }) {
-  const span = level.nextLevelXp - level.levelStartXp
-  const into = level.xp - level.levelStartXp
-  return (
-    <Card className="mt-4">
-      <div className="p-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-lg font-bold">Level {level.level}</span>
-          <span className="text-xs font-semibold text-ink-soft tabular-nums">{level.xp.toLocaleString()} XP</span>
-        </div>
-        <div className="mt-2">
-          <Bar percent={Math.round((100 * into) / span)} label={`${into} of ${span} points to level ${level.level + 1}`} />
-        </div>
-        <p className="mt-1.5 text-xs text-ink-soft">
-          {level.nextLevelXp - level.xp} XP to level {level.level + 1}. Points for to-dos, check-ins, milestones and quests done.
-        </p>
-      </div>
-    </Card>
-  )
-}
-
-/**
- * The Quests tab: your level, each quest with its progress and pace, ways to start one, and quests Budget can start in a
- * tap. Finished ones wait at the bottom.
- */
-export function QuestsList({ onSignedOut }: { onSignedOut: () => void }) {
-  const [data, setData] = useState<QuestsOverview | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-
-  const fail = useCallback(
-    (e: unknown) => {
-      if (e instanceof ApiError && e.status === 401) return onSignedOut()
-      setError(message(e))
-    },
-    [onSignedOut],
-  )
-  const load = useCallback(
-    () =>
-      questsApi
-        .overview()
-        .then((d) => {
-          setData(d)
-          setError(null)
-        })
-        .catch(fail),
-    [fail],
-  )
-  useEffect(() => {
-    void load()
-  }, [load])
-  useResume(load)
-
-  async function start(kind: 'savings' | 'payoff', id: string) {
-    setBusy(id)
-    try {
-      const q = await questsApi.addAuto(kind, id)
-      window.location.hash = `#/quests/quest/${q.id}`
-    } catch (e) {
-      fail(e)
-      setBusy(null)
-    }
-  }
-
-  if (error && !data) return <ErrorNotice message={error} onRetry={() => void load()} />
-  if (!data) return <Loading shape="list" id="quests.list" />
-  const open = data.quests.filter((q) => !q.done)
-  const done = data.quests.filter((q) => q.done)
-  return (
-    <Remember id="quests.list">
-      {error && <ErrorNotice message={error} />}
-      <LevelCard level={data.level} />
-      <section className="mt-6">
-        <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">Your quests</h2>
-        {open.length === 0 ? (
-          <Card>
-            <p className="px-5 py-4 text-sm text-ink-soft">No quests going. Start one below: a goal with milestones, a habit, or one from your budget.</p>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {open.map((q) => (
-              <QuestCard key={q.id} q={q} />
-            ))}
-          </div>
-        )}
-        <div className="mt-4 flex flex-wrap gap-2">
-          <a href="#/quests/quest/new?kind=custom" className={smallBtnOn}>
-            Start a quest
-          </a>
-          <a href="#/quests/quest/new?kind=habit" className={smallBtn}>
-            Start a habit
-          </a>
-        </div>
-      </section>
-      {data.suggestions.length > 0 && (
-        <section className="mt-6">
-          <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">From your budget</h2>
-          <Card>
-            <ul className="divide-y divide-ink/[0.07]">
-              {data.suggestions.map((s) => (
-                <li key={s.id} className="flex items-center gap-3 px-5 py-3 text-sm">
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold">{s.name}</span>
-                    <span className="block text-xs text-ink-soft">
-                      {s.detail} · milestones at 25, 50, 75 and 100%, ticked off from your {s.kind === 'savings' ? 'savings' : 'balance'}
-                    </span>
-                  </span>
-                  <button type="button" className={smallBtnOn} disabled={busy !== null} onClick={() => void start(s.kind, s.id)}>
-                    Start
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        </section>
-      )}
-      <Sections open={0} sections={done.length ? [{ key: 'done', label: 'Finished', items: done }] : []}>
-        {(items) => (
-          <div className="space-y-3">
-            {items.map((q) => (
-              <QuestCard key={q.id} q={q} />
-            ))}
-          </div>
-        )}
-      </Sections>
-    </Remember>
-  )
-}
-
-/** A quest in the list: its kind, name, progress bar, pace, and what's next. */
-function QuestCard({ q }: { q: QuestInfo }) {
+/** What's next, in a few words: where the money is, or the next milestone. */
+function nextLine(q: QuestInfo) {
+  if (q.done) return q.doneOn ? `Done ${dateText(q.doneOn)}` : 'Done'
+  if (q.progress) return q.progress
   const next = q.milestones.find((m) => !m.done)
-  const line = q.habit
-    ? `${q.habit.thisWeek} of ${q.habit.perWeek} this week · ${q.habit.streak}-week streak`
-    : q.progress ?? (next ? `Next: ${next.title}${next.due ? `, ${dateText(next.due)}` : ''}` : q.done && q.doneOn ? `Done ${dateText(q.doneOn)}` : null)
+  return next ? `Next: ${next.title}${next.due ? `, ${dateText(next.due)}` : ''}` : null
+}
+
+/** A quest in a list: its icon, name, bar and where it stands. Opens its page. */
+export function QuestRow({ q, compact }: { q: QuestInfo; compact?: boolean }) {
+  const line = nextLine(q)
   return (
-    <a href={`#/quests/quest/${q.id}`} className="block rounded-3xl neu p-4">
-      <span className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold tracking-wide text-ink-soft uppercase">{kindText[q.kind]}</span>
-        <PacePill q={q} />
+    <a href={`#/quests/quest/${q.id}`} className={`flex items-center gap-3 ${compact ? 'px-5 py-3' : 'rounded-3xl neu p-4'}`}>
+      <span className="w-7 shrink-0">{questIcon(q)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className={`truncate text-sm font-semibold ${q.done ? 'text-ink-soft' : ''}`}>{q.name}</span>
+          <span className="shrink-0 text-xs text-ink-soft tabular-nums">{q.percent}%</span>
+        </span>
+        <span className="mt-1.5 block">
+          <QuestBar q={q} thin={compact} />
+        </span>
+        {!compact && line && <span className="mt-1.5 block truncate text-xs text-ink-soft">{line}</span>}
       </span>
-      <span className={`mt-1 block font-semibold ${q.done ? 'text-ink-soft' : ''}`}>{q.name}</span>
-      <span className="mt-2 block">
-        <Bar percent={q.percent} label={`${q.percent}% of the way`} />
-      </span>
-      {line && <span className="mt-1.5 block truncate text-xs text-ink-soft">{line}</span>}
     </a>
   )
 }
@@ -199,9 +98,9 @@ function Roadmap({ q, today }: { q: QuestInfo; today: string }) {
   const start = q.startedOn < last ? q.startedOn : addDays(last, -30)
   const day = (iso: string) => Date.parse(iso)
   const at = (iso: string) => Math.min(100, Math.max(0, ((day(iso) - day(start)) / (day(last) - day(start))) * 100))
-  if (dated.length === 0 && !q.targetDate) return null
+  if (q.kind === 'payperiod' || (dated.length === 0 && !q.targetDate)) return null
   return (
-    <div className="px-5 pt-5 pb-3" aria-hidden>
+    <div className="px-5 pt-2 pb-3" aria-hidden>
       <div className="relative mx-2 h-6">
         <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded bg-ink/15" />
         <span className="absolute top-1/2 left-0 h-0.5 -translate-y-1/2 rounded bg-primary" style={{ width: `${at(today < last ? today : last)}%` }} />
@@ -229,7 +128,7 @@ function Roadmap({ q, today }: { q: QuestInfo; today: string }) {
   )
 }
 
-/** The little celebration when a quest is done: the tabby, pleased, and the points. */
+/** The little celebration when a quest is done: the cat, pleased. */
 function Celebrate({ name, onClose }: { name: string; onClose: () => void }) {
   useEffect(() => {
     const t = setTimeout(onClose, 4000)
@@ -241,20 +140,85 @@ function Celebrate({ name, onClose }: { name: string; onClose: () => void }) {
         <img src="/brand/cat-plenty.png" alt="" className="mx-auto w-28" />
         <p className="mt-3 text-lg font-bold">Quest complete!</p>
         <p className="mt-1 text-sm text-ink-soft">{name}</p>
-        <p className="mt-3 text-sm font-semibold text-gold-ink">+100 XP</p>
       </div>
     </div>,
     document.body,
   )
 }
 
-/** A quest's page: why, the roadmap, its milestones (or a habit's check-ins), and finishing or deleting it. */
+/** A round box to tick, or a still one for a step that ticks itself off. */
+function TickBox({ done, label, busy, onTick }: { done: boolean; label: string; busy?: boolean; onTick?: () => void }) {
+  const box = (
+    <span className={`grid size-7 shrink-0 place-items-center rounded-full border-2 ${done ? 'border-primary bg-primary text-primary-ink' : 'border-ink-faint'}`}>
+      {done && (
+        <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="m5 10.5 3.2 3.2L15 6.5" />
+        </svg>
+      )}
+    </span>
+  )
+  return onTick ? (
+    <button type="button" onClick={onTick} disabled={busy} aria-label={done ? `Not done: ${label}` : `Done: ${label}`} className="disabled:opacity-50">
+      {box}
+    </button>
+  ) : (
+    <span aria-label={done ? 'Done' : 'Not yet'}>{box}</span>
+  )
+}
+
+/** A quest's task: tick it off, or open it to change it. */
+function TaskLine({ t, today, busy, onTick }: { t: Todo; today: string; busy: boolean; onTick?: () => void }) {
+  const late = !t.done && !!t.due && t.due < today
+  const repeat = t.repeat !== 'none' ? 'Repeats' : null
+  const when = t.due ? (late ? `Was due ${dateText(t.due)}` : dateText(t.due)) : null
+  const detail = [when, repeat].filter(Boolean).join(' · ')
+  const body = (
+    <>
+      <span className={`block ${t.done ? 'text-ink-soft line-through' : ''}`}>{t.title}</span>
+      {detail && <span className={`block text-xs ${late ? 'font-semibold text-gold-ink' : 'text-ink-soft'}`}>{detail}</span>}
+    </>
+  )
+  return (
+    <li className="flex items-center gap-3 py-2.5 pr-5 pl-9 text-sm">
+      <TickBox done={t.done} label={t.title} busy={busy} onTick={onTick} />
+      {t.auto ? <span className="min-w-0 flex-1">{body}</span> : <a href={`#/quests/todo/${t.id}`} className="min-w-0 flex-1">{body}</a>}
+    </li>
+  )
+}
+
+/** A milestone: the ribbon, its name and day, and a box to tick when it has no tasks to tick it. */
+function MilestoneLine({ m, today, busy, onTick, onEdit }: { m: MilestoneInfo; today: string; busy: boolean; onTick?: () => void; onEdit?: () => void }) {
+  const late = !m.done && !!m.due && m.due < today
+  const when = m.done && m.doneOn ? `Reached ${dateText(m.doneOn)}` : m.due ? (late ? `Was due ${dateText(m.due)}` : dateText(m.due)) : null
+  return (
+    <li className="flex items-center gap-3 px-5 py-3 text-sm">
+      <span className={`w-7 shrink-0 ${m.done ? '' : 'opacity-60 grayscale'}`}>{icons.milestone}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{m.title}</span>
+        {when && <span className={`block text-xs ${late ? 'font-semibold text-gold-ink' : 'text-ink-soft'}`}>{when}</span>}
+      </span>
+      {onEdit && (
+        <button type="button" onClick={onEdit} className={smallBtn}>
+          Edit
+        </button>
+      )}
+      {onTick ? <TickBox done={m.done} label={m.title} busy={busy} onTick={onTick} /> : m.done && <TickBox done label={m.title} />}
+    </li>
+  )
+}
+
+/**
+ * A quest's page: why, the bar and roadmap, then what it's made of. A quest you made: each milestone with its tasks, the
+ * tasks under none, and adding either. A savings or debt quest: its milestones, which tick themselves off. A pay
+ * period quest: the paycheck's steps.
+ */
 export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
   const [q, setQ] = useState<QuestInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<MilestoneInfo | 'new' | null>(null)
+  const [goal, setGoal] = useState<SavingsSummary | null>(null)
   const [party, setParty] = useState(false)
   const [today] = useState(() => isoDay(new Date()))
 
@@ -270,16 +234,16 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
   useEffect(() => {
     void load()
   }, [load])
+  useResume(load)
 
-  async function run(act: () => Promise<QuestInfo | void>) {
+  async function run(act: () => Promise<unknown>) {
     setBusy(true)
     try {
       const was = q?.done
-      const next = await act()
-      if (next) {
-        setQ(next)
-        if (!was && next.done) setParty(true)
-      }
+      await act()
+      const next = await questsApi.quest(id)
+      setQ(next)
+      if (!was && next.done && next.kind === 'manual') setParty(true)
       setError(null)
     } catch (e) {
       fail(e)
@@ -289,7 +253,9 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
   }
 
   async function remove() {
-    if (!q || !(await ask(`Delete ${q.name}? The points it earned stay yours.`, { yes: 'Delete', danger: true }))) return
+    if (!q) return
+    const what = q.kind === 'savings' ? `Delete ${q.name}? Its savings goal goes too.` : `Delete ${q.name}${q.tasks.length ? ' and its tasks' : ''}?`
+    if (!(await ask(what, { yes: 'Delete', danger: true }))) return
     setBusy(true)
     try {
       await questsApi.removeQuest(q.id)
@@ -297,6 +263,14 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
     } catch (e) {
       fail(e)
       setBusy(false)
+    }
+  }
+
+  async function editGoal() {
+    try {
+      setGoal(await savingsApi.summary())
+    } catch (e) {
+      fail(e)
     }
   }
 
@@ -308,17 +282,23 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
       </Page>
     )
 
-  const auto = q?.kind === 'savings' || q?.kind === 'payoff'
+  const tick = (t: Todo) => () => void run(() => (t.done ? questsApi.undo(t.id) : questsApi.done(t.id)))
+  const loose = q ? q.tasks.filter((t) => !t.milestoneId || !q.milestones.some((m) => m.id === t.milestoneId)) : []
+  const savingsGoal = goal?.goals.find((g) => g.id === q?.savingsGoalId)
   return (
     <Page>
       <PageHeader
         title={q?.name ?? 'Quest'}
         back={QUESTS_BACK}
         action={
-          q && !auto ? (
+          q?.kind === 'manual' || q?.kind === 'debt' ? (
             <a href={`#/quests/quest/${q.id}/edit`} className={smallBtn}>
               Edit
             </a>
+          ) : q?.kind === 'savings' ? (
+            <button type="button" className={smallBtn} onClick={() => void editGoal()}>
+              Edit goal
+            </button>
           ) : undefined
         }
       />
@@ -329,20 +309,23 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
           <Card>
             <div className="p-5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-semibold tracking-wide text-ink-soft uppercase">{kindText[q.kind]}</span>
+                <span className="flex items-center gap-2">
+                  <span className="w-7 shrink-0">{questIcon(q)}</span>
+                  <span className="text-[11px] font-semibold tracking-wide text-ink-soft uppercase">{kindText[q.kind]}</span>
+                </span>
                 <PacePill q={q} />
               </div>
               {/* A long name is cut short in the header: here it's whole. */}
               {q.name.length > 22 && <p className="mt-2 font-semibold">{q.name}</p>}
               {q.why && <p className="mt-2 text-sm">{q.why}</p>}
               <div className="mt-3">
-                <Bar percent={q.percent} label={`${q.percent}% of the way`} />
+                <QuestBar q={q} />
               </div>
               <p className="mt-1.5 text-xs text-ink-soft">
                 {q.percent}% of the way{q.progress ? ` · ${q.progress}` : ''}
                 {q.done && q.doneOn ? ` · done ${dateText(q.doneOn)}` : ''}
               </p>
-              {auto && (
+              {q.kind === 'debt' && (
                 <a href="#/more/accounts" className="mt-2 inline-block text-xs font-semibold text-accent">
                   Open Accounts
                 </a>
@@ -351,46 +334,90 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
             <Roadmap q={q} today={today} />
           </Card>
 
-          {q.habit ? (
-            <HabitCard q={q} busy={busy} onCheckIn={(add) => void run(() => (add ? questsApi.checkIn(q.id) : questsApi.uncheckIn(q.id)))} />
-          ) : (
+          {q.kind === 'payperiod' && q.current && q.payDate && (
             <section className="mt-6">
-              <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">Milestones</h2>
-              <Card>
-                {q.milestones.length === 0 && <p className="px-5 py-4 text-sm text-ink-soft">No milestones yet. Add the steps on the way.</p>}
-                <ul className="divide-y divide-ink/[0.07]">
-                  {q.milestones.map((m) => (
-                    <MilestoneRow
-                      key={m.id}
-                      m={m}
-                      today={today}
-                      busy={busy}
-                      onTick={m.auto ? undefined : () => void run(() => (m.done ? questsApi.untickMilestone(m.id) : questsApi.tickMilestone(m.id)))}
-                      onEdit={m.auto ? undefined : () => setEditing(m)}
-                    />
-                  ))}
-                </ul>
-                {auto && <p className="px-5 pb-4 text-xs text-ink-soft">These tick themselves off as your {q.kind === 'savings' ? 'savings grow' : 'balance comes down'}, and stay ticked.</p>}
-              </Card>
-              {q.kind === 'custom' && (
-                <div className="mt-3">
-                  <button type="button" className={smallBtn} onClick={() => setEditing('new')}>
-                    Add a milestone
-                  </button>
-                </div>
-              )}
+              <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">Steps for this paycheck</h2>
+              <p className="mb-3 px-2 text-xs text-ink-soft">These tick themselves off as your accounts show the money moving.</p>
+              <PayCheckTasks payDate={q.payDate} onSignedOut={onSignedOut} onChanged={() => void load()} />
             </section>
           )}
 
+          {q.kind === 'payperiod' && !q.current && (
+            <Group title="Steps">
+              <p className="px-5 pt-4 text-xs text-ink-soft">The next paycheck has come, so tick off what’s left here as you do it.</p>
+              <ul className="divide-y divide-ink/[0.07]">
+                {q.tasks.map((t) => (
+                  <TaskLine key={t.id} t={{ ...t, auto: true }} today={today} busy={busy} onTick={tick(t)} />
+                ))}
+              </ul>
+            </Group>
+          )}
+
+          {(q.kind === 'savings' || q.kind === 'debt') && (
+            <Group title="Milestones">
+              <ul className="divide-y divide-ink/[0.07]">
+                {q.milestones.map((m) => (
+                  <MilestoneLine key={m.id} m={m} today={today} busy={busy} />
+                ))}
+              </ul>
+              <p className="px-5 pb-4 text-xs text-ink-soft">
+                These tick themselves off as your {q.kind === 'savings' ? 'savings grow' : 'balance comes down'}, and stay ticked.
+              </p>
+            </Group>
+          )}
+
+          {q.kind === 'manual' && (
+            <>
+              {q.milestones.map((m) => {
+                const mine = q.tasks.filter((t) => t.milestoneId === m.id)
+                return (
+                  <Group key={m.id}>
+                    <ul className="divide-y divide-ink/[0.07]">
+                      <MilestoneLine
+                        m={m}
+                        today={today}
+                        busy={busy}
+                        onTick={m.tasks === 0 ? () => void run(() => (m.done ? questsApi.untickMilestone(m.id) : questsApi.tickMilestone(m.id))) : undefined}
+                        onEdit={() => setEditing(m)}
+                      />
+                      {mine.map((t) => (
+                        <TaskLine key={t.id} t={t} today={today} busy={busy} onTick={tick(t)} />
+                      ))}
+                    </ul>
+                    <AddTask href={`#/quests/todo/new?quest=${q.id}&milestone=${m.id}`} />
+                  </Group>
+                )
+              })}
+              <Group title={q.milestones.length ? 'Other tasks' : 'Tasks'}>
+                {loose.length === 0 && (
+                  <p className="px-5 pt-4 text-sm text-ink-soft">{q.milestones.length ? 'Tasks that aren’t under a milestone go here.' : 'Add the tasks it takes.'}</p>
+                )}
+                <ul className="divide-y divide-ink/[0.07]">
+                  {loose.map((t) => (
+                    <TaskLine key={t.id} t={t} today={today} busy={busy} onTick={tick(t)} />
+                  ))}
+                </ul>
+                <AddTask href={`#/quests/todo/new?quest=${q.id}`} />
+              </Group>
+              <div className="mt-3">
+                <button type="button" className={smallBtn} onClick={() => setEditing('new')} disabled={q.milestones.length >= 20}>
+                  Add a milestone
+                </button>
+              </div>
+            </>
+          )}
+
           <div className="mt-6 space-y-3">
-            {!auto && (
+            {q.kind === 'manual' && (
               <Button kind={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => void run(() => (q.done ? questsApi.reopen(q.id) : questsApi.finish(q.id)))}>
-                {q.done ? 'Not finished yet' : q.kind === 'habit' ? 'Finish habit' : 'Finish quest'}
+                {q.done ? 'Not finished yet' : 'Finish quest'}
               </Button>
             )}
-            <Button kind="secondary" onClick={() => void remove()} disabled={busy}>
-              <span className="text-danger">Delete</span>
-            </Button>
+            {q.canDelete && (
+              <Button kind="secondary" onClick={() => void remove()} disabled={busy}>
+                <span className="text-danger">Delete</span>
+              </Button>
+            )}
           </div>
 
           {editing && (
@@ -413,6 +440,17 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
               }
             />
           )}
+          {goal && savingsGoal && (
+            <GoalSheet
+              goal={savingsGoal}
+              accounts={goal.accounts}
+              onClose={() => setGoal(null)}
+              onSave={(f) => {
+                setGoal(null)
+                void run(() => savingsApi.updateGoal(savingsGoal.id, f))
+              }}
+            />
+          )}
           {party && <Celebrate name={q.name} onClose={() => setParty(false)} />}
         </>
       )}
@@ -420,91 +458,21 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
   )
 }
 
-function MilestoneRow({ m, today, busy, onTick, onEdit }: { m: MilestoneInfo; today: string; busy: boolean; onTick?: () => void; onEdit?: () => void }) {
-  const late = !m.done && !!m.due && m.due < today
-  const when = m.done && m.doneOn ? `Done ${dateText(m.doneOn)}` : m.due ? (late ? `Was due ${dateText(m.due)}` : dateText(m.due)) : null
-  const box = (
-    <span className={`grid size-7 shrink-0 place-items-center rounded-full border-2 ${m.done ? 'border-primary bg-primary text-primary-ink' : 'border-ink-faint'}`}>
-      {m.done && (
-        <svg viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="m5 10.5 3.2 3.2L15 6.5" />
-        </svg>
-      )}
-    </span>
-  )
-  return (
-    <li className="flex items-center gap-3 px-5 py-3 text-sm">
-      {onTick ? (
-        <button type="button" onClick={onTick} disabled={busy} aria-label={m.done ? `Not done: ${m.title}` : `Done: ${m.title}`} className="disabled:opacity-50">
-          {box}
-        </button>
-      ) : (
-        <span aria-label={m.done ? 'Reached' : 'Not yet'}>{box}</span>
-      )}
-      <span className="min-w-0 flex-1">
-        <span className={`block font-semibold ${m.done ? 'text-ink-soft line-through' : ''}`}>{m.title}</span>
-        {when && <span className={`block text-xs ${late ? 'font-semibold text-gold-ink' : 'text-ink-soft'}`}>{when}</span>}
-      </span>
-      {onEdit && (
-        <button type="button" onClick={onEdit} className={smallBtn}>
-          Edit
-        </button>
-      )}
-    </li>
-  )
-}
-
-/** A habit: check in for today, this week so far, the streak, and every week so far as a row of dots. */
-function HabitCard({ q, busy, onCheckIn }: { q: QuestInfo; busy: boolean; onCheckIn: (add: boolean) => void }) {
-  const h = q.habit!
+function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="mt-6">
-      <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">This week</h2>
-      <Card>
-        <div className="p-5">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <Stat value={`${h.thisWeek} of ${h.perWeek}`} label="this week" />
-            <Stat value={`${h.streak}`} label={h.streak === 1 ? 'week streak' : 'weeks streak'} />
-            <Stat value={`${h.weeksMet} of ${h.weeks}`} label="weeks met" />
-          </div>
-          <div className="mt-4">
-            {h.checkedInToday ? (
-              <Button kind="secondary" disabled={busy} onClick={() => onCheckIn(false)}>
-                Done today · Undo
-              </Button>
-            ) : (
-              <Button disabled={busy || q.done} onClick={() => onCheckIn(true)}>
-                I did it today
-              </Button>
-            )}
-          </div>
-          <ol className="mt-5 flex flex-wrap gap-1.5" aria-label="Weeks so far">
-            {h.weekList.map((w, i) => (
-              <li
-                key={w.start}
-                title={`Week of ${shortDay(w.start)}: ${w.count} of ${h.perWeek}`}
-                aria-label={`Week ${i + 1}: ${w.count} of ${h.perWeek}${w.met ? ', met' : ''}`}
-                className={`grid size-8 place-items-center rounded-lg text-[11px] font-semibold ${w.met ? 'bg-primary text-primary-ink' : 'bg-ink/[0.07] text-ink-soft'}`}
-              >
-                {w.count}
-              </li>
-            ))}
-            {Array.from({ length: Math.max(0, h.weeks - h.weekList.length) }, (_, i) => (
-              <li key={`later-${i}`} aria-hidden className="size-8 rounded-lg border border-dashed border-ink/15" />
-            ))}
-          </ol>
-        </div>
-      </Card>
+      {title && <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">{title}</h2>}
+      <Card>{children}</Card>
     </section>
   )
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+function AddTask({ href }: { href: string }) {
   return (
-    <div>
-      <div className="text-lg font-bold tabular-nums">{value}</div>
-      <div className="text-[11px] text-ink-soft">{label}</div>
-    </div>
+    <a href={href} className="flex items-center gap-3 border-t border-ink/[0.07] py-3 pr-5 pl-9 text-sm font-semibold text-accent">
+      <span className="grid size-7 place-items-center text-lg leading-none">+</span>
+      Add a task
+    </a>
   )
 }
 
@@ -547,11 +515,12 @@ function MilestoneSheet({ m, onClose, onSave, onDelete }: { m: MilestoneInfo | n
             )}
           </div>
         </div>
+        {m && m.tasks > 0 && <p className="mt-3 text-xs text-ink-soft">It ticks itself off once its {m.tasks === 1 ? 'task is' : `${m.tasks} tasks are`} done.</p>}
         <div className="mt-5 space-y-3">
           <Button type="submit">{m ? 'Save' : 'Add'}</Button>
           {onDelete && (
             <Button kind="secondary" onClick={onDelete}>
-              <span className="text-danger">Delete</span>
+              <span className="text-danger">Delete{m && m.tasks > 0 ? ' (its tasks stay)' : ''}</span>
             </Button>
           )}
         </div>
@@ -561,15 +530,154 @@ function MilestoneSheet({ m, onClose, onSave, onDelete }: { m: MilestoneInfo | n
   )
 }
 
-// ---- Start or change a quest ----
+// ---- Create New Quest ----
 
-type Form = { name: string; why: string; target: string; perWeek: number; weeks: string; steps: { title: string; due: string }[] }
+const choices: { kind: 'savings' | 'debt' | 'manual'; title: string; text: string; icon: ReactNode }[] = [
+  { kind: 'savings', title: 'Savings Quest', text: 'Save up for something. It tracks itself from your savings, with a milestone every 20%.', icon: icons.savings },
+  { kind: 'debt', title: 'Debt Payoff Quest', text: 'Pay off a card or loan. It tracks itself as the balance comes down.', icon: icons.debt },
+  { kind: 'manual', title: 'Your own quest', text: 'Any goal: your own milestones and the tasks it takes.', icon: icons.quests },
+]
 
-/** Start a quest (a name, why it matters, a target day, and its milestones) or a habit (times a week, for how many weeks). */
-export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind: 'custom' | 'habit'; onSignedOut: () => void }) {
+/**
+ * Create New Quest (DECISIONS.md 420): first what kind, then its own setup. Savings: a savings goal (its quest comes
+ * with it). Debt: which card or loan. Your own: a name, why, a target day and milestones.
+ */
+export function NewQuest({ kind, debtId, onSignedOut }: { kind: string | undefined; debtId: string | null; onSignedOut: () => void }) {
+  if (kind === 'manual') return <QuestForm id="new" onSignedOut={onSignedOut} />
+  if (kind === 'savings') return <NewSavingsQuest onSignedOut={onSignedOut} />
+  if (kind === 'debt') return <NewDebtQuest debtId={debtId} onSignedOut={onSignedOut} />
+  return (
+    <Page>
+      <PageHeader title="Create New Quest" back={QUESTS_BACK} />
+      <ul className="space-y-3">
+        {choices.map((c) => (
+          <li key={c.kind}>
+            <a href={`#/quests/new/${c.kind}`} className="flex items-center gap-4 rounded-3xl neu p-4">
+              <span className="w-9 shrink-0 [&_svg]:size-9">{c.icon}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{c.title}</span>
+                <span className="mt-0.5 block text-xs text-ink-soft">{c.text}</span>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Page>
+  )
+}
+
+const NEW_BACK = { href: '#/quests/new', label: 'New Quest' }
+
+/** A Savings Quest: the savings goal's form, and then its quest. */
+function NewSavingsQuest({ onSignedOut }: { onSignedOut: () => void }) {
+  const [s, setS] = useState<SavingsSummary | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) return onSignedOut()
+      setError(message(e))
+    },
+    [onSignedOut],
+  )
+  useEffect(() => {
+    savingsApi.summary().then(setS).catch(fail)
+  }, [fail])
+  return (
+    <Page>
+      <PageHeader title="Savings Quest" back={NEW_BACK} />
+      {error && <ErrorNotice message={error} />}
+      {!s && !error && <Loading />}
+      {s && (
+        <GoalSheet
+          goal={null}
+          accounts={s.accounts}
+          onClose={() => (window.location.hash = '#/quests/new')}
+          onSave={(f) =>
+            void savingsApi
+              .addGoal(f)
+              .then((g) => questsApi.addAuto('savings', g.id))
+              .then((q) => started(q.id))
+              .catch(fail)
+          }
+        />
+      )}
+    </Page>
+  )
+}
+
+/** A Debt Payoff Quest: pick the card or loan (or the one Accounts sent), then start. */
+function NewDebtQuest({ debtId, onSignedOut }: { debtId: string | null; onSignedOut: () => void }) {
+  const [data, setData] = useState<QuestsOverview | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) return onSignedOut()
+      setError(message(e))
+      setBusy(null)
+    },
+    [onSignedOut],
+  )
+  useEffect(() => {
+    questsApi.overview().then(setData).catch(fail)
+  }, [fail])
+
+  async function start(id: string) {
+    setBusy(id)
+    try {
+      const q = await questsApi.addAuto('debt', id)
+      started(q.id)
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  const list = data ? [...data.suggestions].sort((a, b) => Number(b.id === debtId) - Number(a.id === debtId)) : []
+  return (
+    <Page>
+      <PageHeader title="Debt Payoff Quest" back={NEW_BACK} />
+      {error && <ErrorNotice message={error} />}
+      {!data && !error && <Loading shape="list" />}
+      {data && (
+        <>
+          <p className="mb-3 px-2 text-sm text-ink-soft">Pick what to pay off. Its milestones come every 20% of the balance, dated from your payoff plan.</p>
+          {list.length === 0 ? (
+            <Card>
+              <p className="px-5 py-4 text-sm text-ink-soft">Nothing’s owed on a card or loan without a quest going for it.</p>
+            </Card>
+          ) : (
+            <Card>
+              <ul className="divide-y divide-ink/[0.07]">
+                {list.map((s) => (
+                  <li key={s.id} className={`flex items-center gap-3 px-5 py-3 text-sm ${s.id === debtId ? 'bg-primary/5' : ''}`}>
+                    <span className="w-7 shrink-0">{icons.debt}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">{s.name}</span>
+                      <span className="block text-xs text-ink-soft">{s.detail}</span>
+                    </span>
+                    <button type="button" className={smallBtnOn} disabled={busy !== null} onClick={() => void start(s.id)}>
+                      Start
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </>
+      )}
+    </Page>
+  )
+}
+
+// ---- Your own quest: start or change it ----
+
+type Form = { name: string; why: string; target: string; steps: { title: string; due: string }[] }
+
+/** Start a quest of your own (a name, why it matters, a target day, and its milestones), or change one; a debt quest's name and why. */
+export function QuestForm({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
   const isNew = id === 'new'
-  const [kind, setKind] = useState<'custom' | 'habit'>(newKind)
-  const [form, setForm] = useState<Form | null>(isNew ? { name: '', why: '', target: '', perWeek: 3, weeks: '8', steps: [{ title: '', due: '' }] } : null)
+  const [form, setForm] = useState<Form | null>(isNew ? { name: '', why: '', target: '', steps: [{ title: '', due: '' }] } : null)
+  const [kind, setKind] = useState<QuestInfo['kind']>('manual')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [today] = useState(() => isoDay(new Date()))
@@ -580,8 +688,8 @@ export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind
     questsApi
       .quest(id)
       .then((q) => {
-        setKind(q.kind === 'habit' ? 'habit' : 'custom')
-        setForm({ name: q.name, why: q.why ?? '', target: q.targetDate ?? '', perWeek: q.habit?.perWeek ?? 3, weeks: String(q.habit?.weeks ?? 8), steps: [] })
+        setKind(q.kind)
+        setForm({ name: q.name, why: q.why ?? '', target: q.targetDate ?? '', steps: [] })
       })
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 401) return onSignedOut()
@@ -595,16 +703,14 @@ export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind
     const input: QuestInput = {
       name: form.name,
       why: form.why || null,
-      targetDate: kind === 'custom' ? form.target || null : null,
-      kind,
-      perWeek: kind === 'habit' ? form.perWeek : null,
-      weeks: kind === 'habit' ? Number(form.weeks) || null : null,
-      milestones: isNew && kind === 'custom' ? form.steps.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), due: s.due || null })) : undefined,
+      targetDate: kind === 'manual' ? form.target || null : null,
+      milestones: isNew ? form.steps.filter((s) => s.title.trim()).map((s) => ({ title: s.title.trim(), due: s.due || null })) : undefined,
     }
     setBusy(true)
     try {
       const q = isNew ? await questsApi.addQuest(input) : await questsApi.updateQuest(id, input)
-      window.location.hash = `#/quests/quest/${q.id}`
+      if (isNew) started(q.id)
+      else window.location.hash = `#/quests/quest/${q.id}`
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onSignedOut()
       setError(message(e))
@@ -612,10 +718,9 @@ export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind
     }
   }
 
-  const title = isNew ? (kind === 'habit' ? 'Start a habit' : 'Start a quest') : kind === 'habit' ? 'Edit habit' : 'Edit quest'
   return (
     <Page>
-      <PageHeader title={title} back={isNew ? QUESTS_BACK : { href: `#/quests/quest/${id}`, label: form?.name || 'Quest' }} />
+      <PageHeader title={isNew ? 'Your own quest' : 'Edit quest'} back={isNew ? NEW_BACK : { href: `#/quests/quest/${id}`, label: form?.name || 'Quest' }} />
       {error && <ErrorNotice message={error} />}
       {!form && !error && <Loading shape="list" />}
       {form && (
@@ -623,35 +728,12 @@ export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind
           <Card>
             <div className="p-5">
               <Field label="Name">
-                <input
-                  className={fieldCls}
-                  value={form.name}
-                  maxLength={80}
-                  placeholder={kind === 'habit' ? 'Work out' : 'Run a 10K'}
-                  onChange={(e) => set({ name: e.target.value })}
-                  required
-                />
+                <input className={fieldCls} value={form.name} maxLength={80} placeholder="Run a 10K" onChange={(e) => set({ name: e.target.value })} required />
               </Field>
               <Field label="Why it matters">
                 <textarea className={`${fieldCls} min-h-20`} value={form.why} maxLength={300} onChange={(e) => set({ why: e.target.value })} />
               </Field>
-              {kind === 'habit' ? (
-                <>
-                  <div className="mt-4">
-                    <span className={labelCls}>Times a week</span>
-                    <Chips
-                      label="Times a week"
-                      value={String(form.perWeek)}
-                      onChange={(v) => set({ perWeek: Number(v) })}
-                      options={[1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: String(n), label: String(n) }))}
-                    />
-                  </div>
-                  <Field label="For how many weeks">
-                    <input className={fieldCls} type="number" inputMode="numeric" min={1} max={52} value={form.weeks} onChange={(e) => set({ weeks: e.target.value })} required />
-                  </Field>
-                  <p className="mt-2 text-xs text-ink-soft">Weeks start on Sunday. Meet the count in a week to keep your streak going.</p>
-                </>
-              ) : (
+              {kind === 'manual' && (
                 <div className="mt-4">
                   <span className={labelCls}>Target day</span>
                   <div className="mt-1 flex items-center gap-2">
@@ -666,7 +748,7 @@ export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind
               )}
             </div>
           </Card>
-          {isNew && kind === 'custom' && (
+          {isNew && (
             <section className="mt-6">
               <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">Milestones</h2>
               <Card>
@@ -694,6 +776,7 @@ export function QuestForm({ id, kind: newKind, onSignedOut }: { id: string; kind
                   <button type="button" className={smallBtn} onClick={() => set({ steps: [...form.steps, { title: '', due: '' }] })} disabled={form.steps.length >= 20}>
                     Add another
                   </button>
+                  <p className="text-xs text-ink-soft">You can add the tasks for each milestone once it’s started.</p>
                 </div>
               </Card>
             </section>

@@ -258,7 +258,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Notes).HasMaxLength(500);
             e.Property(x => x.Repeat).HasMaxLength(16);
+            e.HasOne<Quest>().WithMany().HasForeignKey(x => x.QuestId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Milestone>().WithMany().HasForeignKey(x => x.MilestoneId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.HouseholdId);
+            e.HasIndex(x => x.QuestId);
         });
 
         b.Entity<Quest>(e =>
@@ -268,6 +271,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Why).HasMaxLength(300);
             e.Property(x => x.Kind).HasMaxLength(16);
             e.HasIndex(x => x.HouseholdId);
+            // One pay period quest per payday.
+            e.HasIndex(x => new { x.HouseholdId, x.PayDate }).IsUnique().HasFilter("\"PayDate\" IS NOT NULL");
         });
 
         b.Entity<Milestone>(e =>

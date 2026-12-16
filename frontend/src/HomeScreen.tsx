@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, flightsApi, lifeApi, mine, petsApi, type FlightsHome, type HomeSummary, type LifeTask, type Me, type PetsOverview, type Timeline } from './api'
+import { ApiError, api, flightsApi, lifeApi, mine, petsApi, questsApi, type FlightsHome, type HomeSummary, type LifeTask, type Me, type PetsOverview, type QuestInfo, type Timeline } from './api'
 import { addDays, dayLabel, isoDay, lastDay, timeText } from './days'
 import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
 import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
 import { myCare } from './pets'
+import { QuestRow } from './QuestsGoals'
 import { Chevron, CountBubble, ErrorNotice, GearLink, Loading, Remember, Notice, Page, PageHeader, Row, Rows } from './ui'
 
-/** How many tasks the Quests widget shows before "N more". */
-const PREVIEW = 5
+/** How many tasks the Quests widget shows before "N more", and how many quests in progress under them. */
+const PREVIEW = 3
+const QUESTS_SHOWN = 3
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */
 function widgetLine(h: HomeSummary) {
@@ -47,6 +49,7 @@ const longToday = () => new Date().toLocaleDateString('en-US', { weekday: 'long'
  */
 export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: () => void }) {
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
+  const [quests, setQuests] = useState<QuestInfo[]>([])
   const [home, setHome] = useState<HomeSummary | null>(() => saved.home(me.householdId)?.summary ?? null)
   const [error, setError] = useState<string | null>(null)
   const [pets, setPets] = useState<PetsOverview | null>(null)
@@ -76,6 +79,10 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
         setHome(h)
       })
       .catch(() => undefined) // the widget keeps the last known amount
+    questsApi
+      .overview()
+      .then((q) => setQuests(q.quests.filter((x) => !x.done)))
+      .catch(() => undefined) // the widget shows its tasks
     petsApi
       .overview()
       .then(setPets)
@@ -124,8 +131,9 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       )}
       {!tasks && !error && <Loading shape="list" id="home.tasks" />}
 
-      {/* Quests, as wide as the screen (DECISIONS.md 398): the top tasks from every app that need you (plan 4.3). Only
-          what's waiting; done things drop off. Its title opens Quests. */}
+      {/* Quests, as wide as the screen (DECISIONS.md 398, 420): the top tasks from every app that need you (plan 4.3),
+          then the quests in progress with how far along each is. Only what's waiting; done things drop off. Its title
+          opens Quests. */}
       {tasks && (
         <Remember id="home.tasks">
           <section aria-labelledby="quests-h" className="neu mt-6 rounded-3xl">
@@ -145,8 +153,20 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                   <Row key={t.key} icon={taskIcon(t)} label={<span className="font-semibold">{t.title}</span>} hint={t.detail ?? undefined} badge={t.count} href={t.link} />
                 ))
               )}
-              {more > 0 && <Row icon={icons.quests} label={<span className="font-semibold">{more} more</span>} hint="In Quests" href="#/quests" />}
+              {more > 0 && <Row icon={icons.tasks} label={<span className="font-semibold">{more} more</span>} hint="In Quests" href="#/quests" />}
             </Rows>
+            {quests.length > 0 && (
+              <div className="border-t border-ink/[0.07] pb-1">
+                <h3 className="px-5 pt-3 text-xs font-semibold text-ink-soft">In progress</h3>
+                <ul>
+                  {quests.slice(0, QUESTS_SHOWN).map((q) => (
+                    <li key={q.id}>
+                      <QuestRow q={q} compact />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </Remember>
       )}

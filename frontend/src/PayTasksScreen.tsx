@@ -1,18 +1,80 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, paydayApi, type PayCheck, type PaydaySummary, type PlanItem } from './api'
+import { ApiError, paydayApi, questsApi, type PayCheck, type PaydaySummary, type PlanItem } from './api'
 import { Caret, ErrorNotice, Loading, Page, PageHeader, smallBtnOn } from './ui'
 import { formatCents, formatDay } from './format'
-import { HOME_BACK } from './nav'
+import { HOME_BACK, redirect } from './nav'
 import { useResume } from './offline'
 import { earlyNote, finished, paidTitle, weekday } from './paycheck'
 
 const hasPlan = (c: PayCheck) => !!c.plan && c.plan.items.length > 0
 
 /**
- * Pay period tasks, under Tasks (DECISIONS.md 206): the payday plan for each check as a checklist. The check you're on
- * is open; later ones start folded; a finished one is put away (DECISIONS.md 154). The forecast itself stays on Plan.
+ * One check's steps, as its pay period quest's page shows them (DECISIONS.md 420): the payday plan's checklist, which
+ * ticks itself off from your accounts.
+ */
+export function PayCheckTasks({ payDate, onSignedOut, onChanged }: { payDate: string; onSignedOut: () => void; onChanged?: () => void }) {
+  const [s, setS] = useState<PaydaySummary | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(
+    () =>
+      paydayApi
+        .summary()
+        .then((p) => {
+          setS(p)
+          setError(null)
+        })
+        .catch((e: unknown) => {
+          if (e instanceof ApiError && e.status === 401) return onSignedOut()
+          setError(e instanceof Error ? e.message : 'Something went wrong.')
+        }),
+    [onSignedOut],
+  )
+  useEffect(() => {
+    void load()
+  }, [load])
+  useResume(load)
+
+  async function skip(check: PayCheck, item: PlanItem, skipped: boolean) {
+    await paydayApi.setSkipped(check.payDate, item.key, skipped).catch(() => undefined)
+    await load()
+    onChanged?.()
+  }
+
+  if (error) return <ErrorNotice message={error} onRetry={() => void load()} />
+  if (!s) return <Loading />
+  const c = s.checks.find((x) => x.payDate === payDate && hasPlan(x))
+  if (!c) return null
+  return <TaskCard c={c} onSkip={(item, skipped) => void skip(c, item, skipped)} />
+}
+
+/**
+ * Pay period tasks (DECISIONS.md 206): the payday plan for each check as a checklist. The check you're on is open;
+ * later ones start folded; a finished one is put away (DECISIONS.md 154). The forecast itself stays on Plan. The check
+ * you're on has its pay period quest now (DECISIONS.md 420), so this opens that when there is one.
  */
 export default function PayTasksScreen({ onSignedOut }: { onSignedOut: () => void }) {
+  // Nothing shows while it looks, so the back button on the quest doesn't remember this page.
+  const [none, setNone] = useState(false)
+  useEffect(() => {
+    questsApi
+      .currentPayPeriod()
+      .then((q) => {
+        if (!q) return setNone(true)
+        if (window.location.hash === '#/tasks/payday') redirect(`#/quests/quest/${q.id}`)
+      })
+      .catch(() => setNone(true))
+  }, [])
+  if (!none)
+    return (
+      <Page>
+        <Loading />
+      </Page>
+    )
+  return <PayTasksList onSignedOut={onSignedOut} />
+}
+
+/** Every check's steps, for when no pay period quest is going. */
+function PayTasksList({ onSignedOut }: { onSignedOut: () => void }) {
   const [s, setS] = useState<PaydaySummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [doneOpen, setDoneOpen] = useState(false)

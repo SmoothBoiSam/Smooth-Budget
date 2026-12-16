@@ -1800,12 +1800,26 @@ export const lifeApi = {
   tasks: () => request<LifeTask[]>('GET', '/tasks'),
 }
 
-// ---- Smooth Quests (DECISIONS.md 384) ----
+// ---- Smooth Quests (DECISIONS.md 384, 420) ----
 
 export type TodoRepeat = 'none' | 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly'
-/** A to-do you typed yourself. `done` is only ever true for a one-off; a repeating one moves to its next day. */
-export type Todo = { id: string; title: string; notes: string | null; due: string | null; repeat: TodoRepeat; done: boolean }
-export type TodoInput = { title: string; notes: string | null; due: string | null; repeat: TodoRepeat }
+/**
+ * A task: a to-do on its own, or one of a quest's (under a milestone or not). `done` is only ever true for a one-off; a
+ * repeating one moves to its next day. `auto`: a pay period step that ticks itself off from your accounts.
+ */
+export type Todo = {
+  id: string
+  title: string
+  notes: string | null
+  due: string | null
+  repeat: TodoRepeat
+  done: boolean
+  questId: string | null
+  milestoneId: string | null
+  auto: boolean
+  questName: string | null
+}
+export type TodoInput = { title: string; notes: string | null; due: string | null; repeat: TodoRepeat; questId?: string | null; milestoneId?: string | null }
 
 /** A to-do's id, from its link on the task list ("#/quests/todo/<id>"). */
 export const todoId = (t: LifeTask) => t.link.slice(t.link.lastIndexOf('/') + 1)
@@ -1820,17 +1834,18 @@ export const questsApi = {
   /** Any task, by "source:key": put off until a day, or back now with null. */
   snooze: (key: string, until: string | null) => request<void>('POST', '/quests/snooze', { key, until }),
 
-  // Quests (DECISIONS.md 387–389)
+  // Quests (DECISIONS.md 387–389, 420)
   overview: () => request<QuestsOverview>('GET', '/quests'),
   quest: (id: string) => request<QuestInfo>('GET', `/quests/${id}`),
+  /** The pay period quest for the check you're on; undefined with no pay steps. */
+  currentPayPeriod: () => request<QuestInfo | undefined>('GET', '/quests/payperiod'),
   addQuest: (q: QuestInput) => request<QuestInfo>('POST', '/quests', q),
-  addAuto: (kind: 'savings' | 'payoff', id: string) => request<QuestInfo>('POST', '/quests/auto', { kind, id }),
+  /** A savings goal's quest (made with the goal: this gives it back), or a new Debt Payoff Quest for a card or loan. */
+  addAuto: (kind: 'savings' | 'debt', id: string) => request<QuestInfo>('POST', '/quests/auto', { kind, id }),
   updateQuest: (id: string, q: QuestInput) => request<QuestInfo>('PUT', `/quests/${id}`, q),
   removeQuest: (id: string) => request<void>('DELETE', `/quests/${id}`),
   finish: (id: string) => request<QuestInfo>('POST', `/quests/${id}/finish`),
   reopen: (id: string) => request<QuestInfo>('POST', `/quests/${id}/reopen`),
-  checkIn: (id: string) => request<QuestInfo>('POST', `/quests/${id}/checkin`),
-  uncheckIn: (id: string) => request<QuestInfo>('DELETE', `/quests/${id}/checkin`),
   addMilestone: (questId: string, m: MilestoneInput) => request<QuestInfo>('POST', `/quests/${questId}/milestones`, m),
   updateMilestone: (id: string, m: MilestoneInput) => request<QuestInfo>('PUT', `/quests/milestones/${id}`, m),
   removeMilestone: (id: string) => request<QuestInfo>('DELETE', `/quests/milestones/${id}`),
@@ -1838,18 +1853,10 @@ export const questsApi = {
   untickMilestone: (id: string) => request<QuestInfo>('POST', `/quests/milestones/${id}/undo`),
 }
 
-export type QuestKind = 'custom' | 'habit' | 'savings' | 'payoff'
-export type MilestoneInfo = { id: string; title: string; due: string | null; done: boolean; doneOn: string | null; auto: boolean }
-export type HabitInfo = {
-  perWeek: number
-  weeks: number
-  /** Weeks met in a row, up to this one. */
-  streak: number
-  weeksMet: number
-  thisWeek: number
-  checkedInToday: boolean
-  weekList: { start: string; count: number; met: boolean }[]
-}
+/** "manual": one you made. The rest track themselves: a savings goal, paying off a card or loan, a paycheck's steps. */
+export type QuestKind = 'manual' | 'savings' | 'debt' | 'payperiod'
+/** `at`: where its line sits on the bar (0–100). `auto`: it ticks itself off. `tasks`: how many lead to it. */
+export type MilestoneInfo = { id: string; title: string; due: string | null; done: boolean; doneOn: string | null; auto: boolean; at: number; tasks: number }
 export type QuestInfo = {
   id: string
   name: string
@@ -1863,16 +1870,23 @@ export type QuestInfo = {
   pace: 'done' | 'onTrack' | 'behind' | 'open'
   paceText: string | null
   percent: number
-  /** A quest from Budget: where the money is. */
+  /** Where it stands in words: "$412 of $1,000 saved", "3 of 5 tasks done". */
   progress: string | null
   milestones: MilestoneInfo[]
-  habit: HabitInfo | null
+  tasks: Todo[]
+  savingsGoalId: string | null
+  debtId: string | null
+  payDate: string | null
+  /** A pay period quest for the check you're on: its steps tick themselves off. */
+  current: boolean
+  canDelete: boolean
 }
-export type QuestSuggestion = { kind: 'savings' | 'payoff'; id: string; name: string; detail: string }
+export type QuestSuggestion = { kind: 'debt'; id: string; name: string; detail: string }
 export type LevelInfo = { level: number; xp: number; levelStartXp: number; nextLevelXp: number; recent: { label: string; points: number; utc: string }[] }
+/** `level`: points, kept but not shown for now (DECISIONS.md 420). `suggestions`: cards and loans a Debt Payoff Quest could start from. */
 export type QuestsOverview = { level: LevelInfo; quests: QuestInfo[]; suggestions: QuestSuggestion[] }
 export type MilestoneInput = { title: string; due: string | null }
-export type QuestInput = { name: string; why: string | null; targetDate: string | null; kind: 'custom' | 'habit'; perWeek: number | null; weeks: number | null; milestones?: MilestoneInput[] }
+export type QuestInput = { name: string; why: string | null; targetDate: string | null; milestones?: MilestoneInput[] }
 
 /** The id inside a task's key ("milestone:<id>", "habit:<id>"), in the "N" form the server accepts. */
 export const keyId = (t: LifeTask) => t.key.slice(t.key.indexOf(':') + 1)

@@ -71,10 +71,10 @@ public sealed class ReviewTaskSource(AppDbContext db, BudgetMonthService months)
 }
 
 /// <summary>
-/// The pay side: the steps for the check you're on (with a progress bar), and each schedule or pay stub to upload. Only
-/// for anyone with pay set up.
+/// The pay side: the steps for the check you're on (with a progress bar), which open its pay period quest (DECISIONS.md
+/// 420), and each schedule or pay stub to upload. Only for anyone with pay set up.
 /// </summary>
-public sealed class PayTaskSource(PaydayService payday) : ITaskSource
+public sealed class PayTaskSource(PaydayService payday, Quests.PayPeriodQuests payPeriods) : ITaskSource
 {
     public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
     {
@@ -83,12 +83,14 @@ public sealed class PayTaskSource(PaydayService payday) : ITaskSource
         var current = p.Checks.FirstOrDefault(c => c.IsCurrent && c.Plan is { Items.Count: > 0 });
         if (current?.Plan is { } plan)
         {
+            var quest = await payPeriods.SyncAsync(householdId, p, ct);
+            var next = p.Checks.FirstOrDefault(c => c.PayDate > current.PayDate);
             var total = plan.Items.Count;
             var open = plan.Items.Count(i => !i.Done && !i.Skipped);
             var day = current.PayDate.ToString("ddd MMM d", CultureInfo.InvariantCulture);
-            items.Add(new TaskItem("budget", $"paytasks:{current.PayDate:yyyy-MM-dd}", "Pay period tasks",
+            items.Add(new TaskItem("budget", $"paytasks:{current.PayDate:yyyy-MM-dd}", Quests.PayPeriodQuests.Name(current.PayDate, next?.PayDate),
                 open > 0 ? $"{open} to do for the check paid {day}" : $"All done for the check paid {day}", current.PayDate,
-                open > 0 ? "todo" : "done", new TaskProgress(total - open, total), "#/tasks/payday", false, open));
+                open > 0 ? "todo" : "done", new TaskProgress(total - open, total), quest is { } id ? $"#/quests/quest/{id}" : "#/tasks/payday", false, open));
         }
         foreach (var u in p.UploadsDue ?? [])
             items.Add(new TaskItem("budget", $"upload:{u.Kind}:{u.Date:yyyy-MM-dd}", u.Kind == "schedule" ? $"Upload your {u.Label}" : $"Upload the {char.ToLowerInvariant(u.Label[0])}{u.Label[1..]}",

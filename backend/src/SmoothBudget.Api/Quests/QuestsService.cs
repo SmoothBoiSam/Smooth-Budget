@@ -7,11 +7,15 @@ using SmoothBudget.Core.Recurrence;
 
 namespace SmoothBudget.Api.Quests;
 
-/// <summary>A to-do as its page shows it. <see cref="Done"/> is only ever true for a one-off.</summary>
-public sealed record TodoDto(Guid Id, string Title, string? Notes, DateOnly? Due, string Repeat, bool Done);
+/// <summary>A task as its page shows it. <see cref="Done"/> is only ever true for a one-off.</summary>
+/// <param name="QuestId">The quest it's part of; null for a to-do on its own.</param>
+/// <param name="QuestName">That quest's name, for its page.</param>
+/// <param name="Auto">A pay period quest's step that ticks itself off from your accounts: not ticked by hand.</param>
+public sealed record TodoDto(Guid Id, string Title, string? Notes, DateOnly? Due, string Repeat, bool Done,
+    Guid? QuestId = null, Guid? MilestoneId = null, bool Auto = false, string? QuestName = null);
 
-/// <summary>A new or changed to-do.</summary>
-public sealed record TodoRequest(string? Title, string? Notes, DateOnly? Due, string? Repeat);
+/// <summary>A new or changed task. A new one can go in a quest you made, under one of its milestones; a change can move it between them.</summary>
+public sealed record TodoRequest(string? Title, string? Notes, DateOnly? Due, string? Repeat, Guid? QuestId = null, Guid? MilestoneId = null);
 
 /// <summary>Put a task off until a day (<see cref="Key"/> is "source:key"), or bring it back with no day.</summary>
 public sealed record SnoozeRequest(string? Key, DateOnly? Until);
@@ -34,13 +38,32 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
     public static async Task<DateOnly> TodayAsync(AppDbContext db, Guid householdId, TimeProvider clock, CancellationToken ct) =>
         HomeSummaryService.TodayIn(await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct), clock);
 
-    public async Task<TodoDto?> GetAsync(Guid householdId, Guid id, CancellationToken ct) =>
-        await db.UserTasks.AsNoTracking().Where(t => t.HouseholdId == householdId && t.Id == id).Select(t => Dto(t)).SingleOrDefaultAsync(ct);
+    /// <summary>The most tasks one quest can have.</summary>
+    public const int MaxQuestTasks = 100;
+
+    public async Task<TodoDto?> GetAsync(Guid householdId, Guid id, CancellationToken ct)
+    {
+        var t = await db.UserTasks.AsNoTracking().SingleOrDefaultAsync(t => t.HouseholdId == householdId && t.Id == id, ct);
+        if (t is null) return null;
+        var quest = t.QuestId is { } q ? await db.Quests.AsNoTracking().Where(x => x.Id == q).Select(x => new { x.Name, x.Kind }).SingleOrDefaultAsync(ct) : null;
+        return Dto(t, auto: t.AutoKey is not null) with { QuestName = quest?.Name };
+    }
 
     public async Task<(TodoDto? Todo, string? Problem)> AddAsync(Guid householdId, Guid userId, TodoRequest req, CancellationToken ct)
     {
         var t = new UserTask { Id = Guid.NewGuid(), HouseholdId = householdId, CreatedByUserId = userId, Title = "", CreatedUtc = clock.GetUtcNow().UtcDateTime };
         if (Apply(t, req) is { } problem) return (null, problem);
+        if (req.QuestId is { } questId)
+        {
+            var q = await db.Quests.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == questId && x.Kind == "manual", ct);
+            if (q is null) return (null, "That quest isn’t there anymore.");
+            if (await db.UserTasks.CountAsync(x => x.QuestId == questId, ct) >= MaxQuestTasks) return (null, $"Keep a quest to {MaxQuestTasks} tasks.");
+            if (await MilestoneProblemAsync(questId, req.MilestoneId, ct) is { } p) return (null, p);
+            t.QuestId = questId;
+            t.MilestoneId = req.MilestoneId;
+            t.Order = (await db.UserTasks.Where(x => x.QuestId == questId).MaxAsync(x => (int?)x.Order, ct) ?? -1) + 1;
+            await QuestService.ReopenAsync(db, q, ct); // a new task means it isn't finished
+        }
         db.UserTasks.Add(t);
         await db.SaveChangesAsync(ct);
         return (Dto(t), null);
@@ -51,15 +74,25 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
     {
         var t = await db.UserTasks.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (t is null) return (null, null);
+        if (t.AutoKey is not null) return (null, "This step follows your payday plan.");
         if (Apply(t, req) is { } problem) return (null, problem);
+        if (t.QuestId is { } questId && req.MilestoneId != t.MilestoneId)
+        {
+            if (await MilestoneProblemAsync(questId, req.MilestoneId, ct) is { } p) return (null, p);
+            t.MilestoneId = req.MilestoneId;
+        }
         await db.SaveChangesAsync(ct);
         return (Dto(t), null);
     }
 
+    private async Task<string?> MilestoneProblemAsync(Guid questId, Guid? milestoneId, CancellationToken ct) =>
+        milestoneId is { } m && !await db.Milestones.AnyAsync(x => x.Id == m && x.QuestId == questId && x.Percent == null, ct)
+            ? "That milestone isn’t in this quest." : null;
+
     public async Task<bool> DeleteAsync(Guid householdId, Guid id, CancellationToken ct)
     {
         var gone = await db.UserTasks.Where(x => x.HouseholdId == householdId && x.Id == id).ExecuteDeleteAsync(ct) > 0;
-        if (gone) await db.TaskSnoozes.Where(s => s.HouseholdId == householdId && s.TaskKey == SnoozeKey(id)).ExecuteDeleteAsync(ct);
+        if (gone) await db.TaskSnoozes.Where(s => s.HouseholdId == householdId && (s.TaskKey == SnoozeKey(id) || s.TaskKey == $"quests:task:{id:N}")).ExecuteDeleteAsync(ct);
         return gone;
     }
 
@@ -71,6 +104,7 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
     {
         var t = await db.UserTasks.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (t is null) return null;
+        if (await FollowsPlanAsync(t, ct)) return Dto(t, auto: true);
         var wasDone = t.Repeat == "none" && t.DoneUtc is not null;
         t.DoneUtc = clock.GetUtcNow().UtcDateTime;
         // Points for it (DECISIONS.md 389): a repeating one earns them for each day it was due.
@@ -82,7 +116,7 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
             t.Due = Repeat.FixedOnOrAfter(rule, (due > today ? due : today).AddDays(1));
         }
         // Done is done: a snooze on it has nothing left to hold.
-        await db.TaskSnoozes.Where(s => s.HouseholdId == householdId && s.TaskKey == SnoozeKey(id)).ExecuteDeleteAsync(ct);
+        await db.TaskSnoozes.Where(s => s.HouseholdId == householdId && (s.TaskKey == SnoozeKey(id) || s.TaskKey == $"quests:task:{id:N}")).ExecuteDeleteAsync(ct);
         await db.SaveChangesAsync(ct);
         return Dto(t);
     }
@@ -92,6 +126,10 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
     {
         var t = await db.UserTasks.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (t is null) return null;
+        if (await FollowsPlanAsync(t, ct)) return Dto(t, auto: true);
+        // Taking a task back opens its quest again.
+        if (t.Repeat == "none" && t.DoneUtc is not null && t.QuestId is { } questId && await db.Quests.SingleOrDefaultAsync(q => q.Id == questId, ct) is { Kind: "manual" } quest)
+            await QuestService.ReopenAsync(db, quest, ct);
         if (t.Repeat != "none" && t.PreviousDue is { } before)
         {
             t.Due = before;
@@ -120,13 +158,26 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
         return null;
     }
 
+    /// <summary>
+    /// A step of the pay period quest you're on ticks itself off from the payday plan; one from an earlier check is
+    /// ticked by hand (DECISIONS.md 420).
+    /// </summary>
+    private async Task<bool> FollowsPlanAsync(UserTask t, CancellationToken ct)
+    {
+        if (t.AutoKey is null || t.QuestId is not { } questId) return false;
+        var pay = await db.Quests.Where(q => q.Id == questId).Select(q => new { q.HouseholdId, q.PayDate }).SingleAsync(ct);
+        var newest = await db.Quests.Where(q => q.HouseholdId == pay.HouseholdId && q.Kind == "payperiod").MaxAsync(q => q.PayDate, ct);
+        return pay.PayDate == newest;
+    }
+
     /// <summary>The key of a to-do's points: a repeating one's names the day it was due.</summary>
     private static string XpKey(UserTask t) => t.Repeat == "none" || t.Due is null ? $"todo:{t.Id:N}" : $"todo:{t.Id:N}:{t.Due:yyyy-MM-dd}";
 
-    /// <summary>A to-do's key on the task list, as a snooze has it.</summary>
+    /// <summary>A to-do's key on the task list, as a snooze has it. A quest's task is "quests:task:…".</summary>
     public static string SnoozeKey(Guid id) => $"quests:todo:{id:N}";
 
-    private static TodoDto Dto(UserTask t) => new(t.Id, t.Title, t.Notes, t.Due, t.Repeat, t.Repeat == "none" && t.DoneUtc is not null);
+    public static TodoDto Dto(UserTask t, bool auto = false) =>
+        new(t.Id, t.Title, t.Notes, t.Due, t.Repeat, t.Repeat == "none" && t.DoneUtc is not null, t.QuestId, t.MilestoneId, auto);
 
     /// <summary>Checks the request and copies it onto the to-do; the problem to show, or null.</summary>
     private static string? Apply(UserTask t, TodoRequest req)
@@ -178,22 +229,28 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
 }
 
 /// <summary>
-/// Your to-dos on the task list (plan 4.3): every one still to do, and the one-offs done in the last week (as done, so
-/// Quests can show them and take one back). They tick off by hand.
+/// Your to-dos on the task list (plan 4.3): every one on its own still to do, and the one-offs done in the last week (as
+/// done, so Quests can show them and take one back); and a quest's tasks still to do that are due this week or late
+/// (DECISIONS.md 420). They tick off by hand. A pay period quest's steps are the pay task's.
 /// </summary>
 public sealed class UserTaskSource(AppDbContext db, TimeProvider clock) : ITaskSource
 {
     public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
     {
         var since = clock.GetUtcNow().UtcDateTime.AddDays(-QuestsService.DoneDays);
+        var weekEnd = (await QuestsService.TodayAsync(db, householdId, clock, ct)).AddDays(6);
         var todos = await db.UserTasks.AsNoTracking()
-            .Where(t => t.HouseholdId == householdId && (t.Repeat != "none" || t.DoneUtc == null || t.DoneUtc >= since))
+            .Where(t => t.HouseholdId == householdId && t.AutoKey == null && (t.QuestId == null
+                ? t.Repeat != "none" || t.DoneUtc == null || t.DoneUtc >= since
+                : (t.Repeat != "none" || t.DoneUtc == null) && t.Due != null && t.Due <= weekEnd))
             .OrderBy(t => t.CreatedUtc).ToListAsync(ct);
+        var questIds = todos.Select(t => t.QuestId).OfType<Guid>().Distinct().ToList();
+        var quests = await db.Quests.AsNoTracking().Where(q => questIds.Contains(q.Id)).ToDictionaryAsync(q => q.Id, q => q.Name, ct);
         return todos.Select(t =>
         {
             var done = t.Repeat == "none" && t.DoneUtc is not null;
-            var detail = string.Join(" · ", new[] { QuestsService.RepeatText(t.Repeat), t.Notes?.Split('\n')[0] }.OfType<string>());
-            return new TaskItem("quests", $"todo:{t.Id:N}", t.Title, detail.Length > 0 ? detail : null, t.Due, done ? "done" : "todo", null,
+            var detail = string.Join(" · ", new[] { t.QuestId is { } q ? quests.GetValueOrDefault(q) : null, QuestsService.RepeatText(t.Repeat), t.Notes?.Split('\n')[0] }.OfType<string>());
+            return new TaskItem("quests", t.QuestId is null ? $"todo:{t.Id:N}" : $"task:{t.Id:N}", t.Title, detail.Length > 0 ? detail : null, t.Due, done ? "done" : "todo", null,
                 $"#/quests/todo/{t.Id}", true);
         }).ToList();
     }

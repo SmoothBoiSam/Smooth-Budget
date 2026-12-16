@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { ApiError, accountsApi, debtApi, type AccountHistory, type Debt, type DebtGroup, type DebtSummary, type InterestHistory } from './api'
+import { ApiError, accountsApi, debtApi, questsApi, type AccountHistory, type Debt, type DebtGroup, type DebtSummary, type InterestHistory, type QuestInfo } from './api'
 import { AccountPage, LoanPage } from './AccountsMenu'
 import MonthlyContributions from './MonthlyContributions'
-import { SavingsGoals } from './SavingsGoals'
+import { QuestRow } from './QuestsGoals'
 import { useResume } from './offline'
 import { ErrorNotice, GearLink, Loading, Page, PageHeader } from './ui'
 import { BUDGET_BACK } from './nav'
@@ -22,7 +22,8 @@ type Months = InterestHistory['months']
 /**
  * Accounts (DECISIONS.md 410), in place of Debit, Debt and Savings: a card for each kind you have (Checking, Savings,
  * Credit, Loans) with what's in it or owed now, a year of each account's balance and the total, and a row for each account
- * that opens its edit menu. Savings and debts add a small chart of interest; savings goals sit under Savings. Monthly
+ * that opens its edit menu. Savings and debts add a small chart of interest. Savings, Credit and Loans each list their
+ * quests (DECISIONS.md 420: savings goals are Savings Quests now) and start a new one. Monthly
  * Contributions (what was Extra money) is last. Adding accounts, banks and files, and closed accounts are behind the gear.
  */
 export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void }) {
@@ -30,6 +31,7 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
   const [savings, setSavings] = useState<AccountHistory | null>(null)
   const [debt, setDebt] = useState<DebtSummary | null>(null)
   const [interest, setInterest] = useState<InterestHistory | null>(null)
+  const [quests, setQuests] = useState<QuestInfo[]>([])
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<{ kind: 'account' | 'debt'; id: string } | null>(null)
   const [version, setVersion] = useState(0)
@@ -38,12 +40,14 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
 
   const load = useCallback(async () => {
     try {
-      const [c, s, d, i] = await Promise.all([
+      const [c, s, d, i, q] = await Promise.all([
         accountsApi.history('checking'),
         accountsApi.history('savings'),
         debtApi.summary(),
         debtApi.interest().catch(() => null),
+        questsApi.overview().catch(() => null),
       ])
+      if (q) setQuests(q.quests)
       setChecking(c)
       setSavings(s)
       setDebt(d)
@@ -84,6 +88,8 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
   const openDebt = (d: Debt | undefined, id: string) => setOpen(d?.accountId ? { kind: 'account', id: d.accountId } : { kind: 'debt', id })
   const ready = checking && savings && debt
   const none = ready && checking.series.length === 0 && savings.series.length === 0 && debts.length === 0
+  // A card's or loan's quests: the ones going, and one finished that's still the latest for it.
+  const debtQuests = (list: Debt[]) => quests.filter((q) => q.kind === 'debt' && list.some((d) => d.id === q.debtId) && (!q.done || !quests.some((o) => o.debtId === q.debtId && !o.done)))
   const isCardCharge = (debtId: string | null) => debtId === null || debts.find((d) => d.id === debtId)?.isCard !== false
 
   return (
@@ -130,20 +136,22 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
             lines={savings.series.map((a) => ({ ...a, open: () => setOpen({ kind: 'account', id: a.id }) }))}
           >
             {savings.interest && <MiniBars title="Interest earned" months={savings.interest} tone="good" />}
+            <QuestList quests={quests.filter((q) => q.kind === 'savings')} start={{ href: '#/quests/new/savings', label: 'Start a Savings Quest' }} />
           </BalanceCard>
-          <SavingsGoals key={version} onChanged={() => void load()} />
         </>
       )}
 
       {ready && cards.length > 0 && (
         <DebtCard title="Credit" group={debt.credit} debts={cards} onOpen={openDebt}>
           {interest && <MiniBars title="Interest charged" months={interestFor(interest, isCardCharge)} tone="danger" />}
+          <QuestList quests={debtQuests(cards)} start={{ href: '#/quests/new/debt', label: 'Start a Debt Payoff Quest' }} />
         </DebtCard>
       )}
 
       {ready && loans.length > 0 && (
         <DebtCard title="Loans" group={debt.loans} debts={loans} onOpen={openDebt}>
           {interest && <MiniBars title="Interest charged" months={interestFor(interest, (id) => !isCardCharge(id))} tone="danger" />}
+          <QuestList quests={debtQuests(loans)} start={{ href: '#/quests/new/debt', label: 'Start a Debt Payoff Quest' }} />
         </DebtCard>
       )}
 
@@ -152,6 +160,32 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
       {open?.kind === 'account' && <AccountPage id={open.id} onChanged={changed} onClose={() => setOpen(null)} />}
       {open?.kind === 'debt' && <LoanPage id={open.id} onChanged={changed} onClose={() => setOpen(null)} />}
     </Page>
+  )
+}
+
+/**
+ * A card's quests (DECISIONS.md 420): each with its bar and the lines for its milestones, opening its page in Quests,
+ * and a button to start another.
+ */
+function QuestList({ quests, start }: { quests: QuestInfo[]; start: { href: string; label: string } }) {
+  return (
+    <div className="mt-4 border-t border-ink/10 pt-3">
+      {quests.length > 0 && (
+        <>
+          <h3 className="px-1 text-xs font-semibold text-ink-soft">Quests</h3>
+          <ul className="-mx-5 mt-1">
+            {quests.map((q) => (
+              <li key={q.id}>
+                <QuestRow q={q} compact />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <a href={start.href} className="mt-2 block w-full rounded-2xl neu py-3 text-center text-sm font-medium">
+        + {start.label}
+      </a>
+    </div>
   )
 }
 

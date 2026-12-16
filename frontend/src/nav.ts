@@ -50,6 +50,17 @@ function visit(hash: string) {
   write(TRAIL, trail)
 }
 
+/**
+ * Goes on to `hash` in place of this page, which comes off the trail, so no back button returns to it: a page that only
+ * sends you on, or a form that's done. `skip` takes earlier pages off too (the steps that led to the form).
+ */
+export function redirect(hash: string, skip: (h: string) => boolean = () => false) {
+  const h = here()
+  while (trail.length > 1 && (trail[trail.length - 1] === h || skip(trail[trail.length - 1]))) trail = trail.slice(0, -1)
+  write(TRAIL, trail)
+  window.location.replace(hash)
+}
+
 /** Starts following the address. Call once, before the app first draws. */
 export function followNavigation() {
   visit(here())

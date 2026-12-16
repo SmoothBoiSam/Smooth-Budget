@@ -2126,6 +2126,9 @@ namespace SmoothBudget.Api.Data.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<DateOnly?>("PayDate")
+                        .HasColumnType("date");
+
                     b.Property<int?>("PerWeek")
                         .HasColumnType("integer");
 
@@ -2151,6 +2154,10 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("HouseholdId");
+
+                    b.HasIndex("HouseholdId", "PayDate")
+                        .IsUnique()
+                        .HasFilter("\"PayDate\" IS NOT NULL");
 
                     b.ToTable("Quests");
                 });
@@ -2650,6 +2657,9 @@ namespace SmoothBudget.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AutoKey")
+                        .HasColumnType("text");
+
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid");
 
@@ -2665,12 +2675,21 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("MilestoneId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly?>("PreviousDue")
                         .HasColumnType("date");
+
+                    b.Property<Guid?>("QuestId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Repeat")
                         .IsRequired()
@@ -2688,6 +2707,10 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("HouseholdId");
+
+                    b.HasIndex("MilestoneId");
+
+                    b.HasIndex("QuestId");
 
                     b.ToTable("UserTasks");
                 });
@@ -3271,6 +3294,16 @@ namespace SmoothBudget.Api.Data.Migrations
                         .HasForeignKey("HouseholdId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("SmoothBudget.Api.Data.Milestone", null)
+                        .WithMany()
+                        .HasForeignKey("MilestoneId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("SmoothBudget.Api.Data.Quest", null)
+                        .WithMany()
+                        .HasForeignKey("QuestId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.XpEntry", b =>

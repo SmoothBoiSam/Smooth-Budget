@@ -894,8 +894,9 @@ public class CalendarEvent
 }
 
 /// <summary>
-/// A to-do you type yourself in Smooth Quests ("Renew passport"; Smooth Life plan 4.3 and 5.3, DECISIONS.md 384). It can
-/// have a due day and repeat from it; a dated one shows on Days. Ticking a repeating one moves it to its next day.
+/// A task in Smooth Quests ("Renew passport"; Smooth Life plan 4.3 and 5.3, DECISIONS.md 384, 420): a to-do on its own,
+/// or one of a quest's tasks (under one of its milestones, or not). It can have a due day and repeat from it; a dated
+/// one shows on Days. Ticking a repeating one moves it to its next day.
 /// </summary>
 public class UserTask
 {
@@ -914,14 +915,22 @@ public class UserTask
     public DateTime? DoneUtc { get; set; }
     /// <summary>A repeating one: the day it was due before the last tick, so the tick can be undone.</summary>
     public DateOnly? PreviousDue { get; set; }
+    /// <summary>The quest it's part of. Null: a to-do on its own.</summary>
+    public Guid? QuestId { get; set; }
+    /// <summary>The milestone it leads to, in its quest. Null: not under one.</summary>
+    public Guid? MilestoneId { get; set; }
+    /// <summary>Its place in its quest.</summary>
+    public int Order { get; set; }
+    /// <summary>A pay period quest's task: the payday plan step it follows ("save:…"), ticked from your accounts.</summary>
+    public string? AutoKey { get; set; }
     public DateTime CreatedUtc { get; set; }
 }
 
 /// <summary>
-/// A goal in Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 387): a name, why it matters, a target day, and
-/// milestones on the way. <see cref="Kind"/> says how it moves: "custom" (you tick its milestones), "habit" (check in so
-/// many times a week for so many weeks), or made from Budget: "savings" (a savings goal) or "payoff" (a card or loan),
-/// whose milestones tick themselves off from your real balances.
+/// A goal in Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 387, 420): a name, why it matters, a target day, and
+/// milestones and tasks on the way. <see cref="Kind"/> says how it moves: "manual" (you tick its tasks and milestones),
+/// or tracked by itself: "savings" (a savings goal), "debt" (paying off a card or loan) or "payperiod" (a paycheck's
+/// steps, made on each payday).
 /// </summary>
 public class Quest
 {
@@ -930,16 +939,18 @@ public class Quest
     public Guid? CreatedByUserId { get; set; }
     public required string Name { get; set; }
     public string? Why { get; set; }
-    public string Kind { get; set; } = "custom";
+    public string Kind { get; set; } = "manual";
     public DateOnly StartedOn { get; set; }
     public DateOnly? TargetDate { get; set; }
     /// <summary>A "savings" quest's goal.</summary>
     public Guid? SavingsGoalId { get; set; }
-    /// <summary>A "payoff" quest's card or loan.</summary>
+    /// <summary>A "debt" quest's card or loan.</summary>
     public Guid? DebtId { get; set; }
-    /// <summary>A "payoff" quest: what was owed when it started, which its milestones are fractions of.</summary>
+    /// <summary>A "debt" quest: what was owed when it started, which its milestones are fractions of.</summary>
     public long? StartCents { get; set; }
-    /// <summary>A habit: check-ins a week, and for how many weeks.</summary>
+    /// <summary>A "payperiod" quest: the payday its check came on.</summary>
+    public DateOnly? PayDate { get; set; }
+    /// <summary>No longer used (DECISIONS.md 420): a habit's check-ins a week and weeks. Kept so old rows load.</summary>
     public int? PerWeek { get; set; }
     public int? Weeks { get; set; }
     public DateTime? DoneUtc { get; set; }
@@ -962,7 +973,7 @@ public class Milestone
     public DateTime? DoneUtc { get; set; }
 }
 
-/// <summary>A day you did a habit quest's thing.</summary>
+/// <summary>A day you did a habit quest's thing. No longer used (DECISIONS.md 420): habits became repeating tasks.</summary>
 public class QuestCheckIn
 {
     public Guid Id { get; set; }

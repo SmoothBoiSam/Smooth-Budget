@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ApiError, keyId, lifeApi, questsApi, todoId, type LifeTask, type TodoRepeat } from './api'
+import { ApiError, keyId, lifeApi, questsApi, todoId, type LifeTask, type QuestInfo, type TodoRepeat } from './api'
 import { ask } from './confirm'
 import { addDays, dayLabel, isoDay, shortDay } from './days'
 import { icons, taskIcon } from './icons'
@@ -8,14 +8,14 @@ import { HOME_BACK, QUESTS_BACK } from './nav'
 import { useResume } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
-import { QuestForm, QuestScreen, QuestsList } from './QuestsGoals'
+import { NewQuest, QuestForm, QuestRow, QuestScreen } from './QuestsGoals'
 import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Remember, Sections, sheetCls, smallBtn, smallBtnOn } from './ui'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
 /**
- * Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 384–389): Current Tasks, everything waiting on you from every app,
- * with your own to-dos; and Quests, your goals with milestones, habits and points.
+ * Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 384–389, 420): what needs you from every app, your quests (ones you
+ * make, and the savings, debt and pay period ones that track themselves), and your to-dos.
  */
 export default function QuestsApp({ onSignedOut }: { onSignedOut: () => void }) {
   // The app's route stays 'quests' from page to page, so this follows the address itself.
@@ -27,21 +27,21 @@ export default function QuestsApp({ onSignedOut }: { onSignedOut: () => void }) 
   }, [])
   const [path, query] = hash.replace(/^#\/quests\/?/, '').split('?')
   const [page, id, sub] = path.split('/')
-  if (page === 'todo' && id) return <TodoScreen key={id} id={id} onSignedOut={onSignedOut} />
-  if (page === 'quest' && id === 'new')
-    return <QuestForm key="new" id="new" kind={new URLSearchParams(query).get('kind') === 'habit' ? 'habit' : 'custom'} onSignedOut={onSignedOut} />
-  if (page === 'quest' && id && sub === 'edit') return <QuestForm key={`edit-${id}`} id={id} kind="custom" onSignedOut={onSignedOut} />
+  const params = new URLSearchParams(query)
+  if (page === 'todo' && id)
+    return <TodoScreen key={`${id}?${query ?? ''}`} id={id} questId={params.get('quest')} milestoneId={params.get('milestone')} onSignedOut={onSignedOut} />
+  if (page === 'new' || (page === 'quest' && id === 'new'))
+    return <NewQuest key={hash} kind={page === 'new' ? id : 'manual'} debtId={params.get('debt')} onSignedOut={onSignedOut} />
+  if (page === 'quest' && id && sub === 'edit') return <QuestForm key={`edit-${id}`} id={id} onSignedOut={onSignedOut} />
   if (page === 'quest' && id) return <QuestScreen key={id} id={id} onSignedOut={onSignedOut} />
   return <QuestsHome onSignedOut={onSignedOut} />
 }
 
 // ---- Current Tasks ----
 
-type Tab = 'tasks' | 'quests'
 type GroupBy = 'when' | 'app'
 type Who = 'all' | 'mine' | 'from' | 'for'
 // Both are kept on this device, so Quests opens the way you left it.
-const TAB = 'quests.tab'
 const GROUP = 'quests.group'
 const WHO = 'quests.who'
 const loadGroup = (): GroupBy => (localStorage.getItem(GROUP) === 'app' ? 'app' : 'when')
@@ -59,8 +59,11 @@ const apps: { source: string; label: string }[] = [
 ]
 
 const snoozeKey = (t: LifeTask) => `${t.source}:${t.key}`
+/** A to-do on its own. */
 const isTodo = (t: LifeTask) => t.key.startsWith('todo:')
-/** Ticked right on its row: a to-do, a quest's milestone, or a habit's check-in for today. */
+/** A task you tick: a to-do, or one of a quest's tasks. */
+const isTask = (t: LifeTask) => isTodo(t) || t.key.startsWith('task:')
+/** Ticked right on its row: a task, or a quest's milestone. */
 const tickable = (t: LifeTask) => t.source === 'quests'
 /**
  * The day a task counts as due for grouping. Only to-dos and pet care can be late: Budget's dates say when something
@@ -68,18 +71,19 @@ const tickable = (t: LifeTask) => t.source === 'quests'
  * can be for whenever.
  */
 const dueOf = (t: LifeTask, today: string) =>
-  isTodo(t) || t.key.startsWith('milestone:') ? t.due : !t.due || (t.due < today && t.source !== 'pets') ? today : t.due
+  isTask(t) || t.key.startsWith('milestone:') ? t.due : !t.due || (t.due < today && t.source !== 'pets') ? today : t.due
 
 /** The pull distance that refreshes, as Budget's does. */
 const PULL_TRIGGER = 70
 
 /**
- * Current Tasks (plan 5.3): grouped by when they're due (late, today, this week, later, whenever) or by app, filtered
- * by who they're for. Your to-dos tick off right here; anything can be snoozed. Snoozed and done ones wait at the bottom.
+ * Quests' home (plan 5.3, DECISIONS.md 420): what needs you from every app (grouped by when it's due or by app, filtered
+ * by who it's for), your quests going with how far along each is, and your to-dos. Tasks tick off right here; anything
+ * can be snoozed. Snoozed tasks, to-dos done this week and finished quests wait folded at the bottom.
  */
 function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem(TAB) === 'quests' ? 'quests' : 'tasks'))
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
+  const [quests, setQuests] = useState<QuestInfo[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [groupBy, setGroupBy] = useState<GroupBy>(loadGroup)
   const [who, setWho] = useState<Who>(loadWho)
@@ -97,10 +101,10 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
   )
   const load = useCallback(
     () =>
-      lifeApi
-        .tasks()
-        .then((t) => {
+      Promise.all([lifeApi.tasks(), questsApi.overview()])
+        .then(([t, q]) => {
           setTasks(t)
+          setQuests(q.quests)
           setToday(isoDay(new Date()))
           setError(null)
         })
@@ -147,10 +151,6 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
       const id = keyId(t)
       return void run(t.key, () => questsApi.tickMilestone(id), { text: `Milestone reached: ${t.title}`, undo: () => questsApi.untickMilestone(id) })
     }
-    if (t.key.startsWith('habit:')) {
-      const id = keyId(t)
-      return void run(t.key, () => questsApi.checkIn(id), { text: `Checked in: ${t.title}`, undo: () => questsApi.uncheckIn(id) })
-    }
     const id = todoId(t)
     if (t.status === 'done') return void run(t.key, () => questsApi.undo(id))
     void run(
@@ -163,10 +163,6 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
     )
   }
 
-  function pickTab(t: Tab) {
-    setTab(t)
-    localStorage.setItem(TAB, t)
-  }
   function pickGroup(g: GroupBy) {
     setGroupBy(g)
     localStorage.setItem(GROUP, g)
@@ -178,9 +174,15 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
 
   const weekEnd = addDays(today, 6)
   const shown = (tasks ?? []).filter((t) => (who === 'mine' ? !t.assignedTo && !t.from : who === 'from' ? !!t.from : who === 'for' ? !!t.assignedTo : true))
-  const open = shown.filter((t) => t.status === 'todo')
+  // Needs you: everything but your to-dos, which have their own section.
+  const open = shown.filter((t) => t.status === 'todo' && !isTodo(t))
+  const todos = shown
+    .filter((t) => t.status === 'todo' && isTodo(t))
+    .sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'))
   const snoozed = shown.filter((t) => t.status === 'snoozed').sort((a, b) => (a.snoozedUntil ?? '').localeCompare(b.snoozedUntil ?? ''))
   const done = shown.filter((t) => t.status === 'done' && isTodo(t))
+  const going = (quests ?? []).filter((q) => !q.done)
+  const finished = (quests ?? []).filter((q) => q.done)
   const assigned = (tasks ?? []).some((t) => t.assignedTo || t.from)
 
   const groups =
@@ -219,106 +221,130 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
       )}
       <Page className={toast ? 'pb-24!' : ''}>
-        <PageHeader
-          title="Quests"
-          back={HOME_BACK}
-          action={
-            tab === 'tasks' ? (
-              <a href="#/quests/todo/new" className={smallBtnOn}>
-                Add a to-do
-              </a>
-            ) : undefined
-          }
-        />
-        <Chips
-          label="Show"
-          value={tab}
-          onChange={pickTab}
-          options={[
-            { value: 'tasks', label: 'Current Tasks' },
-            { value: 'quests', label: 'Quests' },
-          ]}
-        />
-        {tab === 'quests' ? (
-          <QuestsList onSignedOut={onSignedOut} />
-        ) : (
-          <>
-        <div className="mt-4">
-        <span className={labelCls}>Group by</span>
-        <Chips
-          label="Group by"
-          value={groupBy}
-          onChange={pickGroup}
-          options={[
-            { value: 'when', label: 'When' },
-            { value: 'app', label: 'App' },
-          ]}
-        />
+        <PageHeader title="Quests" back={HOME_BACK} />
+        <div className="flex gap-2">
+          <a href="#/quests/new" className={`${smallBtnOn} flex-1 text-center`}>
+            Create New Quest
+          </a>
+          <a href="#/quests/todo/new" className={`${smallBtn} flex-1 text-center`}>
+            + Add a to-do
+          </a>
         </div>
-        {/* Who it's for (plan 5.3): shown once anything is assigned to you or by you. */}
-        {(assigned || who !== 'all') && (
-          <div className="mt-3">
-            <span className={labelCls}>Whose</span>
-            <Chips
-              label="Whose tasks"
-              value={who}
-              onChange={pickWho}
-              options={[
-                { value: 'all', label: 'All' },
-                { value: 'mine', label: 'Mine' },
-                { value: 'from', label: 'From others' },
-                { value: 'for', label: 'For others' },
-              ]}
-            />
-          </div>
-        )}
 
         {error && !tasks && <ErrorNotice message={error} onRetry={() => void load()} />}
-        {!tasks && !error && <Loading shape="list" id="quests.tasks" />}
+        {!tasks && !error && <Loading shape="list" id="quests.home" />}
         {tasks && (
-          <Remember id="quests.tasks">
-            <h2 className="sr-only">Current tasks</h2>
+          <Remember id="quests.home">
             {error && <ErrorNotice message={error} />}
-            {open.length === 0 && (
-              <Card className="mt-6">
-                <div className="flex items-center gap-3 px-5 py-4 text-sm">
-                  <span className="w-7 shrink-0">{icons.tasks}</span>
-                  <span>
-                    <span className="block font-semibold">All caught up</span>
-                    <span className="block text-xs text-ink-soft">{who === 'all' ? 'Nothing needs you right now' : 'Nothing here with this filter'}</span>
-                  </span>
-                </div>
-              </Card>
-            )}
-            {groups
-              .filter((g) => g.items.length > 0)
-              .map((g) => (
-                <section key={g.key} className="mt-6">
-                  <h3 className={`mb-2 flex justify-between px-2 text-sm font-semibold ${g.key === 'late' ? 'text-danger' : 'text-ink-soft'}`}>
-                    <span>{g.label}</span>
-                    <span className="text-xs font-medium tabular-nums">{g.items.length}</span>
-                  </h3>
-                  <div className="rounded-3xl neu">
-                    <ul className="divide-y divide-ink/[0.07]">{g.items.map(row)}</ul>
+
+            <section className="mt-6" aria-labelledby="needs-h">
+              <h2 id="needs-h" className="px-2 text-base font-semibold">
+                Needs you
+              </h2>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Chips
+                  label="Group by"
+                  value={groupBy}
+                  onChange={pickGroup}
+                  options={[
+                    { value: 'when', label: 'When' },
+                    { value: 'app', label: 'App' },
+                  ]}
+                />
+                {/* Who it's for (plan 5.3): shown once anything is assigned to you or by you. */}
+                {(assigned || who !== 'all') && (
+                  <Chips
+                    label="Whose tasks"
+                    value={who}
+                    onChange={pickWho}
+                    options={[
+                      { value: 'all', label: 'All' },
+                      { value: 'mine', label: 'Mine' },
+                      { value: 'from', label: 'From others' },
+                      { value: 'for', label: 'For others' },
+                    ]}
+                  />
+                )}
+              </div>
+              {open.length === 0 && (
+                <Card className="mt-3">
+                  <div className="flex items-center gap-3 px-5 py-4 text-sm">
+                    <span className="w-7 shrink-0">{icons.tasks}</span>
+                    <span>
+                      <span className="block font-semibold">All caught up</span>
+                      <span className="block text-xs text-ink-soft">{who === 'all' ? 'Nothing needs you right now' : 'Nothing here with this filter'}</span>
+                    </span>
                   </div>
-                </section>
-              ))}
-            <Sections
-              open={0}
-              sections={[
-                { key: 'snoozed', label: 'Snoozed', items: snoozed },
-                { key: 'done', label: 'Done this week', items: done },
-              ].filter((s) => s.items.length > 0)}
-            >
-              {(items) => (
-                <div className="rounded-3xl neu">
-                  <ul className="divide-y divide-ink/[0.07]">{items.map(row)}</ul>
+                </Card>
+              )}
+              {groups
+                .filter((g) => g.items.length > 0)
+                .map((g) => (
+                  <div key={g.key} className="mt-4">
+                    <h3 className={`mb-2 flex justify-between px-2 text-sm font-semibold ${g.key === 'late' ? 'text-danger' : 'text-ink-soft'}`}>
+                      <span>{g.label}</span>
+                      <span className="text-xs font-medium tabular-nums">{g.items.length}</span>
+                    </h3>
+                    <div className="rounded-3xl neu">
+                      <ul className="divide-y divide-ink/[0.07]">{g.items.map(row)}</ul>
+                    </div>
+                  </div>
+                ))}
+            </section>
+
+            <section className="mt-8" aria-labelledby="quests-h">
+              <h2 id="quests-h" className="mb-2 px-2 text-base font-semibold">
+                Quests
+              </h2>
+              {going.length === 0 ? (
+                <Card>
+                  <p className="px-5 py-4 text-sm text-ink-soft">No quests going. Create one: save up, pay something off, or a goal of your own.</p>
+                </Card>
+              ) : (
+                <div className="space-y-3">
+                  {going.map((q) => (
+                    <QuestRow key={q.id} q={q} />
+                  ))}
                 </div>
               )}
+            </section>
+
+            <section className="mt-8" aria-labelledby="todos-h">
+              <h2 id="todos-h" className="mb-2 px-2 text-base font-semibold">
+                To-dos
+              </h2>
+              {todos.length === 0 ? (
+                <Card>
+                  <p className="px-5 py-4 text-sm text-ink-soft">No to-dos. Add one for anything that isn’t part of a quest.</p>
+                </Card>
+              ) : (
+                <div className="rounded-3xl neu">
+                  <ul className="divide-y divide-ink/[0.07]">{todos.map(row)}</ul>
+                </div>
+              )}
+            </section>
+
+            <Sections<{ t?: LifeTask; q?: QuestInfo }>
+              open={0}
+              sections={[
+                { key: 'snoozed', label: 'Snoozed', items: snoozed.map((t) => ({ t })) },
+                { key: 'done', label: 'To-dos done this week', items: done.map((t) => ({ t })) },
+                { key: 'quests', label: 'Done quests', items: finished.map((q) => ({ q })) },
+              ].filter((s) => s.items.length > 0)}
+            >
+              {(items) =>
+                items[0]?.q ? (
+                  <div className="space-y-3">
+                    {items.map(({ q }) => q && <QuestRow key={q.id} q={q} />)}
+                  </div>
+                ) : (
+                  <div className="rounded-3xl neu">
+                    <ul className="divide-y divide-ink/[0.07]">{items.map(({ t }) => t && row(t))}</ul>
+                  </div>
+                )
+              }
             </Sections>
           </Remember>
-        )}
-          </>
         )}
       </Page>
 
@@ -368,7 +394,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
 /** When a task's due, for its row: "Today", "Tue, Dec 8", or late. Other apps' tasks say it in their own words. */
 function dueText(t: LifeTask, today: string) {
   if (t.status === 'snoozed' && t.snoozedUntil) return `Back ${dayLabel(t.snoozedUntil, today).replace(/^Tomorrow$/, 'tomorrow')}`
-  if (!t.due || !isTodo(t)) return null
+  if (!t.due || !isTask(t)) return null
   if (t.due < today) {
     const n = (Date.parse(today) - Date.parse(t.due)) / 86_400_000
     return n === 1 ? 'Due yesterday' : `${n} days late`
@@ -381,7 +407,7 @@ function dueText(t: LifeTask, today: string) {
  * opens where it's done. The bell at the end snoozes it, or wakes a snoozed one.
  */
 function TaskRow({ t, today, busy, onTick, onSnooze }: { t: LifeTask; today: string; busy: boolean; onTick: () => void; onSnooze: () => void }) {
-  const late = t.status === 'todo' && isTodo(t) && !!t.due && t.due < today
+  const late = t.status === 'todo' && isTask(t) && !!t.due && t.due < today
   const parts = [dueText(t, today), t.from ? `From ${t.from}` : null, t.assignedTo ? `${t.assignedTo}’s to do` : null, t.detail].filter(Boolean)
   const done = t.status === 'done'
   return (
@@ -391,7 +417,7 @@ function TaskRow({ t, today, busy, onTick, onSnooze }: { t: LifeTask; today: str
           type="button"
           onClick={onTick}
           disabled={busy || t.status === 'snoozed'}
-          aria-label={done ? `Not done: ${t.title}` : t.key.startsWith('habit:') ? `Check in: ${t.title}` : `Done: ${t.title}`}
+          aria-label={done ? `Not done: ${t.title}` : `Done: ${t.title}`}
           className={`grid size-7 shrink-0 place-items-center rounded-full border-2 ${done ? 'border-primary bg-primary text-primary-ink' : 'border-ink-faint'} disabled:opacity-50`}
         >
           {done && (
@@ -505,12 +531,17 @@ const repeats: { value: TodoRepeat; label: string }[] = [
   { value: 'yearly', label: 'Yearly' },
 ]
 
-type Form = { title: string; notes: string; due: string; repeat: TodoRepeat; done: boolean }
+type Form = { title: string; notes: string; due: string; repeat: TodoRepeat; done: boolean; milestoneId: string; auto: boolean }
 
-/** Add or change a to-do (plan 4.3): a name, a day it's due if it has one, a repeat from that day, and notes. */
-function TodoScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
+/**
+ * Add or change a task (plan 4.3, DECISIONS.md 420): a name, a day it's due if it has one, a repeat from that day, and
+ * notes. One of a quest's tasks also says which milestone it leads to. A pay period step can't be changed here.
+ */
+function TodoScreen({ id, questId: newQuestId, milestoneId, onSignedOut }: { id: string; questId: string | null; milestoneId: string | null; onSignedOut: () => void }) {
   const isNew = id === 'new'
-  const [form, setForm] = useState<Form | null>(isNew ? { title: '', notes: '', due: '', repeat: 'none', done: false } : null)
+  const [form, setForm] = useState<Form | null>(isNew ? { title: '', notes: '', due: '', repeat: 'none', done: false, milestoneId: milestoneId ?? '', auto: false } : null)
+  const [questId, setQuestId] = useState<string | null>(isNew ? newQuestId : null)
+  const [quest, setQuest] = useState<QuestInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [gone, setGone] = useState(false)
@@ -520,19 +551,27 @@ function TodoScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
     if (isNew) return
     questsApi
       .todo(id)
-      .then((t) => setForm({ title: t.title, notes: t.notes ?? '', due: t.due ?? '', repeat: t.repeat, done: t.done }))
+      .then((t) => {
+        setForm({ title: t.title, notes: t.notes ?? '', due: t.due ?? '', repeat: t.repeat, done: t.done, milestoneId: t.milestoneId ?? '', auto: t.auto })
+        setQuestId(t.questId)
+      })
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.status === 401) return onSignedOut()
         if (e instanceof ApiError && e.status === 404) return setGone(true)
         setError(message(e))
       })
   }, [id, isNew, onSignedOut])
+  // A quest's task: its quest, for its name and milestones.
+  useEffect(() => {
+    if (questId) questsApi.quest(questId).then(setQuest).catch(() => undefined)
+  }, [questId])
+  const back = questId ? { href: `#/quests/quest/${questId}`, label: quest?.name ?? 'Quest' } : QUESTS_BACK
 
   async function act(f: () => Promise<unknown>) {
     setBusy(true)
     try {
       await f()
-      window.location.hash = '#/quests'
+      window.location.hash = back.href
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onSignedOut()
       setError(message(e))
@@ -543,7 +582,7 @@ function TodoScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
   function save(ev: FormEvent) {
     ev.preventDefault()
     if (!form) return
-    const input = { title: form.title, notes: form.notes || null, due: form.due || null, repeat: form.due ? form.repeat : 'none' }
+    const input = { title: form.title, notes: form.notes || null, due: form.due || null, repeat: form.due ? form.repeat : 'none', questId, milestoneId: form.milestoneId || null }
     void act(() => (isNew ? questsApi.add(input) : questsApi.update(id, input)))
   }
 
@@ -556,22 +595,33 @@ function TodoScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
   if (gone)
     return (
       <Page>
-        <PageHeader title="To-do" back={QUESTS_BACK} />
-        <p className="mt-6 text-sm text-ink-soft">That to-do isn’t here anymore.</p>
+        <PageHeader title="Task" back={QUESTS_BACK} />
+        <p className="mt-6 text-sm text-ink-soft">That task isn’t here anymore.</p>
       </Page>
     )
 
   return (
     <Page>
-      <PageHeader title={isNew ? 'Add a to-do' : form?.title || 'To-do'} back={QUESTS_BACK} />
+      <PageHeader title={isNew ? (questId ? 'Add a task' : 'Add a to-do') : form?.title || 'Task'} back={back} />
       {error && <ErrorNotice message={error} />}
       {!form && !error && <Loading shape="list" />}
-      {form && (
+      {form?.auto && (
+        <Card>
+          <p className="px-5 py-4 text-sm text-ink-soft">This step follows your payday plan and ticks itself off as your accounts show the money moving.</p>
+        </Card>
+      )}
+      {form && !form.auto && (
         <form onSubmit={save}>
           <Card>
             <div className="p-5">
+              {quest && (
+                <p className="mb-1 flex items-center gap-2 text-xs font-semibold text-ink-soft">
+                  <span className="w-5 shrink-0 [&_svg]:size-5">{icons.quests}</span>
+                  Part of {quest.name}
+                </p>
+              )}
               <Field label="Name">
-                <input className={fieldCls} value={form.title} maxLength={80} onChange={(e) => set({ title: e.target.value })} placeholder="Renew passport" required />
+                <input className={fieldCls} value={form.title} maxLength={80} onChange={(e) => set({ title: e.target.value })} placeholder={questId ? undefined : 'Renew passport'} required />
               </Field>
               <div className="mt-4">
                 <span className={labelCls}>Due</span>
@@ -590,6 +640,18 @@ function TodoScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
                   <Chips label="Repeats" value={form.repeat} onChange={(v) => set({ repeat: v })} options={repeats} />
                   {form.repeat !== 'none' && <p className="mt-2 text-xs text-ink-soft">Tick it off and it moves to the next one. It shows on Days.</p>}
                 </div>
+              )}
+              {quest && quest.milestones.length > 0 && (
+                <Field label="Leads to">
+                  <select className={fieldCls} value={form.milestoneId} onChange={(e) => set({ milestoneId: e.target.value })}>
+                    <option value="">No milestone</option>
+                    {quest.milestones.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.title}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
               )}
               <Field label="Notes">
                 <textarea className={`${fieldCls} min-h-24`} value={form.notes} maxLength={500} onChange={(e) => set({ notes: e.target.value })} />

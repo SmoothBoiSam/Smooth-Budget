@@ -10,8 +10,8 @@ using SmoothBudget.Api.Shared;
 namespace SmoothBudget.Api.Tests;
 
 /// <summary>
-/// Smooth Quests L4b (plan 5.3, DECISIONS.md 387-389): quests with milestones and on track or behind, habits with a
-/// streak, quests made from Budget that tick themselves off, and points and levels. Everything is invented.
+/// Smooth Quests (plan 5.3, DECISIONS.md 387-389, 420): quests you make, with tasks and milestones and on track or
+/// behind; savings, debt and pay period quests that track themselves; and points. Everything is invented.
 /// </summary>
 public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
 {
@@ -49,9 +49,11 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
     public async Task A_quest_moves_milestone_by_milestone_and_earns_points()
     {
         var c = await UserAsync();
-        var q = await OkAsync(await c.PostAsJsonAsync("/api/quests", new QuestRequest("Run a 10K", "Spring race", new DateOnly(2027, 2, 1), "custom", null, null,
+        var q = await OkAsync(await c.PostAsJsonAsync("/api/quests", new QuestRequest("Run a 10K", "Spring race", new DateOnly(2027, 2, 1),
             [new("Run 2 miles", new DateOnly(2026, 11, 18)), new("Run a 5K", new DateOnly(2026, 11, 25)), new("Race day", new DateOnly(2027, 2, 1))]), Json));
-        Assert.Equal(("custom", 0, 3), (q.Kind, q.Percent, q.Milestones.Count));
+        Assert.Equal(("manual", 0, 3), (q.Kind, q.Percent, q.Milestones.Count));
+        // With no tasks, its milestones are its steps: a line at each third.
+        Assert.Equal([33, 66, 100], q.Milestones.Select(m => m.At));
         // Behind: the first step's day has gone by.
         Assert.Equal(("behind", "Behind: a milestone is past its day"), (q.Pace, q.PaceText));
 
@@ -94,54 +96,108 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
         await other.PostAsJsonAsync("/api/auth/register", new RegisterRequest($"{Guid.NewGuid():N}@example.test", "Test-password-1"), Json);
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/quests/{q.Id}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsync($"/api/quests/milestones/{first}/undo", null)).StatusCode);
-        Assert.Empty((await ListAsync(other)).Quests);
+        Assert.DoesNotContain((await ListAsync(other)).Quests, x => x.Id == q.Id);
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/quests/{q.Id}")).StatusCode);
     }
 
     [Fact]
-    public async Task A_habit_counts_weeks_met_and_keeps_a_streak()
+    public async Task Tasks_under_milestones_fill_the_bar_and_tick_the_milestone_off()
     {
         var c = await UserAsync();
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests", new QuestRequest("Stretch", null, null, "habit", 9, 2, null), Json)).StatusCode);
-        // Twice a week for 3 weeks, from the week of Sun Nov 15: it ends Sat Dec 5.
-        var q = await OkAsync(await c.PostAsJsonAsync("/api/quests", new QuestRequest("Stretch", null, null, "habit", 2, 3, null), Json));
-        Assert.Equal(new DateOnly(2026, 12, 5), q.TargetDate);
+        var q = await OkAsync(await c.PostAsJsonAsync("/api/quests", new QuestRequest("Move house", null, null, [new("Packed", null), new("Moved in", null)]), Json));
+        var (packed, moved) = (q.Milestones[0].Id, q.Milestones[1].Id);
+        async Task<TodoDto> Add(string title, Guid? milestone, DateOnly? due = null, string repeat = "none")
+        {
+            var res = await c.PostAsJsonAsync("/api/quests/todos", new TodoRequest(title, null, due, repeat, q.Id, milestone), Json);
+            Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+            return (await res.Content.ReadFromJsonAsync<TodoDto>(Json))!;
+        }
+        var boxes = await Add("Buy boxes", packed);
+        var pack = await Add("Pack the kitchen", packed, new DateOnly(2026, 11, 22));
+        await Add("Water the plants", null, new DateOnly(2026, 11, 21), "weekly"); // repeats: not a step
+        await Add("Change the address", null);
 
-        // On the task list while this week is short, with how far along it is.
-        var task = Assert.Single((await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Key == $"habit:{q.Id:N}");
-        Assert.Equal(("0 of 2 this week", 0, 2), (task.Detail, task.Progress!.Done, task.Progress.Total));
-
-        q = await OkAsync(await c.PostAsync($"/api/quests/{q.Id}/checkin", null)); // Fri Nov 20
-        Assert.Equal((1, true, 0), (q.Habit!.ThisWeek, q.Habit.CheckedInToday, q.Habit.Streak));
-        // Done for today: off the list until tomorrow.
-        Assert.DoesNotContain((await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Key == $"habit:{q.Id:N}");
-        // Twice the same day is once; taken back is gone.
-        q = await OkAsync(await c.PostAsync($"/api/quests/{q.Id}/checkin", null));
-        Assert.Equal(1, q.Habit!.ThisWeek);
-        Assert.Equal(5, (await ListAsync(c)).Level.Xp);
-        q = await OkAsync(await c.DeleteAsync($"/api/quests/{q.Id}/checkin"));
-        Assert.Equal((0, 0), (q.Habit!.ThisWeek, (await ListAsync(c)).Level.Xp));
-
-        await OkAsync(await c.PostAsync($"/api/quests/{q.Id}/checkin", null));
-        At(app, 2026, 11, 21);
-        q = await OkAsync(await c.PostAsync($"/api/quests/{q.Id}/checkin", null));
-        Assert.Equal((1, 1, "onTrack"), (q.Habit!.Streak, q.Habit.WeeksMet, q.Pace));
-
-        // A week missed: short, and the streak starts again.
-        At(app, 2026, 11, 30);
+        // Four steps: two tasks to Packed (its line at half), "Moved in" with none (counted itself), one under none.
         q = await OkAsync(await c.GetAsync($"/api/quests/{q.Id}"));
-        Assert.Equal(("behind", "A week short so far", 0), (q.Pace, q.PaceText, q.Habit!.Streak));
-        await OkAsync(await c.PostAsync($"/api/quests/{q.Id}/checkin", null));
-        At(app, 2026, 12, 1);
-        q = await OkAsync(await c.PostAsync($"/api/quests/{q.Id}/checkin", null));
-        Assert.Equal((1, 2, false), (q.Habit!.Streak, q.Habit.WeeksMet, q.Done));
-        Assert.Equal([true, false, true], q.Habit.WeekList.Select(w => w.Met));
+        Assert.Equal([50, 75], q.Milestones.Select(m => m.At));
+        Assert.Equal((0, 4), (q.Percent, q.Tasks.Count));
+        Assert.Equal((true, 2), (q.Milestones[0].Auto, q.Milestones[0].Tasks));
+        Assert.Equal("0 of 3 tasks done", q.Progress);
 
-        // Three weeks met finishes it, whenever they come.
-        var weeks = await OkAsync(await c.PostAsJsonAsync("/api/quests", new QuestRequest("Read", null, null, "habit", 1, 1, null), Json));
-        weeks = await OkAsync(await c.PostAsync($"/api/quests/{weeks.Id}/checkin", null));
-        Assert.Equal((true, 100), (weeks.Done, weeks.Percent));
+        // On the task list: the dated ones this week, with the quest's name; not the one with no day.
+        var tasks = (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!.Where(t => t.Source == "quests").ToList();
+        Assert.Equal(["Pack the kitchen", "Water the plants"], tasks.Select(t => t.Title).Order());
+        Assert.All(tasks, t => Assert.StartsWith("Move house", t.Detail));
+
+        // A milestone with tasks isn't ticked by hand: its tasks tick it.
+        q = await OkAsync(await c.PostAsync($"/api/quests/milestones/{packed}/done", null));
+        Assert.False(q.Milestones[0].Done);
+        await c.PostAsync($"/api/quests/todos/{boxes.Id}/done", null);
+        await c.PostAsync($"/api/quests/todos/{pack.Id}/done", null);
+        q = await OkAsync(await c.GetAsync($"/api/quests/{q.Id}"));
+        Assert.Equal((true, 50), (q.Milestones[0].Done, q.Percent));
+        await c.PostAsync($"/api/quests/todos/{pack.Id}/undo", null);
+        q = await OkAsync(await c.GetAsync($"/api/quests/{q.Id}"));
+        Assert.Equal((false, 25), (q.Milestones[0].Done, q.Percent));
+
+        // Everything done finishes it; taking a task back opens it again.
+        await c.PostAsync($"/api/quests/todos/{pack.Id}/done", null);
+        await c.PostAsync($"/api/quests/milestones/{moved}/done", null);
+        var last = q.Tasks.Single(t => t.Title == "Change the address");
+        await c.PostAsync($"/api/quests/todos/{last.Id}/done", null);
+        q = await OkAsync(await c.GetAsync($"/api/quests/{q.Id}"));
+        Assert.Equal((true, 100), (q.Done, q.Percent));
+        await c.PostAsync($"/api/quests/todos/{last.Id}/undo", null);
+        Assert.False((await OkAsync(await c.GetAsync($"/api/quests/{q.Id}"))).Done);
+
+        // Moved to another milestone, and a deleted milestone's tasks stay in the quest.
+        var res = await c.PutAsJsonAsync($"/api/quests/todos/{last.Id}", new TodoRequest("Change the address", null, null, "none", null, moved), Json);
+        Assert.Equal(moved, (await res.Content.ReadFromJsonAsync<TodoDto>(Json))!.MilestoneId);
+        q = await OkAsync(await c.DeleteAsync($"/api/quests/milestones/{packed}"));
+        Assert.Equal((4, 1), (q.Tasks.Count, q.Milestones.Count));
+        Assert.All(q.Tasks.Where(t => t.Title != "Change the address"), t => Assert.Null(t.MilestoneId));
+
+        // Deleting the quest takes its tasks with it.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/quests/{q.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/quests/todos/{boxes.Id}")).StatusCode);
     }
+
+    [Fact]
+    public async Task A_savings_goal_is_a_savings_quest()
+    {
+        var c = await UserAsync();
+        await c.GetAsync("/api/savings"); // the rainy-day fund comes first
+        var res = await c.PostAsJsonAsync("/api/savings/goals", new Savings.GoalRequest("New car", 400000, null, 100000), Json);
+        var goalId = (await res.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("id").GetGuid();
+
+        // Every goal has its quest, the rainy-day fund's too, with a line every 20%: the first already ticked.
+        var list = await ListAsync(c);
+        var car = Assert.Single(list.Quests, q => q.SavingsGoalId == goalId);
+        Assert.Equal(("savings", "New car", 25, "$1,000 of $4,000 saved"), (car.Kind, car.Name, car.Percent, car.Progress));
+        Assert.Equal([20, 40, 60, 80, 100], car.Milestones.Select(m => m.At));
+        Assert.Equal(["$800 saved", "$1,600 saved"], car.Milestones.Take(2).Select(m => m.Title));
+        Assert.Equal([true, false], car.Milestones.Take(2).Select(m => m.Done));
+        Assert.Equal(car.Id, (await OkAsync(await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("savings", goalId), Json))).Id);
+        var fund = list.Quests.Single(q => q.Kind == "savings" && q.Id != car.Id);
+        Assert.False(fund.CanDelete);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.DeleteAsync($"/api/quests/{fund.Id}")).StatusCode);
+
+        // Tasks are for quests you make.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests/todos", new TodoRequest("Look at cars", null, null, "none", car.Id), Json)).StatusCode);
+
+        // Deleting the quest deletes the goal.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/quests/{car.Id}")).StatusCode);
+        var goals = (await c.GetFromJsonAsync<Savings.SavingsSummaryDto>("/api/savings", Json))!.Goals;
+        Assert.DoesNotContain(goals, g => g.Id == goalId);
+        Assert.DoesNotContain((await ListAsync(c)).Quests, q => q.SavingsGoalId == goalId);
+    }
+
+    [Theory]
+    [InlineData("2026-12-07", "2026-12-22", "Dec 7 – 22 Pay Period")]
+    [InlineData("2026-12-22", "2027-01-07", "Dec 22 – Jan 7 Pay Period")]
+    [InlineData("2026-12-07", null, "Dec 7 Pay Period")]
+    public void A_pay_period_quest_is_named_for_its_days(string pay, string? next, string name) =>
+        Assert.Equal(name, PayPeriodQuests.Name(DateOnly.Parse(pay), next is null ? null : DateOnly.Parse(next)));
 
     [Fact]
     public async Task Quests_from_Budget_tick_themselves_off_from_real_balances()
@@ -151,30 +207,45 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/auth/demo", null)).StatusCode);
         var list = await ListAsync(c);
 
-        // The demo's: a 10K behind, a habit three weeks in, and its rainy-day fund, which ticks off what it's saved.
-        Assert.Equal(["custom", "habit", "savings"], list.Quests.Select(q => q.Kind).Order());
-        var run = list.Quests.Single(q => q.Kind == "custom");
+        // The demo's: a 10K behind, a trip to plan, and its rainy-day fund, which ticks off what it's saved.
+        Assert.Equal(2, list.Quests.Count(q => q.Kind == "manual"));
+        var run = list.Quests.Single(q => q.Name == "Run a 10K");
         Assert.Equal("behind", run.Pace);
-        Assert.Equal(3, list.Quests.Single(q => q.Kind == "habit").Habit!.Streak);
-        var save = list.Quests.Single(q => q.Kind == "savings");
+        Assert.Contains(run.Tasks, t => t.Repeat == "weekly");
+        var save = Assert.Single(list.Quests, q => q.Kind == "savings");
         Assert.EndsWith("saved", save.Progress);
         Assert.All(save.Milestones, m => Assert.True(m.Auto));
         Assert.True(list.Level.Xp > 0);
 
-        // Its cards are suggestions; one tap makes a payoff quest with a step at each quarter, dated from the payoff plan.
-        var card = list.Suggestions.First(s => s.Kind == "payoff");
-        var payoff = await OkAsync(await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("payoff", card.Id), Json));
-        Assert.Equal("payoff", payoff.Kind);
-        Assert.Equal(4, payoff.Milestones.Count);
+        // Its pay period quest: the payday plan's steps, which tick themselves off.
+        var pay = Assert.Single(list.Quests, q => q.Kind == "payperiod");
+        Assert.EndsWith("Pay Period", pay.Name);
+        Assert.True(pay.Current);
+        Assert.False(pay.CanDelete);
+        Assert.NotEmpty(pay.Tasks);
+        Assert.All(pay.Tasks, t => Assert.True(t.Auto));
+        var step = pay.Tasks.First(t => !t.Done);
+        var ticked = (await (await c.PostAsync($"/api/quests/todos/{step.Id}/done", null)).Content.ReadFromJsonAsync<TodoDto>(Json))!;
+        Assert.False(ticked.Done); // the plan decides
+        var payTask = Assert.Single((await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Key.StartsWith("paytasks:"));
+        Assert.Equal((pay.Name, $"#/quests/quest/{pay.Id}"), (payTask.Title, payTask.Link));
+        Assert.Equal(pay.Id, (await OkAsync(await c.GetAsync("/api/quests/payperiod"))).Id);
+        Assert.DoesNotContain((await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!, t => t.Key == $"todo:{step.Id:N}");
+
+        // Its cards are suggestions; one tap makes a debt quest with a step every 20%, dated from the payoff plan.
+        var card = list.Suggestions.First(s => s.Kind == "debt");
+        var payoff = await OkAsync(await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("debt", card.Id), Json));
+        Assert.Equal("debt", payoff.Kind);
+        Assert.Equal([20, 40, 60, 80, 100], payoff.Milestones.Select(m => m.At));
         Assert.Equal("Paid off", payoff.Milestones[^1].Title);
         Assert.All(payoff.Milestones, m => Assert.NotNull(m.Due));
         Assert.Equal(payoff.Milestones.Select(m => m.Due).Order(), payoff.Milestones.Select(m => m.Due));
         Assert.StartsWith("$", payoff.Progress);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("payoff", card.Id), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("debt", card.Id), Json)).StatusCode);
         Assert.DoesNotContain((await ListAsync(c)).Suggestions, s => s.Id == card.Id);
         // Its steps aren't ticked by hand.
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/quests/milestones/{payoff.Milestones[0].Id}/done", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("payoff", Guid.NewGuid()), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("debt", Guid.NewGuid()), Json)).StatusCode);
     }
 
     [Fact]
