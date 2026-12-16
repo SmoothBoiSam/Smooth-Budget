@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import type { LifeTask } from './api'
 
-// Icons drawn in the style of your cat logo (DECISIONS.md 140): flat shapes, gold coins, pink blush and an outline.
+// Icons drawn in the style of your cat logo (DECISIONS.md 140, 419): flat shapes, green emeralds, pink blush and an outline.
 // The shapes, their grey details and the outline follow the theme (DECISIONS.md 339): charcoal shapes with a white
-// outline on the dark theme, white shapes with a charcoal outline on the light one. Gold, pink and red stay the same.
-const C = { body: 'var(--icon-body)', ring: 'var(--icon-ring)', line: 'var(--icon-line)', coin: '#FFCE47', coinRim: '#F2B533', coinSide: '#E0A12A', dollar: '#D99A1E', blush: '#F28DA8', red: '#E25B5B' }
+// outline on the dark theme, white shapes with a charcoal outline on the light one. Green, pink and red stay the same.
+const C = { body: 'var(--icon-body)', ring: 'var(--icon-ring)', line: 'var(--icon-line)', green: '#5FB157', greenDark: '#4A9F55', blush: '#F28DA8', red: '#E25B5B' }
 
 const art = (children: ReactNode) => (
   <svg viewBox="0 0 32 32" aria-hidden className="mx-auto size-7">
@@ -18,21 +18,82 @@ const outlined = (children: ReactNode) => (
   </g>
 )
 
-/** A scroll, rolled at the top and bottom, with a gold exclamation mark: Quests and tasks (one icon for both). */
-const scroll = art(
+/** The emerald's six faces, lit from the top left, around its center (the cat holds the same one, DECISIONS.md 419). */
+const FACETS = ['#4A9F55', '#23552F', '#33703F', '#4A9F55', '#79B967', '#84C46F']
+const corners = (cx: number, cy: number, r: number) =>
+  [0, 1, 2, 3, 4, 5].map((i) => {
+    const a = ((-90 + 60 * i) * Math.PI) / 180
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const
+  })
+const pts = (p: readonly (readonly [number, number])[]) => p.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
+/**
+ * A six-sided emerald, point up, centered on (cx, cy) with corners r out; outlined unless said otherwise. A flat one is
+ * a plain green hexagon, for where it's small and the faces would only blur.
+ */
+const gem = (cx: number, cy: number, r: number, outline = true, flat = false) => {
+  const o = corners(cx, cy, r)
+  if (flat) return outline ? outlined(<polygon points={pts(o)} fill={C.green} />) : <polygon points={pts(o)} fill={C.green} />
+  const n = corners(cx, cy, r * 0.6)
+  return (
+    <g>
+      {outline && outlined(<polygon points={pts(o)} fill={FACETS[0]} />)}
+      {FACETS.map((f, i) => (
+        <polygon key={i} points={pts([o[i], o[(i + 1) % 6], n[(i + 1) % 6], n[i]])} fill={f} />
+      ))}
+      <polygon points={pts(n)} fill={C.green} />
+    </g>
+  )
+}
+
+/** A clipboard with a green check: a task (DECISIONS.md 420). */
+const clipboard = art(
   <>
     {outlined(
       <>
-        <rect x="8" y="6" width="16" height="20" fill={C.body} />
-        <rect x="4.5" y="3.5" width="23" height="5.5" rx="2.75" fill={C.body} />
-        <rect x="4.5" y="23" width="23" height="5.5" rx="2.75" fill={C.body} />
+        <rect x="5.5" y="5.5" width="21" height="24" rx="3.5" fill={C.body} />
+        <rect x="11" y="3" width="10" height="6" rx="2" fill={C.ring} />
       </>,
     )}
-    {/* The rolled ends: a curl at each roll's outer end. */}
-    <circle cx="7.4" cy="6.25" r="1.5" fill="none" stroke={C.ring} strokeWidth={1.3} />
-    <circle cx="24.6" cy="25.75" r="1.5" fill="none" stroke={C.ring} strokeWidth={1.3} />
-    <rect x="14.5" y="10.5" width="3" height="8" rx="1.5" fill={C.coin} />
-    <circle cx="16" cy="21" r="1.6" fill={C.coin} />
+    <circle cx="16" cy="4.9" r="1.1" fill={C.body} />
+    <path d="m10.5 18.5 3.8 3.8 7.4-8" fill="none" stroke={C.green} strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" />
+  </>,
+)
+
+/** A rosette with a green star and two ribbon tails: a milestone. */
+const ribbon = art(
+  <>
+    {outlined(
+      <>
+        <path d="M10.5 17 7 28.5l3.8-1.6 2.4 3.3 3-9.2zM21.5 17 25 28.5l-3.8-1.6-2.4 3.3-3-9.2z" fill={C.ring} />
+        <path
+          d={`M${[...Array(24)].map((_, i) => { const a = (i * 15 - 90) * Math.PI / 180; const r = i % 2 ? 9.2 : 10.6; return `${(16 + r * Math.cos(a)).toFixed(2)} ${(13 + r * Math.sin(a)).toFixed(2)}` }).join('L')}Z`}
+          fill={C.body}
+        />
+      </>,
+    )}
+    <circle cx="16" cy="13" r="6.6" fill="none" stroke={C.ring} strokeWidth={1.2} />
+    <path
+      d={`M${[...Array(10)].map((_, i) => { const a = (i * 36 - 90) * Math.PI / 180; const r = i % 2 ? 2.2 : 4.8; return `${(16 + r * Math.cos(a)).toFixed(2)} ${(13.4 + r * Math.sin(a)).toFixed(2)}` }).join('L')}Z`}
+      fill={C.green}
+      stroke={C.green}
+      strokeWidth={0.8}
+      strokeLinejoin="round"
+    />
+  </>,
+)
+
+/** Three mountains, the middle one tallest with a green flag on its peak: a quest, and the Quests app. */
+const mountains = art(
+  <>
+    {outlined(
+      <>
+        <path d="M1.5 28.5 8.5 17l6 11.5zM30.5 28.5 23.5 17l-6 11.5z" fill={C.ring} />
+        <path d="M5.5 28.5 16 11.5l10.5 17z" fill={C.body} />
+        <rect x="15.1" y="2.5" width="1.8" height="10" rx="0.9" fill={C.ring} />
+        <path d="M16.9 3.2c2.2-1.2 4 1 6.6-.2v5.4c-2.6 1.2-4.4-1-6.6.2z" fill={C.green} />
+      </>,
+    )}
+    <path d="M16 11.5l-2.6 4.2 1.6-.8 1 1.2 1-1.2 1.6.8z" fill={C.ring} />
   </>,
 )
 
@@ -44,27 +105,14 @@ export const icons = {
       {outlined(
         <>
           <path d="M15 6.5a11 11 0 1 0 11 11H15z" fill={C.body} />
-          <path d="M18 3.5a11 11 0 0 1 10.5 10.5H18z" fill={C.coin} />
+          <path d="M18 3.5a11 11 0 0 1 10.5 10.5H18z" fill={C.green} />
         </>,
       )}
-      <path d="M18 3.5a11 11 0 0 1 10.5 10.5" fill="none" stroke={C.coinRim} strokeWidth={1} />
+      <path d="M18 3.5a11 11 0 0 1 10.5 10.5" fill="none" stroke={C.greenDark} strokeWidth={1} />
     </>,
   ),
-  /** A gold coin: Budget's widget on Home (DECISIONS.md 334, 337). Centered in the box like the other row icons. */
-  budgetApp: art(
-    <>
-      {outlined(<circle cx="16" cy="16" r="12.5" fill={C.coin} />)}
-      <circle cx="16" cy="16" r="9.6" fill="none" stroke={C.coinRim} strokeWidth={1.4} />
-      <path d="M16 8.6v14.8" stroke={C.dollar} strokeWidth={1.8} strokeLinecap="round" />
-      <path
-        d="M19.4 12.6c-.6-1.2-1.8-1.9-3.4-1.9-1.9 0-3.3 1-3.3 2.5 0 3.4 7 1.9 7 5.6 0 1.6-1.5 2.7-3.7 2.7-1.8 0-3.1-.8-3.7-2.1"
-        fill="none"
-        stroke={C.dollar}
-        strokeWidth={2}
-        strokeLinecap="round"
-      />
-    </>,
-  ),
+  /** An emerald: Budget's widget on Home (DECISIONS.md 334, 337, 419). Centered in the box like the other row icons. */
+  budgetApp: art(gem(16, 16, 13.5)),
   /** A plane, tilted as if climbing: a trip (DECISIONS.md 334), and later the Flights app. */
   plane: art(
     <g transform="rotate(45 16 16)">
@@ -75,8 +123,8 @@ export const icons = {
           <rect x="13.8" y="3" width="4.4" height="25" rx="2.2" fill={C.body} />
         </>,
       )}
-      <circle cx="9.6" cy="19.6" r="1.3" fill={C.coin} />
-      <circle cx="22.4" cy="19.6" r="1.3" fill={C.coin} />
+      <circle cx="9.6" cy="19.6" r="1.3" fill={C.green} />
+      <circle cx="22.4" cy="19.6" r="1.3" fill={C.green} />
       <rect x="15" y="6" width="2" height="3" rx="1" fill={C.ring} />
     </g>,
   ),
@@ -118,8 +166,8 @@ export const icons = {
   cat: art(
     <>
       {outlined(<path d="M5.5 15.5V5l6.2 4.6h8.6L26.5 5v10.5c0 6.6-4.8 11-10.5 11s-10.5-4.4-10.5-11z" fill={C.body} />)}
-      <circle cx="11.6" cy="16" r="1.7" fill={C.coin} />
-      <circle cx="20.4" cy="16" r="1.7" fill={C.coin} />
+      <circle cx="11.6" cy="16" r="1.7" fill={C.green} />
+      <circle cx="20.4" cy="16" r="1.7" fill={C.green} />
       <path d="M14.8 19.6h2.4L16 21z" fill={C.blush} />
       <circle cx="9.4" cy="20" r="1" fill={C.blush} />
       <circle cx="22.6" cy="20" r="1" fill={C.blush} />
@@ -130,7 +178,7 @@ export const icons = {
     <>
       <path d="M6 25.5h15.5a4.6 4.6 0 0 0 0-9.2h-11a4.6 4.6 0 0 1 0-9.2H19" fill="none" stroke={C.line} strokeWidth={7.4} strokeLinecap="round" strokeLinejoin="round" />
       <path d="M6 25.5h15.5a4.6 4.6 0 0 0 0-9.2h-11a4.6 4.6 0 0 1 0-9.2H19" fill="none" stroke={C.body} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M10 25.5h2M17 16.3h2M8 7.1h2" stroke={C.coin} strokeWidth={2} strokeLinecap="round" />
+      <path d="M10 25.5h2M17 16.3h2M8 7.1h2" stroke={C.green} strokeWidth={2} strokeLinecap="round" />
       {outlined(<ellipse cx="22.5" cy="7.1" rx="4" ry="3.2" fill={C.body} />)}
       <circle cx="23.6" cy="6.2" r="0.9" fill={C.line} />
       <path d="M26.4 7.4l2.4.2m-.5-1.2.5 1.2-.6 1" fill="none" stroke={C.red} strokeWidth={0.9} strokeLinecap="round" />
@@ -150,7 +198,7 @@ export const icons = {
       <path d="M16 24.2s-5.2-3-5.2-6.4a2.7 2.7 0 0 1 5.2-1 2.7 2.7 0 0 1 5.2 1c0 3.4-5.2 6.4-5.2 6.4z" fill={C.blush} />
     </>,
   ),
-  /** A calendar page with today marked in gold: the Days app. */
+  /** A calendar page with today marked in green: the Days app. */
   days: art(
     <>
       {outlined(
@@ -165,12 +213,14 @@ export const icons = {
       <rect x="14.25" y="15.5" width="3.5" height="3" rx="1" fill={C.ring} />
       <rect x="20" y="15.5" width="3.5" height="3" rx="1" fill={C.ring} />
       <rect x="8.5" y="21" width="3.5" height="3" rx="1" fill={C.ring} />
-      <rect x="14.25" y="21" width="3.5" height="3" rx="1" fill={C.coin} />
+      <rect x="14.25" y="21" width="3.5" height="3" rx="1" fill={C.green} />
     </>,
   ),
-  /** A scroll with a gold exclamation mark: the Quests app, and tasks everywhere (the same icon). */
-  quests: scroll,
-  /** A bed with a gold pillow: Overnights on Flights (DECISIONS.md 391). */
+  /** Mountains with a flag: the Quests app and a quest (DECISIONS.md 420). */
+  quests: mountains,
+  /** A ribbon with a star: a milestone. */
+  milestone: ribbon,
+  /** A bed with a green pillow: Overnights on Flights (DECISIONS.md 391). */
   hotel: art(
     <>
       {outlined(
@@ -178,19 +228,19 @@ export const icons = {
           <rect x="4" y="8" width="4.5" height="19" rx="1.5" fill={C.body} />
           <rect x="4" y="15.5" width="24" height="7.5" rx="2" fill={C.body} />
           <rect x="23.5" y="21" width="4.5" height="6" rx="1.5" fill={C.body} />
+          <rect x="10" y="11" width="8" height="4.5" rx="2" fill={C.green} />
         </>,
       )}
-      <rect x="10" y="11.5" width="8" height="4" rx="2" fill={C.coin} />
     </>,
   ),
-  /** Three bars, the tallest gold: Stats on Flights (DECISIONS.md 393). */
+  /** Three bars, the tallest green: Stats on Flights (DECISIONS.md 393). */
   stats: art(
     <>
       {outlined(
         <>
           <rect x="4.5" y="16" width="6" height="11" rx="1.5" fill={C.body} />
           <rect x="13" y="10" width="6" height="17" rx="1.5" fill={C.body} />
-          <rect x="21.5" y="4.5" width="6" height="22.5" rx="1.5" fill={C.coin} />
+          <rect x="21.5" y="4.5" width="6" height="22.5" rx="1.5" fill={C.green} />
         </>,
       )}
     </>,
@@ -205,10 +255,11 @@ export const icons = {
         </>,
       )}
       <path d="M6.5 12.5c2.3-.6 4.6-.4 6.5.5M6.5 17c2.3-.6 4.6-.4 6.5.5M19 13c1.9-.9 4.2-1.1 6.5-.5M19 17.5c1.9-.9 4.2-1.1 6.5-.5" fill="none" stroke={C.ring} strokeWidth={1.6} strokeLinecap="round" />
-      <path d="M21 21.5h4v6.5l-2-1.5-2 1.5z" fill={C.coin} />
+      <path d="M21 21.5h4v6.5l-2-1.5-2 1.5z" fill={C.green} />
     </>,
   ),
-  tasks: scroll,
+  /** A clipboard with a check: a task. */
+  tasks: clipboard,
   debt: art(
     <>
       {outlined(
@@ -217,15 +268,15 @@ export const icons = {
         </>,
       )}
       <rect x="3" y="12" width="26" height="3.2" fill={C.ring} />
-      <rect x="7" y="18.5" width="6.5" height="4" rx="1.2" fill={C.coin} />
+      <rect x="7" y="18.5" width="6.5" height="4" rx="1.2" fill={C.green} />
       <circle cx="21.5" cy="20.5" r="2.1" fill={C.red} />
       <circle cx="24.3" cy="20.5" r="2.1" fill={C.blush} fillOpacity={0.9} />
     </>,
   ),
   /**
-   * A piggy bank with a gold coin dropping into its slot: Savings (DECISIONS.md 330). Drawn so the whole outlined shape
-   * is centered in the 32 × 32 box (top of the coin to the feet, tail to snout), so it sits level with the other row
-   * icons; the old stack of coins sat low.
+   * A piggy bank with an emerald dropping into its slot: Savings (DECISIONS.md 330, 419). Drawn so the whole outlined
+   * shape is centered in the 32 × 32 box (top of the emerald to the feet, tail to snout), so it sits level with the other
+   * row icons.
    */
   savings: art(
     <>
@@ -234,7 +285,6 @@ export const icons = {
       <path d="M5.2 16.2c-1.9-.6-2.9 1.2-1.9 2.2 1 1 2.4-.2 1.4-1.2" fill="none" stroke={C.body} strokeWidth={1.6} strokeLinecap="round" />
       {outlined(
         <>
-          <circle cx="14" cy="6.6" r="3.4" fill={C.coin} />
           <rect x="8.5" y="20" width="4.2" height="7.8" rx="1.8" fill={C.body} />
           <rect x="18.3" y="20" width="4.2" height="7.8" rx="1.8" fill={C.body} />
           <path d="M19.6 10.6 22.4 5.8l2.2 6.4z" fill={C.body} />
@@ -242,15 +292,15 @@ export const icons = {
           <rect x="24.6" y="13.8" width="4.6" height="6.4" rx="2.2" fill={C.ring} />
         </>,
       )}
-      <circle cx="14" cy="6.6" r="2.6" fill="none" stroke={C.coinRim} strokeWidth={0.9} />
+      {gem(14, 6.2, 3.9, true, true)}
       <rect x="11" y="10.3" width="6" height="1.6" rx="0.8" fill={C.ring} />
       <circle cx="26.2" cy="17" r="0.75" fill={C.body} />
       <circle cx="27.8" cy="17" r="0.75" fill={C.body} />
-      <circle cx="21.2" cy="14.2" r="1.15" fill={C.coin} />
+      <circle cx="21.2" cy="14.2" r="1.15" fill={C.green} />
       <circle cx="21.6" cy="19.2" r="1.9" fill={C.blush} fillOpacity={0.9} />
     </>,
   ),
-  /** A bank with a coin in its roof: Accounts (DECISIONS.md 256, 410). */
+  /** A bank with an emerald in its roof: Accounts (DECISIONS.md 256, 410, 419). */
   debit: art(
     <>
       {outlined(
@@ -262,11 +312,11 @@ export const icons = {
           <rect x="3.5" y="24.5" width="25" height="4" rx="1.4" fill={C.body} />
         </>,
       )}
-      <circle cx="16" cy="8.6" r="2.3" fill={C.coin} stroke={C.coinRim} strokeWidth={0.9} />
+      {gem(16, 8.7, 2.7, false, true)}
       <rect x="5.5" y="25.8" width="21" height="1.4" rx="0.7" fill={C.ring} />
     </>,
   ),
-  /** A list under a magnifier with a gold coin for its lens: Money → Transactions and search (DECISIONS.md 282). */
+  /** A list under a magnifying glass with a green rim: Money → Transactions and search (DECISIONS.md 282, 419). */
   search: art(
     <>
       {outlined(<rect x="3.5" y="4" width="19" height="22" rx="3" fill={C.body} />)}
@@ -276,23 +326,11 @@ export const icons = {
       {outlined(
         <>
           <rect x="24.2" y="21.5" width="3.6" height="8.5" rx="1.8" transform="rotate(-45 26 25.75)" fill={C.body} />
-          <circle cx="20.5" cy="19.5" r="6" fill={C.coinRim} />
+          <circle cx="20.5" cy="19.5" r="6" fill={C.green} />
         </>,
       )}
-      <circle cx="20.5" cy="19.5" r="4.5" fill={C.coin} />
-      <path d="M18 17.6a3.2 3.2 0 0 1 2.4-1.4" stroke="#fff" strokeOpacity={0.8} strokeWidth={1.3} strokeLinecap="round" fill="none" />
-    </>,
-  ),
-  /** A wallet with a coin peeking out: the Money tab, once Plan (DECISIONS.md 256). */
-  money: art(
-    <>
-      {outlined(<circle cx="12" cy="9" r="5.6" fill={C.coinRim} />)}
-      <circle cx="12" cy="9" r="4.3" fill={C.coin} />
-      <path d="M12 6.8v3.6" stroke={C.dollar} strokeWidth={1.4} strokeLinecap="round" />
-      {outlined(<rect x="3" y="11" width="25" height="17" rx="4" fill={C.body} />)}
-      <path d="M3 15h25" stroke={C.ring} strokeWidth={1.6} />
-      <rect x="19" y="17" width="11" height="7.5" rx="2.5" fill={C.ring} stroke={C.line} strokeWidth={1.2} />
-      <circle cx="23.5" cy="20.75" r="1.7" fill={C.blush} />
+      <circle cx="20.5" cy="19.5" r="4.2" fill={C.body} />
+      <path d="M18 17.6a3.2 3.2 0 0 1 2.4-1.4" stroke={C.ring} strokeWidth={1.3} strokeLinecap="round" fill="none" />
     </>,
   ),
   payday: art(
@@ -305,70 +343,24 @@ export const icons = {
       <path d="M4 10a3.5 3.5 0 0 1 3.5-3.5h17A3.5 3.5 0 0 1 28 10v2.5H4z" fill={C.red} />
       <rect x="9.5" y="3.5" width="3" height="6" rx="1.5" fill={C.ring} stroke={C.line} strokeWidth={1.2} />
       <rect x="19.5" y="3.5" width="3" height="6" rx="1.5" fill={C.ring} stroke={C.line} strokeWidth={1.2} />
-      <circle cx="16" cy="20.5" r="5.6" fill={C.coinRim} />
-      <circle cx="16" cy="20.5" r="4.3" fill={C.coin} />
-      <path
-        d="M17.6 18.6c-.3-.7-1-1.1-1.7-1.1-1 0-1.8.5-1.8 1.2 0 1.7 3.7 1 3.7 2.9 0 .8-.8 1.4-1.9 1.4-.9 0-1.6-.4-1.9-1.1M15.9 16.4v8.2"
-        fill="none"
-        stroke={C.dollar}
-        strokeWidth={1.3}
-        strokeLinecap="round"
-      />
+      {gem(16, 20.5, 6, true, true)}
     </>,
   ),
   // The four parts of Tasks (DECISIONS.md 206).
-  /** A receipt with a coin: purchases to confirm. */
+  /** A receipt with an emerald: purchases to confirm. */
   transactions: art(
     <>
       {outlined(
         <>
           <path d="M7.5 5.5A1.5 1.5 0 0 1 9 4h14a1.5 1.5 0 0 1 1.5 1.5V28l-2.8-2-2.8 2-2.9-2-2.9 2-2.8-2-2.8 2z" fill={C.body} />
-          <circle cx="22" cy="20.5" r="5.4" fill={C.coinRim} />
         </>,
       )}
       <rect x="11" y="8.5" width="10" height="2.2" rx="1.1" fill={C.ring} />
       <rect x="11" y="13.5" width="6" height="2.2" rx="1.1" fill={C.ring} />
-      <circle cx="22" cy="20.5" r="4.1" fill={C.coin} />
-      <path d="M22 18.3v4.4" stroke={C.dollar} strokeWidth={1.5} strokeLinecap="round" />
+      {gem(22, 20.5, 6)}
     </>,
   ),
-  /** An envelope sealed with a coin: bills. No red on it, so it isn't mistaken for a count bubble. */
-  bills: art(
-    <>
-      {outlined(
-        <>
-          <rect x="3.5" y="7.5" width="25" height="18" rx="3" fill={C.body} />
-        </>,
-      )}
-      <path d="m5 9.5 11 8.5 11-8.5" fill="none" stroke={C.ring} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="16" cy="18.5" r="4.9" fill={C.coinRim} stroke={C.line} strokeWidth={1.2} />
-      <circle cx="16" cy="18.5" r="3.6" fill={C.coin} />
-      <path d="M16 16.4v4.2" stroke={C.dollar} strokeWidth={1.4} strokeLinecap="round" />
-    </>,
-  ),
-  /** Two coins passing between friends: the running tab. */
-  tab: art(
-    <>
-      {[
-        'M18.5 5.5h5a2.5 2.5 0 0 1 2.5 2.5v4.5m-2.6-2.4 2.6 2.6 2.6-2.6',
-        'M13.5 26.5h-5A2.5 2.5 0 0 1 6 24v-4.5m2.6 2.4L6 19.3l-2.6 2.6',
-      ].map((d) => (
-        <g key={d} fill="none" strokeLinecap="round" strokeLinejoin="round">
-          <path d={d} stroke={C.line} strokeWidth={4.6} />
-          <path d={d} stroke={C.body} strokeWidth={2.2} />
-        </g>
-      ))}
-      {outlined(
-        <>
-          <circle cx="11.5" cy="11.5" r="6" fill={C.coinRim} />
-          <circle cx="20.5" cy="20.5" r="6" fill={C.body} />
-        </>,
-      )}
-      <circle cx="11.5" cy="11.5" r="4.6" fill={C.coin} />
-      <circle cx="20.5" cy="20.5" r="2.6" fill={C.blush} />
-    </>,
-  ),
-  /** A checklist with gold checks: the steps for a paycheck. */
+  /** A checklist with green checks: the steps for a paycheck. */
   payTasks: art(
     <>
       {outlined(
@@ -380,12 +372,12 @@ export const icons = {
         <g key={y}>
           <rect x="8.5" y={y - 2.2} width="4.4" height="4.4" rx="1.2" fill={i < 2 ? C.ring : C.blush} />
           <rect x="15" y={y - 1.1} width="8.5" height="2.2" rx="1.1" fill={C.ring} />
-          {i < 2 && <path d={`m8.6 ${y - 0.2} 2 2 4-4.6`} fill="none" stroke={C.coin} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />}
+          {i < 2 && <path d={`m8.6 ${y - 0.2} 2 2 4-4.6`} fill="none" stroke={C.green} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />}
         </g>
       ))}
     </>,
   ),
-  /** A page with a gold arrow going up: a schedule or pay stub to upload (DECISIONS.md 312). */
+  /** A page with a green arrow going up: a schedule or pay stub to upload (DECISIONS.md 312). */
   upload: art(
     <>
       {outlined(
@@ -394,22 +386,8 @@ export const icons = {
         </>,
       )}
       <path d="M19 4v5a1.5 1.5 0 0 0 1.5 1.5h5z" fill={C.ring} />
-      <path d="M16 25.5v-10" stroke={C.coin} strokeWidth={2.6} strokeLinecap="round" />
-      <path d="m11.6 19.6 4.4-4.6 4.4 4.6" fill="none" stroke={C.coin} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
-    </>,
-  ),
-  more: art(
-    <>
-      {outlined(
-        <>
-          {[7, 16, 25].map((x) => (
-            <circle key={x} cx={x} cy="16" r="3.8" fill={C.body} />
-          ))}
-        </>,
-      )}
-      {[7, 16, 25].map((x) => (
-        <circle key={x} cx={x} cy="16" r="1.5" fill={C.blush} />
-      ))}
+      <path d="M16 25.5v-10" stroke={C.green} strokeWidth={2.6} strokeLinecap="round" />
+      <path d="m11.6 19.6 4.4-4.6 4.4 4.6" fill="none" stroke={C.green} strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" />
     </>,
   ),
 }
