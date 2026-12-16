@@ -60,8 +60,15 @@ public class Household
     public string SavingsPriority { get; set; } = "StarterFund,Debt,Savings";
     /// <summary>The budget updates itself whenever anything it depends on changes (DECISIONS.md 135).</summary>
     public bool AutoBudget { get; set; } = true;
-    /// <summary>Notification types you turned off in More → Settings (DECISIONS.md 163). Everything else is on.</summary>
+    /// <summary>
+    /// Notification types you turned off in More → Settings (DECISIONS.md 163), and apps as "app:pets" (DECISIONS.md 423).
+    /// Everything else is on.
+    /// </summary>
     public List<string> NotificationsOff { get; set; } = [];
+    /// <summary>Home's app widgets in your order (DECISIONS.md 423); an app missing from it goes after the rest.</summary>
+    public List<string> HomeAppOrder { get; set; } = [];
+    /// <summary>Home's app widgets you hid.</summary>
+    public List<string> HomeAppsHidden { get; set; } = [];
 
     /// <summary>No longer used (DECISIONS.md 344): one bill per line is checked on every refresh now. Kept so old rows load.</summary>
     public DateTime? BillLinesSplitUtc { get; set; }

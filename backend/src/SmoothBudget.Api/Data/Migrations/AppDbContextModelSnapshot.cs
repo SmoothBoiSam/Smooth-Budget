@@ -1268,6 +1268,14 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<long?>("ExtraDebtPaymentCents")
                         .HasColumnType("bigint");
 
+                    b.PrimitiveCollection<List<string>>("HomeAppOrder")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<List<string>>("HomeAppsHidden")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<TimeOnly?>("HomeReleaseBefore")
                         .HasColumnType("time without time zone");
 

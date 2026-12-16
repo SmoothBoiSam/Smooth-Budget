@@ -5,6 +5,7 @@ import { AccountPage, AccountSettings, AddAccountForm, LoanPage } from './Accoun
 import AccountsHome from './AccountsHome'
 import AppearanceSetting from './AppearanceSetting'
 import NotificationSetting from './NotificationSetting'
+import HomeAppsSetting from './HomeAppsSetting'
 import Mystery from './Mystery'
 import BankConnections from './BankConnections'
 import { formatCents, formatTime } from './format'
@@ -92,6 +93,16 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
       </Page>
     )
 
+  if (sub === 'home-apps')
+    return (
+      <Page>
+        <PageHeader title="Home screen" back={SETTINGS_BACK} />
+        <Card>
+          <HomeAppsSetting />
+        </Card>
+      </Page>
+    )
+
   if (sub === 'import')
     return (
       <Page>
@@ -120,6 +131,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
           <li>
             <AppearanceSetting />
           </li>
+          <Row label="Home screen" hint="Order and hide apps" href="#/more/home" />
           <Row label="Notifications" href="#/more/notifications" />
         </Rows>
       </Card>
@@ -220,6 +232,8 @@ const subFromHash = () => {
       ? 'banks'
       : h.startsWith('#/more/notifications')
         ? 'notifications'
+        : h.startsWith('#/more/home')
+          ? 'home-apps'
         : h.startsWith('#/more/accounts/settings')
           ? 'account-settings'
           : account

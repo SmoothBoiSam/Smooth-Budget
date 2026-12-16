@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { pushApi, type NotificationType } from './api'
+import { pushApi, type NotificationApp, type NotificationType } from './api'
 
 // Settings → Notifications (DECISIONS.md 151, 163): on or off per phone, and a switch for each kind of notification.
 // On iPhone, web apps can only notify once they're added to the Home Screen.
@@ -105,8 +105,8 @@ export default function NotificationSetting() {
           </p>
           <p className="text-xs text-ink-soft">
             {state.kind === 'ready' && state.on
-              ? 'On for this phone. Alerts come any time; reminders only in the daytime.'
-              : 'Paydays, bills, overspending and more.'}
+              ? 'On for this phone. Alerts come any time, reminders only in the daytime, and while you’re on duty only Flights’.'
+              : 'Paydays, bills, pet care, your flights and more.'}
           </p>
         </div>
         {state.kind === 'ready' && <Switch on={state.on} disabled={busy} onClick={toggle} labelledBy="notify-label" />}
@@ -147,16 +147,23 @@ export function Switch({ on, disabled, onClick, labelledBy, small }: { on: boole
   )
 }
 
-/** A switch for each kind of notification (DECISIONS.md 163). They apply to the whole household, on every phone. */
+/**
+ * The notifications, grouped by app (DECISIONS.md 163, 423): a switch for all of an app's, then one for each kind. They
+ * apply to the whole household, on every phone. An app turned off keeps its kinds' switches for when it's back on.
+ */
 function NotificationTypes() {
   const [types, setTypes] = useState<NotificationType[] | null>(null)
+  const [apps, setApps] = useState<NotificationApp[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
-    pushApi
-      .types()
-      .then((t) => live && setTypes(t))
+    Promise.all([pushApi.types(), pushApi.apps()])
+      .then(([t, a]) => {
+        if (!live) return
+        setTypes(t)
+        setApps(a)
+      })
       .catch(() => live && setError('Couldn’t load the notification types.'))
     return () => {
       live = false
@@ -174,22 +181,54 @@ function NotificationTypes() {
     }
   }
 
+  async function flipApp(a: NotificationApp) {
+    setError(null)
+    setApps((all) => all?.map((x) => (x.id === a.id ? { ...x, on: !a.on } : x)) ?? null)
+    try {
+      await pushApi.setApp(a.id, !a.on)
+    } catch {
+      setApps((all) => all?.map((x) => (x.id === a.id ? { ...x, on: a.on } : x)) ?? null)
+      setError('Couldn’t save that. Try again.')
+    }
+  }
+
   if (error && !types) return <p className="mt-2 text-xs text-danger">{error}</p>
-  if (!types) return null
+  if (!types || !apps) return null
   return (
-    <ul className="mt-3 divide-y divide-ink/[0.07] border-t border-ink/10" aria-label="Kinds of notifications">
-      {types.map((t) => (
-        <li key={t.id} className="flex items-center gap-3 py-2.5">
-          <div className="min-w-0 flex-1">
-            <p id={`notify-${t.id}`} className="text-sm">
-              {t.title}
-            </p>
-            <p className="text-xs text-ink-soft">{t.detail}</p>
-          </div>
-          <Switch on={t.on} onClick={() => void flip(t)} labelledBy={`notify-${t.id}`} small />
-        </li>
-      ))}
-      {error && <li className="py-2 text-xs text-danger">{error}</li>}
-    </ul>
+    <div className="mt-3 border-t border-ink/10" aria-label="Kinds of notifications" role="group">
+      {apps.map((a) => {
+        const kinds = types.filter((t) => t.app === a.id)
+        if (kinds.length === 0) return null
+        return (
+          <section key={a.id} aria-labelledby={`notify-app-${a.id}`} className="border-b border-ink/10 py-2.5 last:border-b-0">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <h3 id={`notify-app-${a.id}`} className="text-sm font-semibold">
+                  {a.title}
+                </h3>
+                {!a.on && <p className="text-xs text-ink-soft">Off for all of {a.title}.</p>}
+              </div>
+              <Switch on={a.on} onClick={() => void flipApp(a)} labelledBy={`notify-app-${a.id}`} />
+            </div>
+            {a.on && (
+              <ul className="mt-1 divide-y divide-ink/[0.07]">
+                {kinds.map((t) => (
+                  <li key={t.id} className="flex items-center gap-3 py-2.5 pl-3">
+                    <div className="min-w-0 flex-1">
+                      <p id={`notify-${t.id}`} className="text-sm">
+                        {t.title}
+                      </p>
+                      <p className="text-xs text-ink-soft">{t.detail}</p>
+                    </div>
+                    <Switch on={t.on} onClick={() => void flip(t)} labelledBy={`notify-${t.id}`} small />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )
+      })}
+      {error && <p className="py-2 text-xs text-danger">{error}</p>}
+    </div>
   )
 }

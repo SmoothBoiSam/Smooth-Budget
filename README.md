@@ -1,23 +1,26 @@
-# Smooth Budget
+# Smooth Life
 
-A phone-first budgeting app whose Home screen answers one question: **how much do I have left to spend this month?**
-It's built around a monthly flight schedule and paychecks, bank sync through Plaid, and an automatic budget that follows your pay.
+A phone-first app made of small connected apps on one account: **Budget**, **Pets**, **Days**, **Quests** and **Flights**. They share one timeline (everything with a date) and one task list (everything waiting on you), so a trip on your schedule moves your pets' care, shows on your calendar and lines up your pay.
+
+It started as Smooth Budget, a budgeting app whose home screen answers one question: **how much do I have left to spend this month?** Budget is still that, built around a monthly flight schedule and paychecks, bank sync through Plaid, and an automatic budget that follows your pay. Version 1.0 (the [`v1.0` tag](../../releases/tag/v1.0)) is Smooth Budget as it first shipped; everything since is built here on `main`, a piece at a time.
 
 The full spec (`SPEC.md`) stays out of the repo because its appendices contain real pay figures. [DECISIONS.md](DECISIONS.md) records every choice made where the spec is silent, numbered; code comments cite those numbers ("DECISIONS.md 308").
 
-All ten milestones in the spec are done. Work since then is follow-ups and fixes, each one recorded in DECISIONS.md.
+## Home
 
-## What it does
-
-The app shows the name **Smooth Life** (the first step toward the apps in "What's next") and opens on **Home**:
+The app opens on **Home**:
 - **Quests:** a widget as wide as the screen (its icon is mountains with a flag; a task's is a clipboard with a check) with the top 3 tasks that need you, from every app, with counts: transactions to review, pay period tasks, a schedule or pay stub to upload, a bank to reconnect, someone's money that's late or short, a month with no income figure, someone asking to share with you, pet care that's due (missed care moves to your next day home), your crew to review after a trip, and your own to-dos. It previews what's yours and due this week or has no day, then "N more"; the rest, later ones and snoozed ones wait in Quests (tap its title). Done things drop off. Under them, **In progress**: up to 3 quests going, each with its bar.
 - **Apps:** a widget per app, two to a row and all the same size, each showing the one thing that app is about; tap it to open the app. Budget's shows Left to Spend in a small ring, Pets' shows the care that's next, Days' shows what's next today or tomorrow, and Flights' shows your next trip (or today's flying) with when to leave. Each has a count of its tasks.
 - Inside an app, a round tasks button at the top right of its home page shows how many of that app's tasks are waiting; it opens them in a sheet, each a tap from where it's done.
 - A gear at the top opens **Settings** for the whole app.
 
+You pick the order of the app widgets, and hide the ones you don't use, in Settings → Home screen. Quests always shows first.
+
 There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level. When a page was opened from somewhere else (a task on Home, say), its pill goes back there instead, named for it. While something loads, three dots hold its place at the size it was last time, so nothing above or below it jumps.
 
-**Budget** (the Budget app's home page):
+## Budget
+
+The Budget app's home page:
 - **Left to Spend** for the budget month, with a ring and a cat that shows at a glance how much is left: five emeralds and sparkles when you're on track, three when it's getting low, wide eyes and the last emerald when it's running low, and tears once you're over. **Safe to Spend** when checking might not keep up before the next payday. Below zero, the ring fills red and shows how far over you are, on Budget and on Home's widget. At the bottom of its card: **Instant Update** (a lightning bolt), which asks Plaid to check every bank now, with how many of this month's updates are left beside it, and when it last synced.
 - Notices for anything that needs you, like a bank to reconnect or someone's late payment. Purchases to confirm or file have no card of their own: the Tasks button at the top counts them.
 - Pull to refresh.
@@ -46,7 +49,23 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
     - Disconnecting a bank asks whether to keep its accounts as closed history, keep tracking them, or delete them.
     - **Close** an account and it keeps its history (past months, transfers, bills) but leaves balances, Accounts' cards and the pay period tasks. **Delete** also deletes its transactions. Either way its savings goals, its percent of the extra money and any leftover move go to the account you pick, and bills paid from it follow. **Reopen** brings a closed one back.
 
-**Pets** (Smooth Pets), with its own pages under `#/pets`:
+Budget's tasks, opened from Quests or the Tasks button:
+- **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers. It starts on the most likely category from what you filed before; there are no merchant rules to keep up.
+  - Filing a charge as a bill brings that bill's other charges along. Two bills from one store (two app subscriptions) stay apart: a charge filed in another bill line moves only with the charges at its price, and from then on they're two bills. Each line still finds its bill at every price it's had, so a line whose subscription changed price plans the current one. A bill that stopped before the months a line plans from doesn't lower it.
+  - **Payback** (above Confirm, for spending on a credit card, off by default): off leaves the charge on the card, tracked in its category but not counted in the budget or Left to Spend; on counts it and has the pay period tasks send it to the card. Bills on a card always count, and so does a refund (no switch: it comes off its category and off what's sent to the card). Charges from before Dec 6, 2026 count as Payback unless you change them. The same card edits any transaction.
+  - **One-time expense** (below Payback, for any spending), then **Apply to all past transactions** from the store, then Confirm: it counts this month as usual, but the automatic budget leaves it out of the months it plans from, so one big purchase doesn't raise the category's limit for the months after. The line's explanation says how much it left out, and the transaction shows "One-time".
+- **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings. The check you're on is its **pay period quest** in Quests, and Budget's link opens it.
+  - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one. A card whose minimum is paid but whose payment includes extra money says so, and what the rest is for. A move follows your budget until money goes toward it; from then on it keeps that amount for the rest of the pay period, and a move seen done stays done (though if its payment is undone, the money still counts as owed in what checking can spare); anything that changes after that is picked up by the next check. The budget's card payment and savings lines follow what the tasks send: never below what's sent or on its way, and on the month's last check, once that side's payments have started, they stay put and a change starts next month (the Budget tab, Debt and Savings pages say so).
+  - Each task shows how far along it is: how far over or short an account is for its bills, or how much of a move has been sent and how much is left, with a bar.
+  - A later check in the month sends what the earlier ones left of the month's card payment and savings, not just an even share.
+  - They never ask for more than checking can spare right now. The rest waits for a bonus still to come, or for room in checking, and the task says when.
+  - **Pay off what you charged** sends each card its Payback charges and bills from the pay period before; spending left on the card stays there.
+
+Its notifications: paydays, bills due tomorrow, a category maxed, Left to Spend running low, Safe to Spend, a bill's price going up, a friend's contribution running late, a bank that needs you, a newer file for an account you upload CSVs for, and a Sunday review nudge.
+
+## Pets
+
+Smooth Pets, with its own pages under `#/pets`:
 - **Up next:** care that's due (including missed care, moved to your next day home) or coming in the next few days, with a **Done** button on what's due. Pets people share with you wait here to be accepted.
 - **Before your trips:** care in the next two weeks that falls on days you're away and can't be moved to a day you're home, with **Assign to <name>** for someone who can care for those pets. Assigned care goes on their tasks and timeline for that stretch of days.
 - **Pets:** each pet's kind (cat, dog, snake or other), birthday and age, notes, latest weight (pounds for cats and dogs, grams otherwise) and, for a snake, the last shed. Log a weight or a shed from its page.
@@ -60,8 +79,11 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
   - Log it **done**, **skipped**, or for a feed **refused** (with what was offered). A refusal doesn't restart the count: the next try is planned a few days on.
 - **Log:** everything done, refused, skipped or noted, newest first, by month (this month open, the rest a tap away). Tap an entry to remove it.
 - **Settings** (the gear): when a trip's first and last days count as home (report at or after noon, released by 6 PM, by default).
+- Its notification: **Care due today**, in the morning, with what's due or missed.
 
-**Days** (Smooth Days), with its own pages under `#/days`:
+## Days
+
+Smooth Days, with its own pages under `#/days`:
 - **Agenda:** everything with a date from every app, day by day from today, four weeks at a time: trips (on each of their days, with that day's flights and where you overnight), paydays, bills, card due dates, pet care and birthdays, your own events, and what linked people share with you. Bills read "Bill - <name>" and feedings "Feed <pet>". Tap anything to open it where it lives.
 - **Day, Week and Month:** sized to fill the screen, so the page doesn't scroll (the hours scroll inside the grid). A day or a week to scale on a time grid, with each trip as one bar from report to its last arrival and its flights inside at their own times (deadheads lighter, marked DH). Month shades your duty days and shows each trip's legs per day; tap a day to open it. Days remembers the view you picked.
 - **Filters:** show or hide Events, Trips, Money, Pets, Quests (to-dos, milestones and quest target days) and People. Kept on this device.
@@ -69,8 +91,11 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
   - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before your trips".
   - **Private:** never shared, even with people who see your calendar.
 - **Settings** (the gear): **Subscribe in your calendar** makes a private link for Apple or Google Calendar with your trips and their flights, events, paydays, bills, card due dates and pet care, a month back to six months ahead. It's shown once; make a new one to stop the old, or turn it off. What others share with you stays out of it.
+- Its notification: **Event reminder**, about 30 minutes before an event with a time.
 
-**Quests** (Smooth Quests), with its own pages under `#/quests`:
+## Quests
+
+Smooth Quests, with its own pages under `#/quests`:
 - **Home:** **Create New Quest** and **+ Add a to-do** at the top, then three sections, with the rest folded at the bottom (Snoozed, To-dos done this week, Done quests).
 - **Needs you:** every task from every app but your own to-dos, grouped by when (Late, Today, This week, Later, Whenever) or by app, with each one's progress bar when it has one. A quest's task is here from a week before its day. Pull down to refresh. Once anything is assigned to you or by you, filter by Mine, From others (pet care someone assigned you) and For others (care you handed off while you're away).
 - **Quests:** each quest going, with its icon, its bar (a line for each milestone) and where it stands. Tap one for its page.
@@ -82,8 +107,11 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
   - **Debt Payoff Quest** (Create New Quest → Debt, or + Start a Debt Payoff Quest on Accounts): a card or loan, with milestones at every 20% of the balance, dated from the payoff plan.
   - **Pay period** ("Dec 7 – 22 Pay Period"): made for each paycheck with steps, never by hand. Its page is the check's pay period tasks, which tick themselves off. Once the next check comes, what's left can be ticked by hand; it stays open until it's all done and never fails. Only you see it.
 - Points (XP) are still counted on the server, but they aren't shown for now.
+- Its notification: **To-dos due today**, in the morning, with the ones due or late.
 
-**Flights** (Smooth Flights), with its own pages under `#/flights`, from your uploaded schedules:
+## Flights
+
+Smooth Flights, with its own pages under `#/flights`, from your uploaded schedules:
 - **Next flight** (live flight data, with an airline code in Flights settings): your next flight, or the one you're on, with its tail (assigned, planned on your schedule, or yours), "changed from" when it changes, the aircraft type, and the plane coming in for it: where from, when it lands, how late, and how long before you leave. Its page has a map with the plane moving on it while it flies (from a free public position feed by tail, or the flight-data service when the feed can't see it), the times as posted, expected and flown, weather and delays at both airports, the RON badge and checklist, and your next legs. **Change** sets the tail yourself; yours wins until the flight leaves. Trip pages show each followed leg's plane, its times as flown and the RON badge, and open the leg's page.
   - **RON:** a day's last leg shows whether the plane stays the night: from its next flight out of where you land (the next calendar day after 4 hours or more on the ground), or "RON likely" without data when the day ends away from base at or after an hour you set (8 pm to start). Say "It stays the night" or "It doesn't" to settle it, and check off your RON list (dump the ice, lock the liquor and BOB to start; edit it in Flights settings).
   - Pushes (each can be turned off): **Tail changed** ("Tomorrow's 14:05 to COS is now N456CD (was N123AB)") and **Your plane is running late**, when the plane coming in is due 15 minutes or more later than before; and **RON prep** (below).
@@ -103,42 +131,28 @@ There are no tab bars. Each app's home page ends in a row for each of its parts,
 - **Overnights:** a page for each airport and hotel that stays from trip to trip: amenities, the shuttle's phone, notes, a map with the hotel's pin, and your places (food, coffee, a gym, a walk, a shop) with notes and whether you'd go back, pinned with a tap on the map. It lists your nights there and the other hotels at that airport.
 - **Stats:** this month, this year, 12 months or all time: flights, block, credit, duty days, days away and miles, a map of everywhere you've been sized by visits, records, airports, overnights, hotels, routes, aircraft, tails, each month, and the crew you've flown with most. Only what has happened counts.
 - Maps need a connection (MapLibre with OpenFreeMap's free tiles, light or dark to match the app); everything else works offline.
+- Its notifications (Tail changed, Your plane is running late, RON prep and Commute) are the only ones that come while you're on duty.
 
-Opened from Home's Tasks:
-- **Review transactions:** file anything the app couldn't categorize. One card covers spending, bills, income and transfers, and can make a merchant rule.
-  - Filing a charge as a bill brings that bill's other charges along. Two bills from one store (two app subscriptions) stay apart: a charge filed in another bill line moves only with the charges at its price, and from then on they're two bills. Each line still finds its bill at every price it's had, so a line whose subscription changed price plans the current one. A bill that stopped before the months a line plans from doesn't lower it.
-  - **Payback** (above Confirm, for spending on a credit card, off by default): off leaves the charge on the card, tracked in its category but not counted in the budget or Left to Spend; on counts it and has the pay period tasks send it to the card. Bills on a card always count, and so does a refund (no switch: it comes off its category and off what's sent to the card). Charges from before Dec 6, 2026 count as Payback unless you change them. The same card edits any transaction.
-  - **One-time expense** (below Payback, for any spending), then **Apply to all past transactions** from the store, then Confirm: it counts this month as usual, but the automatic budget leaves it out of the months it plans from, so one big purchase doesn't raise the category's limit for the months after. The line's explanation says how much it left out, and the transaction shows "One-time".
-- **Pay period tasks:** for each paycheck, what to keep in checking for bills, what to pay the cards, and what to move to savings. The check you're on is its **pay period quest** in Quests, and Budget's link opens it.
-  - Tasks only check themselves off, from what your accounts show; there's nothing to tick by hand. Moves to the same account merge into one. A card whose minimum is paid but whose payment includes extra money says so, and what the rest is for. A move follows your budget until money goes toward it; from then on it keeps that amount for the rest of the pay period, and a move seen done stays done (though if its payment is undone, the money still counts as owed in what checking can spare); anything that changes after that is picked up by the next check. The budget's card payment and savings lines follow what the tasks send: never below what's sent or on its way, and on the month's last check, once that side's payments have started, they stay put and a change starts next month (the Budget tab, Debt and Savings pages say so).
-  - Each task shows how far along it is: how far over or short an account is for its bills, or how much of a move has been sent and how much is left, with a bar.
-  - A later check in the month sends what the earlier ones left of the month's card payment and savings, not just an even share.
-  - They never ask for more than checking can spare right now. The rest waits for a bonus still to come, or for room in checking, and the task says when.
-  - **Pay off what you charged** sends each card its Payback charges and bills from the pay period before; spending left on the card stays there.
+## Settings
 
-**Settings** (the gear on Home), for the whole app:
+The gear on Home, for the whole app:
 - **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
   - With a linked person, a **Sharing** card turns on what you share: your trips (days with report and release times, never pay, crew or notes) and your calendar (your Days events, never the private ones). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share shows in Days with their name.
-- Appearance (System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark) and Notifications (Web Push: alerts when something happens, and reminders for paydays and due dates that wait for daytime, and a weekly nudge to add a newer file for an account you upload CSVs for once its last one is two weeks old).
+- **Appearance:** System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark.
+- **Home screen:** the order of Home's app widgets, and which ones show.
+- **Notifications** (Web Push), grouped by app: a switch for all of an app's, and one for each kind under it. Alerts about something that just happened come any time; reminders (paydays, due dates, the morning's care and to-dos) wait for daytime. While you're on duty (report to release on a day you fly, with an hour's slack each side), only Flights' come through, and the rest wait until you're released.
 - Your account, and Sign out.
 
-Also:
+## Also
+
 - It installs to a phone's home screen.
 - When offline, Budget and Home's Budget widget show the last known numbers, and Home says its tasks will show once you're back online.
 - Sign-up is invite-only through a friend's link once an account exists.
-- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips and a calendar, and Riley is asking to share trips. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue, a few made-up events, one weekly and one a weekend away, a list of to-dos (one late, one today, two repeating, one weeks off, one with no day and one done), and quests: a 10K with one milestone reached and one late, a stretching habit three weeks into its streak, and a quest from its rainy-day fund, with its cards left to start from the budget. Its trips have made-up crew, tails and hotels, its last trip waits for one crew review (the captain's is done, and they fly the next trip too, which shows the notes), and its Pierre hotel has notes and three saved places. Its pay got a raise this month and it's spending at a lighter pace, so Left to Spend has room and the money left over goes to the highest-APR card.
+- **Try the demo** on the sign-in screen gives each visitor a fresh copy of made-up data, with bank sync and notifications off. Each copy has two made-up linked people of its own: Jordan already shares trips and a calendar, and Riley is asking to share trips. It also has two made-up cats and a snake with half a year of care log, one thing due today and one overdue, a few made-up events, one weekly and one a weekend away, a list of to-dos (one late, one today, two repeating, one weeks off, one with no day and one done), and quests: a 10K with its first milestone reached and the next one late, a summer trip being planned, and a Savings Quest for each of its savings goals. Its trips have made-up crew, tails and hotels, its last trip waits for one crew review (the captain's is done, and they fly the next trip too, which shows the notes), and its Pierre hotel has notes and three saved places. Its pay got a raise this month and it's spending at a lighter pace, so Left to Spend has room and the money left over goes to the highest-APR card.
 
 ## What's next
 
-Version 1.0 (the [`v1.0` tag](../../releases/tag/v1.0)) is Smooth Budget as it first shipped.
-
-Next, Smooth Budget grows into **Smooth Life**: one app and account with connected sub apps that share one timeline and one task list:
-- **Days:** a calendar.
-- **Pets:** care routines planned around the days you're home.
-- **Flights:** trips, overnights, and where your plane is.
-- **Quests:** goals and current tasks.
-
-It's built here on `main`, a piece at a time, so the live site and demo grow as each part lands. The first parts are in: Home, the shared timeline and task list, the library that plans repeating things (every N days, weekly, monthly, from the last time it was done) around the days you're home, sharing between linked people, Pets with its history import, growth charts, feeding guide, handling window, and sharing a pet with care handed off before a trip, Days with its agenda, day, week and month views, trip bars with their flights, your own events, and a private calendar feed for your phone's calendar, and Quests with Current Tasks, your own to-dos, snoozing, quests with milestones and a roadmap, habits with streaks, quests from savings goals and payoff, and XP with levels, and Flights with trip pages, crew and crew reviews, overnight pages with places, maps, Stats, live flight data (where's my plane, tail changes, the plane on the map, RON and its checklist), and the live flight (weather and turbulence, the map's weather layers, briefings saved for no wifi, phase timers, and the service and catering from your private rules), and the commute planner (when to leave and which train, with live delays).
+Every Smooth Life milestone is in. The one left, a **bid helper** for picking next month's trips, is on hold until it's wanted. Smaller ideas wait for later: a packing list for each trip, and a trip's per diem and pay on more pages.
 
 ## Stack
 
@@ -209,10 +223,10 @@ Open http://localhost:4173, sign in and load Home once. Stop both servers and re
 ### Importing your bank exports
 
 1. Download the CSV from Chase (checking or credit card) or Apple Card (Wallet → Card Balance → Statements → Export Transactions → CSV).
-2. In the app, open **Budget → Accounts → Upload a CSV**, add the account once (name, type, optionally the last 4 digits, and for a card what it owes today and optionally its limit and APR), pick the file, and import.
-3. Card payments and transfers are detected automatically. Anything without a category shows up under **Budget → Needs a category**. Tap a transaction to set its category, and tick "Always use this category" to create a merchant rule.
+2. In the app, open **Budget → Accounts →** the gear **→ Upload a CSV**, add the account once (name, type, optionally the last 4 digits, and for a card what it owes today and optionally its limit and APR), pick the file, and import.
+3. Card payments and transfers are detected automatically. Everything else waits in **Review transactions** (the Tasks button on Budget counts it) to be confirmed or filed.
 
-Re-importing an overlapping export is safe: rows already in the account are skipped, including ones your bank already synced through Plaid (in either order). Each import can be undone from **Recent imports**.
+Re-importing an overlapping export is safe: rows already in the account are skipped, including ones your bank already synced through Plaid (in either order). Each import can be undone from its file, listed under the upload.
 
 ### Connecting banks with Plaid
 
@@ -283,9 +297,9 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | Area | Where | Covers |
 |---|---|---|
 | Auth | `Auth/AuthEndpoints.cs` | Sign up (with a friend's invite), sign in and out, `me`, the demo (`POST /api/auth/demo`) |
-| Home | `Program.cs`, `Home/` | `GET /api/home/summary`: Left to Spend, Safe to Spend, the month overview, notices, sync health |
+| Home | `Program.cs`, `Home/` | `GET /api/home/summary`: Left to Spend, Safe to Spend, the month overview, notices, sync health; `GET`/`PUT /api/home/apps`: Home's app widgets in your order, and the hidden ones |
 | Accounts | `Accounts/` | Accounts and balances, each kind's year of balances, nicknames, closing, reopening and deleting an account |
-| Transactions | `Transactions/TransactionEndpoints.cs` | Search, Review, filing a transaction, merchant rules, income |
+| Transactions | `Transactions/TransactionEndpoints.cs` | Search, Review, filing a transaction, income |
 | Budget | `Budget/BudgetEndpoints.cs` | Categories, the summary, the automatic budget and generator, month close and sweeps, settings (`/api/settings/extra`: the extra money percentages) |
 | Bills | `Bills/RecurringEndpoints.cs` | Bills and subscriptions found from your transactions |
 | Debt | `Debt/DebtEndpoints.cs` | Cards and loans, Credit and Loans with their projections, each one's monthly amount, interest |
@@ -294,7 +308,7 @@ Each area maps its own endpoints in its folder under `backend/src/SmoothBudget.A
 | People | `Shared/SharedEndpoints.cs`, `Shared/Sharing.cs` | People (the routes keep the name `friends`), invites, shared costs and settle-up; `GET /api/shared/friends/{id}/sharing`, `PUT …/sharing/{app}` (`{on}`) and `POST …/sharing/{app}/answer` (`{accept}`) for what linked people share |
 | Import | `Import/ImportEndpoints.cs` | CSV import and undo |
 | Plaid | `Plaid/PlaidEndpoints.cs` | Link, connections, sync, Update bank data, the verified webhook, sandbox helpers (dev only) |
-| Notifications | `Notifications/Notifications.cs` | Web Push subscriptions and settings |
+| Notifications | `Notifications/Notifications.cs` | Web Push subscriptions; `GET /api/push/types` (each kind, with its app) and `PUT /api/push/types/{id}`; `GET /api/push/apps` and `PUT /api/push/apps/{id}` (a switch per app) |
 | Home | `Life/` | `GET /api/timeline?from=&to=` (trips, paydays, bills and card due dates, pet care and birthdays, Days events, up to 93 days; two weeks by default; for the Days app) and `GET /api/tasks` (review, pay period tasks, uploads, Budget's notices, share requests, pet care, to-dos; `snoozed` with `snoozedUntil` for what you put off, `assignedTo` and `from` for assigned care), each merged from every sub app's sources; shared items carry `sharedBy` |
 | Days | `Days/` | `GET`/`PUT`/`DELETE /api/days/events/{id}` and `POST /api/days/events` (title, start, end, all day, place, notes, repeat, repeat until, away, private; times are local); the views read `GET /api/timeline`, where your own trips carry their flights (`parts`); the calendar feed: `GET`/`POST`/`DELETE /api/days/feed` (status, a new link shown once, off) and `GET /api/days/feed/{token}.ics` (no sign-in; the link is the key) |
 | Quests | `Quests/` | `GET`/`PUT`/`DELETE /api/quests/todos/{id}` and `POST /api/quests/todos` (title, notes, due, repeat); `POST /api/quests/todos/{id}/done` and `/undo`; `POST /api/quests/snooze` (`key` as "source:key", `until` a day, or null to bring it back); `GET /api/quests` (level, quests of every kind, debt suggestions), `GET /api/quests/payperiod` (the pay period quest you're on, or 204) and `GET`/`PUT`/`DELETE /api/quests/{id}`, `POST /api/quests` (your own, with milestones) and `/api/quests/auto` (`kind` savings or debt, `id`); `POST /api/quests/{id}/finish` and `/reopen`; a to-do with `questId` (and `milestoneId`) is one of a quest's tasks; `POST /api/quests/{id}/milestones`, `PUT`/`DELETE /api/quests/milestones/{id}`, `POST /api/quests/milestones/{id}/done` and `/undo`; dated to-dos, milestones and quest target days are on `GET /api/timeline` |

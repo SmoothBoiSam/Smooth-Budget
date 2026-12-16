@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ApiError, api, flightsApi, lifeApi, mine, petsApi, questsApi, type FlightsHome, type HomeSummary, type LifeTask, type Me, type PetsOverview, type QuestInfo, type Timeline } from './api'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ApiError, api, flightsApi, lifeApi, mine, petsApi, questsApi, type FlightsHome, type HomeApps, type HomeSummary, type LifeTask, type Me, type PetsOverview, type QuestInfo, type Timeline } from './api'
 import { addDays, dayLabel, isoDay, lastDay, timeText } from './days'
 import { MiniRing } from './BudgetHome'
 import { formatCents } from './format'
@@ -12,6 +12,18 @@ import { Chevron, CountBubble, ErrorNotice, GearLink, Loading, Remember, Notice,
 /** How many tasks the Quests widget shows before "N more", and how many quests in progress under them. */
 const PREVIEW = 3
 const QUESTS_SHOWN = 3
+/** Home's app widgets in the usual order, before your own order loads (DECISIONS.md 423). */
+const HOME_APPS = ['budget', 'pets', 'days', 'flights']
+
+/** Your order is kept on this phone too, so Home doesn't shuffle while it loads or when you're offline. */
+function savedApps(householdId: string): HomeApps | null {
+  try {
+    const raw = localStorage.getItem(`home.apps.${householdId}`)
+    return raw ? (JSON.parse(raw) as HomeApps) : null
+  } catch {
+    return null
+  }
+}
 
 /** What Budget's widget says, for a screen reader: "$212.00 left to spend", "$56.13 over this month". */
 function widgetLine(h: HomeSummary) {
@@ -58,6 +70,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const [stamp, setStamp] = useState('') // when it loaded, as "2026-12-04T15:30", for what's still to come
   const [again, setAgain] = useState(0)
   const [localToday] = useState(() => isoDay(new Date()))
+  const [apps, setApps] = useState<HomeApps | null>(() => savedApps(me.householdId))
   const online = useOnline()
   useResume(useCallback(() => setAgain((n) => n + 1), []))
 
@@ -79,6 +92,13 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
         setHome(h)
       })
       .catch(() => undefined) // the widget keeps the last known amount
+    api
+      .homeApps()
+      .then((a) => {
+        localStorage.setItem(`home.apps.${me.householdId}`, JSON.stringify(a))
+        setApps(a)
+      })
+      .catch(() => undefined) // the usual order, or the one kept on this phone
     questsApi
       .overview()
       .then((q) => setQuests(q.quests.filter((x) => !x.done)))
@@ -119,6 +139,102 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const nextUp = upcoming.find((i) => !i.allDay) ?? upcoming[0]
 
   const flightLine = flightWidget(flights)
+
+  // Each app's widget, shown in your order without the ones you hid (DECISIONS.md 423).
+  const widgets: Record<string, ReactNode> = {
+    budget: (
+      <a
+        href="#/home"
+        aria-label={`Budget${home ? `, ${widgetLine(home)}` : ''}${budgetCount ? `, ${budgetCount} to do` : ''}`}
+        className="neu flex h-full flex-col rounded-3xl p-4"
+      >
+        <span className="flex items-center gap-2">
+          <span className="w-7 shrink-0">{icons.budgetApp}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">Budget</span>
+          <CountBubble n={budgetCount} small />
+        </span>
+        <span className="mt-3 block">
+          {home ? <MiniRing s={home} /> : <span className="block py-10 text-center text-xs text-ink-soft">Your money, month by month</span>}
+        </span>
+      </a>
+    ),
+    pets: (
+      <a
+        href="#/pets"
+        aria-label={`Pets${nextCare ? `, next: ${nextCare.name}, ${nextCare.next.label}` : ''}${petsCount ? `, ${petsCount} to do` : ''}`}
+        className="neu flex h-full flex-col rounded-3xl p-4"
+      >
+        <span className="flex items-center gap-2">
+          <span className="w-7 shrink-0">{icons.pets}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">Pets</span>
+          <CountBubble n={petsCount} small />
+        </span>
+        {/* The care that's next (plan 5.1): what, for whom, and when. */}
+        <span className="mt-3 block min-w-0">
+          {nextCare && pets ? (
+            <>
+              <span className="block truncate text-sm font-semibold">{nextCare.name}</span>
+              <span className="block truncate text-xs text-ink-soft">{nextCare.petIds.map((id) => pets.pets.find((p) => p.id === id)?.name).filter(Boolean).join(', ') || 'Household'}</span>
+              <span className={`mt-1 block text-xs font-semibold ${nextCare.next.daysUntil < 0 ? 'text-danger' : nextCare.next.daysUntil === 0 ? 'text-gold-ink' : 'text-ink-soft'}`}>
+                {nextCare.next.label}
+              </span>
+            </>
+          ) : (
+            <span className="block py-4 text-center text-xs text-ink-soft">{pets && pets.pets.length ? 'Add their care' : 'Your pets and their care'}</span>
+          )}
+        </span>
+      </a>
+    ),
+    days: (
+      <a
+        href="#/days"
+        aria-label={`Days${nextUp && soon ? `, next: ${nextUp.title}, ${dayLabel(nextUp.start.slice(0, 10) < soon.today ? soon.today : nextUp.start.slice(0, 10), soon.today)}` : ''}`}
+        className="neu flex h-full flex-col rounded-3xl p-4"
+      >
+        <span className="flex items-center gap-2">
+          <span className="w-7 shrink-0">{icons.days}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">Days</span>
+        </span>
+        {/* What's next today or tomorrow (plan 5.2), and how much else. */}
+        <span className="mt-3 block min-w-0">
+          {nextUp && soon ? (
+            <>
+              <span className="block truncate text-sm font-semibold">{nextUp.title}</span>
+              <span className="block truncate text-xs text-ink-soft">
+                {dayLabel(nextUp.start.slice(0, 10) < soon.today ? soon.today : nextUp.start.slice(0, 10), soon.today)}
+                {nextUp.allDay || nextUp.start.slice(0, 10) < soon.today ? '' : ` · ${timeText(nextUp.start)}`}
+              </span>
+              {upcoming.length > 1 && <span className="mt-1 block text-xs font-semibold text-ink-soft">{upcoming.length - 1} more today and tomorrow</span>}
+            </>
+          ) : (
+            <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing today or tomorrow' : 'Your calendar, with everything in it'}</span>
+          )}
+        </span>
+      </a>
+    ),
+    flights: (
+      <a href="#/flights" aria-label={`Flights${flightLine ? `, ${flightLine.title}, ${flightLine.sub}` : ''}${flightsCount ? `, ${flightsCount} to do` : ''}`} className="neu flex h-full flex-col rounded-3xl p-4">
+        <span className="flex items-center gap-2">
+          <span className="w-7 shrink-0">{icons.plane}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">Flights</span>
+          <CountBubble n={flightsCount} small />
+        </span>
+        {/* Today's next flight while you're on a trip, or your next trip and when you report (plan 3). */}
+        <span className="mt-3 block min-w-0">
+          {flightLine ? (
+            <>
+              <span className="block truncate text-sm font-semibold">{flightLine.title}</span>
+              <span className="block truncate text-xs text-ink-soft">{flightLine.sub}</span>
+              {flightLine.extra && <span className="mt-1 block truncate text-xs font-semibold text-gold-ink">{flightLine.extra}</span>}
+            </>
+          ) : (
+            <span className="block py-4 text-center text-xs text-ink-soft">{flights && !flights.hasSchedule ? 'Upload a schedule' : 'Your trips and overnights'}</span>
+          )}
+        </span>
+      </a>
+    ),
+  }
+  const shown = (apps?.order ?? HOME_APPS).filter((id) => !apps?.hidden.includes(id) && widgets[id])
 
   return (
     <Page>
@@ -177,97 +293,9 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
           Apps
         </h2>
         <ul className="grid auto-rows-fr grid-cols-2 gap-4">
-          <li>
-            <a
-              href="#/home"
-              aria-label={`Budget${home ? `, ${widgetLine(home)}` : ''}${budgetCount ? `, ${budgetCount} to do` : ''}`}
-              className="neu flex h-full flex-col rounded-3xl p-4"
-            >
-              <span className="flex items-center gap-2">
-                <span className="w-7 shrink-0">{icons.budgetApp}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Budget</span>
-                <CountBubble n={budgetCount} small />
-              </span>
-              <span className="mt-3 block">
-                {home ? <MiniRing s={home} /> : <span className="block py-10 text-center text-xs text-ink-soft">Your money, month by month</span>}
-              </span>
-            </a>
-          </li>
-          <li>
-            <a
-              href="#/pets"
-              aria-label={`Pets${nextCare ? `, next: ${nextCare.name}, ${nextCare.next.label}` : ''}${petsCount ? `, ${petsCount} to do` : ''}`}
-              className="neu flex h-full flex-col rounded-3xl p-4"
-            >
-              <span className="flex items-center gap-2">
-                <span className="w-7 shrink-0">{icons.pets}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Pets</span>
-                <CountBubble n={petsCount} small />
-              </span>
-              {/* The care that's next (plan 5.1): what, for whom, and when. */}
-              <span className="mt-3 block min-w-0">
-                {nextCare && pets ? (
-                  <>
-                    <span className="block truncate text-sm font-semibold">{nextCare.name}</span>
-                    <span className="block truncate text-xs text-ink-soft">{nextCare.petIds.map((id) => pets.pets.find((p) => p.id === id)?.name).filter(Boolean).join(', ') || 'Household'}</span>
-                    <span className={`mt-1 block text-xs font-semibold ${nextCare.next.daysUntil < 0 ? 'text-danger' : nextCare.next.daysUntil === 0 ? 'text-gold-ink' : 'text-ink-soft'}`}>
-                      {nextCare.next.label}
-                    </span>
-                  </>
-                ) : (
-                  <span className="block py-4 text-center text-xs text-ink-soft">{pets && pets.pets.length ? 'Add their care' : 'Your pets and their care'}</span>
-                )}
-              </span>
-            </a>
-          </li>
-          <li>
-            <a
-              href="#/days"
-              aria-label={`Days${nextUp && soon ? `, next: ${nextUp.title}, ${dayLabel(nextUp.start.slice(0, 10) < soon.today ? soon.today : nextUp.start.slice(0, 10), soon.today)}` : ''}`}
-              className="neu flex h-full flex-col rounded-3xl p-4"
-            >
-              <span className="flex items-center gap-2">
-                <span className="w-7 shrink-0">{icons.days}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Days</span>
-              </span>
-              {/* What's next today or tomorrow (plan 5.2), and how much else. */}
-              <span className="mt-3 block min-w-0">
-                {nextUp && soon ? (
-                  <>
-                    <span className="block truncate text-sm font-semibold">{nextUp.title}</span>
-                    <span className="block truncate text-xs text-ink-soft">
-                      {dayLabel(nextUp.start.slice(0, 10) < soon.today ? soon.today : nextUp.start.slice(0, 10), soon.today)}
-                      {nextUp.allDay || nextUp.start.slice(0, 10) < soon.today ? '' : ` · ${timeText(nextUp.start)}`}
-                    </span>
-                    {upcoming.length > 1 && <span className="mt-1 block text-xs font-semibold text-ink-soft">{upcoming.length - 1} more today and tomorrow</span>}
-                  </>
-                ) : (
-                  <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing today or tomorrow' : 'Your calendar, with everything in it'}</span>
-                )}
-              </span>
-            </a>
-          </li>
-          <li>
-            <a href="#/flights" aria-label={`Flights${flightLine ? `, ${flightLine.title}, ${flightLine.sub}` : ''}${flightsCount ? `, ${flightsCount} to do` : ''}`} className="neu flex h-full flex-col rounded-3xl p-4">
-              <span className="flex items-center gap-2">
-                <span className="w-7 shrink-0">{icons.plane}</span>
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold">Flights</span>
-                <CountBubble n={flightsCount} small />
-              </span>
-              {/* Today's next flight while you're on a trip, or your next trip and when you report (plan 3). */}
-              <span className="mt-3 block min-w-0">
-                {flightLine ? (
-                  <>
-                    <span className="block truncate text-sm font-semibold">{flightLine.title}</span>
-                    <span className="block truncate text-xs text-ink-soft">{flightLine.sub}</span>
-                    {flightLine.extra && <span className="mt-1 block truncate text-xs font-semibold text-gold-ink">{flightLine.extra}</span>}
-                  </>
-                ) : (
-                  <span className="block py-4 text-center text-xs text-ink-soft">{flights && !flights.hasSchedule ? 'Upload a schedule' : 'Your trips and overnights'}</span>
-                )}
-              </span>
-            </a>
-          </li>
+          {shown.map((id) => (
+            <li key={id}>{widgets[id]}</li>
+          ))}
         </ul>
       </section>
     </Page>

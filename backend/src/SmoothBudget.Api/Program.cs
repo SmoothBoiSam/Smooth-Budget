@@ -273,6 +273,7 @@ SmoothBudget.Api.Quests.QuestEndpoints.MapQuestEndpoints(app);
 SmoothBudget.Api.Flights.FlightsEndpoints.MapFlightsEndpoints(app);
 app.MapGet("/api/home/summary", (HttpContext ctx, HomeSummaryService svc, CancellationToken ct) => svc.GetAsync(ctx.User.HouseholdId(), ct))
     .RequireAuthorization();
+SmoothBudget.Api.Home.HomeApps.MapHomeAppsEndpoints(app);
 
 app.Run();
 

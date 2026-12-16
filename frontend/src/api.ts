@@ -151,6 +151,14 @@ export const api = {
   /** A fresh copy of the demo, just for this browser (DECISIONS.md 213). */
   demo: () => request<Me>('POST', '/auth/demo'),
   homeSummary: () => request<HomeSummary>('GET', '/home/summary'),
+  /** Home's app widgets in your order, and the ones you hid (DECISIONS.md 423). */
+  homeApps: () => request<HomeApps>('GET', '/home/apps'),
+  setHomeApps: (a: HomeApps) => request<HomeApps>('PUT', '/home/apps', a),
+}
+
+export interface HomeApps {
+  order: string[]
+  hidden: string[]
 }
 
 export interface Account {
@@ -1670,6 +1678,9 @@ export const pushApi = {
   /** Each kind of notification and whether it's on, for the whole household (DECISIONS.md 163). */
   types: () => request<NotificationType[]>('GET', '/push/types'),
   setType: (id: string, on: boolean) => request<void>('PUT', `/push/types/${encodeURIComponent(id)}`, { on }),
+  /** One switch per app over its kinds (DECISIONS.md 423). */
+  apps: () => request<NotificationApp[]>('GET', '/push/apps'),
+  setApp: (id: string, on: boolean) => request<void>('PUT', `/push/apps/${encodeURIComponent(id)}`, { on }),
 }
 
 /** Transaction search filters. Amounts are dollars as typed ("12.50"), dates are yyyy-mm-dd; empty means not set. */
@@ -1693,6 +1704,14 @@ export interface NotificationType {
   id: string
   title: string
   detail: string
+  on: boolean
+  /** The app it belongs to, for its group (DECISIONS.md 423). */
+  app: string
+}
+
+export interface NotificationApp {
+  id: string
+  title: string
   on: boolean
 }
 
