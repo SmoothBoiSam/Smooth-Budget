@@ -137,7 +137,7 @@ function Celebrate({ name, onClose }: { name: string; onClose: () => void }) {
   return createPortal(
     <div role="status" className="fixed inset-0 z-40 grid place-items-center bg-slate-900/40 p-6" onClick={onClose}>
       <div className="animate-rise-in w-full max-w-xs rounded-3xl bg-surface p-6 text-center shadow-lg">
-        <img src="/brand/cat-plenty.png" alt="" className="mx-auto w-28" />
+        <img src="/brand/cat-plenty.png" alt="" className="mx-auto w-36" />
         <p className="mt-3 text-lg font-bold">Quest complete!</p>
         <p className="mt-1 text-sm text-ink-soft">{name}</p>
       </div>

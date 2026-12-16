@@ -17,9 +17,9 @@ import { AppTasks } from './AppTasks'
  */
 type Level = 'plenty' | 'getting-low' | 'near-zero' | 'over'
 const levels: Record<Level, { ring: string; tone: 'good' | 'todo' | 'danger'; label: string; cat: { src: string; alt: string } }> = {
-  plenty: { ring: 'stroke-good', tone: 'good', label: 'On track', cat: { src: '/brand/cat-plenty.png', alt: 'A happy cat holding a pile of emeralds' } },
-  'getting-low': { ring: 'stroke-gold', tone: 'todo', label: 'Getting low', cat: { src: '/brand/cat-low.png', alt: 'A worried cat holding one small emerald' } },
-  'near-zero': { ring: 'stroke-danger', tone: 'danger', label: 'Running low', cat: { src: '/brand/cat-over.png', alt: 'A crying cat' } },
+  plenty: { ring: 'stroke-good', tone: 'good', label: 'On track', cat: { src: '/brand/cat-plenty.png', alt: 'A happy cat holding a pile of five emeralds, with sparkles around it' } },
+  'getting-low': { ring: 'stroke-gold', tone: 'todo', label: 'Getting low', cat: { src: '/brand/cat-low.png', alt: 'A worried cat holding three emeralds' } },
+  'near-zero': { ring: 'stroke-danger', tone: 'danger', label: 'Running low', cat: { src: '/brand/cat-near.png', alt: 'A wide-eyed cat holding its last emerald' } },
   over: { ring: 'stroke-danger', tone: 'danger', label: 'Overspent', cat: { src: '/brand/cat-over.png', alt: 'A crying cat' } },
 }
 /** The level for an amount left: the server's own lines (below zero; zero or under 15%) plus the 40% one. */
@@ -528,16 +528,18 @@ function Gauge({ s, shown }: { s: HomeSummary; shown: ReturnType<typeof useShown
             {amount}
           </span>
         </span>
+        {/* Each picture has room around the cat for sparkles (DECISIONS.md 422), so it's drawn larger than its box to
+            keep the cat itself 64px tall. */}
         <div className="relative mx-auto size-16">
-          {(['plenty', 'getting-low', 'near-zero'] as const).map((l) => {
-            const on = (shown.level === 'over' ? 'near-zero' : shown.level) === l
+          {(['plenty', 'getting-low', 'near-zero', 'over'] as const).map((l) => {
+            const on = shown.level === l
             return (
               <img
                 key={l}
                 src={levels[l].cat.src}
                 alt={on ? style.cat.alt : ''}
                 aria-hidden={!on}
-                className={`absolute inset-0 size-16 object-contain transition-[opacity,transform] duration-500 ${on ? 'scale-100 opacity-100' : 'scale-90 opacity-0'}`}
+                className={`absolute -inset-[9.3px] size-[82.6px] max-w-none object-contain transition-[opacity,transform] duration-500 ${on ? 'scale-100 opacity-100' : 'scale-90 opacity-0'}`}
               />
             )
           })}
