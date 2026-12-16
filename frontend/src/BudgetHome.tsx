@@ -5,9 +5,8 @@ import { icons } from './icons'
 import { formatCents, formatDay, formatTime, isMaxed, spendingBar } from './format'
 import { useArrivals, useTween } from './motion'
 import { saved, useOnline, useResume } from './offline'
-import { BackPill, Card, Chevron, Loading, Remember, Notice, Pill, Row, Rows } from './ui'
+import { BackPill, Card, Chevron, Loading, Remember, Notice, Row, Rows } from './ui'
 import { HOME_BACK, usePageTitle } from './nav'
-import { MoneyRows } from './Paychecks'
 import { AppTasks } from './AppTasks'
 
 /**
@@ -16,11 +15,11 @@ import { AppTasks } from './AppTasks'
  * ring, your status cat (DECISIONS.md 139) and the label all follow it.
  */
 type Level = 'plenty' | 'getting-low' | 'near-zero' | 'over'
-const levels: Record<Level, { ring: string; tone: 'good' | 'todo' | 'danger'; label: string; cat: { src: string; alt: string } }> = {
-  plenty: { ring: 'stroke-good', tone: 'good', label: 'On track', cat: { src: '/brand/cat-plenty.png', alt: 'A happy cat holding a pile of five emeralds, with sparkles around it' } },
-  'getting-low': { ring: 'stroke-gold', tone: 'todo', label: 'Getting low', cat: { src: '/brand/cat-low.png', alt: 'A worried cat holding three emeralds' } },
-  'near-zero': { ring: 'stroke-danger', tone: 'danger', label: 'Running low', cat: { src: '/brand/cat-near.png', alt: 'A wide-eyed cat holding its last emerald' } },
-  over: { ring: 'stroke-danger', tone: 'danger', label: 'Overspent', cat: { src: '/brand/cat-over.png', alt: 'A crying cat' } },
+const levels: Record<Level, { cat: { src: string; alt: string } }> = {
+  plenty: { cat: { src: '/brand/cat-plenty.png', alt: 'A happy cat holding a pile of five emeralds, with sparkles around it' } },
+  'getting-low': { cat: { src: '/brand/cat-low.png', alt: 'A worried cat holding three emeralds' } },
+  'near-zero': { cat: { src: '/brand/cat-near.png', alt: 'A wide-eyed cat holding its last emerald' } },
+  over: { cat: { src: '/brand/cat-over.png', alt: 'A crying cat' } },
 }
 /** The level for an amount left: the server's own lines (below zero; zero or under 15%) plus the 40% one. */
 function levelAt(leftCents: number, limitCents: number): Level {
@@ -232,7 +231,6 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
           <Remember id="budget.summary">
             <Summary
               summary={summary}
-              stale={!!savedAt}
               footer={
                 <>
                   {/* With banks connected: one button that has Plaid check them all now (DECISIONS.md 242), at the bottom of the Left to Spend card (337). Pull to refresh stays free. */}
@@ -243,9 +241,9 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
                         type="button"
                         onClick={() => void updateBanks()}
                         disabled={loading}
-                        className="flex items-center gap-1.5 rounded-full neu-sm px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
+                        className="flex items-center gap-1 rounded-full neu-sm px-4 py-2 text-xs font-semibold text-accent disabled:opacity-50"
                       >
-                        <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
+                        <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor" aria-hidden>
                           <path d="M13.5 2 4.5 13.5h6L9.5 22l9-11.5h-6z" />
                         </svg>
                         {loading && syncing ? 'Updating…' : 'Instant Update'}
@@ -293,12 +291,13 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
           </Remember>
         )}
 
-        {/* Where the tabs were (DECISIONS.md 337, 338): a row for each part of Budget, with what was the Money page in the middle. */}
+        {/* Where the tabs were (DECISIONS.md 337, 338, 424): a row for each part of Budget, titles only. */}
         <Card>
           <Rows>
-            <Row icon={icons.budget} label={<span className="font-semibold">Breakdown</span>} hint="Categories, bills, limits and budget settings" href="#/budget" />
-            <MoneyRows onSignedOut={onSignedOut} />
-            <Row icon={icons.debit} label={<span className="font-semibold">Accounts</span>} hint="Checking, savings, cards, loans and monthly contributions" href="#/more/accounts" />
+            <Row icon={icons.budget} label={<span className="font-semibold">Breakdown</span>} href="#/budget" />
+            <Row icon={icons.debit} label={<span className="font-semibold">Accounts</span>} href="#/more/accounts" />
+            <Row icon={icons.payday} label={<span className="font-semibold">Income</span>} href="#/income" />
+            <Row icon={icons.search} label={<span className="font-semibold">Transactions</span>} href="#/transactions" />
           </Rows>
         </Card>
       </main>
@@ -544,13 +543,8 @@ function Gauge({ s, shown }: { s: HomeSummary; shown: ReturnType<typeof useShown
             )
           })}
         </div>
-        <h2 id="lts-label" className="mt-1 text-xs font-medium text-ink-soft">
+        <h2 id="lts-label" className={`mt-1 text-xs font-medium ${shown.adjusted ? 'text-gold-ink' : 'text-ink-soft'}`}>
           {shown.adjusted ? 'Safe to Spend' : 'Left to Spend'}
-          {shown.adjusted && (
-            <span role="img" aria-label="Caution" className="ml-1">
-              ⚠️
-            </span>
-          )}
         </h2>
         <p
           data-testid="left-to-spend"
@@ -561,8 +555,12 @@ function Gauge({ s, shown }: { s: HomeSummary; shown: ReturnType<typeof useShown
           {formatCents(shown.left)}
         </p>
         <p className="mt-0.5 text-xs text-ink-faint">
-          {/* Just the day; the line under the ring says what lands then (DECISIONS.md 292). */}
-          {s.safeToSpend ? `until ${formatDay(s.safeToSpend.untilDate)}` : `${s.daysRemaining} ${s.daysRemaining === 1 ? 'day' : 'days'} left`}
+          {/* "until payday" (DECISIONS.md 424); money landing sooner than payday (a bonus) keeps its day. */}
+          {s.safeToSpend
+            ? s.safeToSpend.untilDate === s.safeToSpend.payDate
+              ? 'until payday'
+              : `until ${formatDay(s.safeToSpend.untilDate)}`
+            : `${s.daysRemaining} ${s.daysRemaining === 1 ? 'day' : 'days'} left`}
         </p>
       </div>
     </div>
@@ -632,10 +630,9 @@ function CashCheckRow({ cash: c, shortCents, pickUp }: { cash: CashCheck; shortC
   )
 }
 
-function Summary({ summary: s, stale, footer }: { summary: HomeSummary; stale: boolean; footer: ReactNode }) {
+function Summary({ summary: s, footer }: { summary: HomeSummary; footer: ReactNode }) {
   const shown = useShownLeft(s)
-  const style = levels[shown.level]
-  const notices = homeNotices(s, stale)
+  const notices = homeNotices(s)
 
   // A notice that turns up while you're looking (after a sync, say) slides in; the ones already there don't.
   const isNew = useArrivals(notices.map((n) => n.key))
@@ -644,16 +641,15 @@ function Summary({ summary: s, stale, footer }: { summary: HomeSummary; stale: b
     <>
       <section aria-labelledby="lts-label" className="neu mt-5 rounded-[2rem] px-5 pt-6 pb-5">
         <Gauge s={s} shown={shown} />
-        {/* Safe to Spend (DECISIONS.md 276): while checking can't cover Left to Spend until payday, the number is what it
-            can. It's Home's one cash warning (275); the payday tasks say which bills and transfers come first. */}
-        {s.safeToSpend && (
-          <a href="#/tasks/payday" className="mt-3 block text-center text-xs font-medium text-ink-soft">
-            Checking can't cover Left to Spend until {s.safeToSpend.until}.
-          </a>
+        {/* The next payday and about what it brings home (DECISIONS.md 424), in place of the level's name. */}
+        {s.nextPayday && (
+          <div className="mt-4 text-center">
+            <a href="#/income" className="inline-block rounded-2xl bg-ink/[0.06] px-4 py-1.5 text-xs font-semibold text-ink-soft">
+              <span className="block">Next payday {formatDay(s.nextPayday.payDate)}</span>
+              {s.nextPayday.hasSchedule && <span className="block tabular-nums">{formatCents(s.nextPayday.netCents)}</span>}
+            </a>
+          </div>
         )}
-        <div className="mt-4 text-center">
-          <Pill tone={style.tone}>{style.label}</Pill>
-        </div>
         {s.spending && s.spending.length > 0 && <SpendingRows items={s.spending} />}
         {footer}
       </section>

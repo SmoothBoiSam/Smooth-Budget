@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ApiError, paydayApi, type PayCheck, type PaydaySummary } from './api'
-import { icons } from './icons'
-import { useRemembered, useResume } from './offline'
-import { Caret, Chevron, Row as MenuRow } from './ui'
+import { useState } from 'react'
+import type { PayCheck, PaydaySummary } from './api'
+import { useRemembered } from './offline'
+import { Caret, Chevron } from './ui'
 import { formatCents, formatDay } from './format'
-import { earlyNote, finished, paidTitle, weekday } from './paycheck'
+import { earlyNote, finished, paidTitle } from './paycheck'
 
 const monthName = (iso: string) => {
   const [y, m] = iso.split('-').map(Number)
@@ -103,42 +102,6 @@ export function Paychecks({ s }: { s: PaydaySummary }) {
             {s.modelEdited ? ' (with your edits)' : ''}. Irregular payouts are left out.
           </p>
         </>
-  )
-}
-
-/**
- * What was the Money page, as rows on Budget's home page (DECISIONS.md 338): Income and Transactions. Debit, Debt and
- * Savings became Accounts, right below (DECISIONS.md 410).
- */
-export function MoneyRows({ onSignedOut }: { onSignedOut: () => void }) {
-  const [payday, setPayday] = useState<PaydaySummary | null>(null)
-
-  // The rows show straight away; their lines fill in as each loads, and one that fails keeps its plain line.
-  const load = useCallback(() => {
-    paydayApi
-      .summary()
-      .then(setPayday)
-      .catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 401) onSignedOut()
-      })
-  }, [onSignedOut])
-  useEffect(load, [load])
-  useResume(load)
-
-  // The check you're on, or the next one: what the Income row leads with (DECISIONS.md 249).
-  const next = payday?.checks.find((c) => !finished(c) && (c.hasSchedule || c.landedNetCents !== null))
-  const payLine = !payday
-    ? 'Your pay, schedule and pay stubs'
-    : payday.scheduleMonths.length === 0 && payday.stubCount === 0
-      ? 'Import a schedule and pay stubs to forecast your pay'
-      : next
-        ? `${next.isCurrent ? 'Paid' : 'Next check'} ${weekday(next.payDate)} · ${next.landedNetCents === null ? 'about ' : ''}${formatCents(next.landedNetCents ?? next.netCents)}`
-        : 'Your pay, schedule and pay stubs'
-  return (
-    <>
-      <MenuRow icon={icons.payday} label={<span className="font-semibold">Income</span>} hint={payLine} href="#/income" />
-      <MenuRow icon={icons.search} label={<span className="font-semibold">Transactions</span>} hint="Every transaction, with search" href="#/transactions" />
-    </>
   )
 }
 
