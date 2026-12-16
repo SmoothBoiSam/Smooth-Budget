@@ -721,6 +721,8 @@ export interface ExtraAccount {
   percent: number
   /** The percent you set (kept while on Auto). */
   setPercent: number | null
+  /** Its percent on Auto, shown as soon as Auto is turned on, before saving (DECISIONS.md 425). */
+  autoPercent: number
   paidOff: boolean
 }
 

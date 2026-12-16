@@ -260,7 +260,8 @@ function DebtCard({ title, group: g, debts, onOpen, children }: { title: string;
 /**
  * A kind's card (DECISIONS.md 410): its name, the total now, a chart of each account's balance (its own color) and the
  * total (the ink line: white in dark mode), and a row for each account with its color's dot, its name and its balance.
- * One account is one line, the total's. Hovering or touching the chart shows that day's numbers in the rows.
+ * One account is one line in its color, with no total line (DECISIONS.md 425). Hovering or touching the chart shows that
+ * day's numbers in the rows.
  */
 function BalanceCard({
   title,
@@ -315,7 +316,7 @@ function BalanceCard({
         {lines.map((l, k) =>
           row(
             l,
-            <span aria-hidden className={`size-2.5 shrink-0 rounded-full ${many ? '' : 'bg-ink'}`} style={many ? { background: seriesColor(k) } : undefined} />,
+            <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: seriesColor(k) }} />,
             h ? (h.byAccount[k] ?? 0) : l.balanceCents,
           ),
         )}
@@ -326,7 +327,10 @@ function BalanceCard({
   )
 }
 
-/** The lines: every account's (thin) and the total (thick ink), solid up to now and dashed after when there's a forecast. */
+/**
+ * The lines: every account's (thin, its color) and the total (thick ink), solid up to now and dashed after when there's a
+ * forecast. One account is just its own line, thick, in its color.
+ */
 function LinesChart({
   title,
   points,
@@ -417,7 +421,7 @@ function LinesChart({
             {l.ahead && <path d={l.ahead} strokeDasharray="4 3" />}
           </g>
         ))}
-        <g className="stroke-ink" fill="none" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round">
+        <g className={many ? 'stroke-ink' : undefined} style={many ? undefined : { stroke: seriesColor(0) }} fill="none" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round">
           {total.past && <path d={total.past} />}
           {total.ahead && <path d={total.ahead} strokeDasharray="6 4" />}
         </g>
@@ -439,7 +443,7 @@ function LinesChart({
             <line x1={x(hover)} x2={x(hover)} y1={pad.t} y2={H - pad.b} className="stroke-slate-400" strokeWidth={1} strokeDasharray="3 3" />
             {many &&
               h.byAccount.map((v, k) => <circle key={k} cx={x(hover)} cy={y(v)} r={3.5} style={{ fill: seriesColor(k) }} className="stroke-surface" strokeWidth={2} />)}
-            <circle cx={x(hover)} cy={y(h.totalCents)} r={4} className="fill-ink stroke-surface" strokeWidth={2} />
+            <circle cx={x(hover)} cy={y(h.totalCents)} r={4} className={`stroke-surface ${many ? 'fill-ink' : ''}`} style={many ? undefined : { fill: seriesColor(0) }} strokeWidth={2} />
           </g>
         )}
       </svg>

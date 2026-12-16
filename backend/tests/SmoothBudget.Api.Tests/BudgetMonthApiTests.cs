@@ -240,6 +240,11 @@ public class BudgetMonthApiTests(TestApp app) : IClassFixture<TestApp>
             new SmoothBudget.Api.Budget.ExtraSettingsRequest(false, [new(Guid.NewGuid(), 100)]), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync("/api/settings/extra",
             new SmoothBudget.Api.Budget.ExtraSettingsRequest(false, [new(debt.Id, 75), new(savings.Id, 25)]), Json)).StatusCode);
+        // Off Auto, each account still says what Auto would give it (DECISIONS.md 425): all of it to the card that owes.
+        var settings = (await client.GetFromJsonAsync<SmoothBudget.Api.Budget.ExtraSettingsDto>("/api/settings/extra", Json))!;
+        Assert.False(settings.Auto);
+        Assert.Equal((75, 100), (settings.Accounts.Single(a => a.Id == debt.Id).Percent, settings.Accounts.Single(a => a.Id == debt.Id).AutoPercent));
+        Assert.Equal((25, 0), (settings.Accounts.Single(a => a.Id == savings.Id).Percent, settings.Accounts.Single(a => a.Id == savings.Id).AutoPercent));
         await ImportAsync(client, card, "10/10/2026,10/11/2026,FRESH MARKET,Groceries,Sale,-10.00,"); // 1,000.00 under
         await Budget(client);
 

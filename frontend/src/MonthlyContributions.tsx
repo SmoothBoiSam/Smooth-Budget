@@ -3,14 +3,14 @@ import { budgetEditApi, debtApi, savingsApi, type ExtraAccount, type ExtraSettin
 import { centsToInput, formatCents, parseDollars } from './format'
 import { Switch } from './NotificationSetting'
 
-const formatApr = (bps: number) => `${(bps / 100).toFixed(2).replace(/\.?0+$/, '')}%`
 type Mode = 'amount' | 'percent'
 
 /**
  * Monthly Contributions, at the bottom of Accounts (DECISIONS.md 344, 409, 410): every card, loan and savings account,
  * each on a set amount (a card's or loan's is the extra on top of its minimum) or a percentage of the money your pay leaves
  * over after bills, spending and minimums. Auto picks the percentages (your highest-APR card first, then savings goals by
- * what each still needs); without it, yours have to add up to 100%. One Save sends it all.
+ * what each still needs) and shows them as soon as it's turned on; without it, yours have to add up to 100%. One Save
+ * sends it all. Each account is one row: its name, what it gets this month, $ or %, and the amount (DECISIONS.md 425).
  */
 export default function MonthlyContributions({ onChanged }: { onChanged?: () => void }) {
   const [s, setS] = useState<ExtraSettings | null>(null)
@@ -52,6 +52,8 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
   const total = sharing.reduce((t, a) => t + (pctOf(a.id) ?? 0), 0)
   const amountsOk = s.accounts.every((a) => modes[a.id] !== 'amount' || amountOf(a.id) !== null)
   const pctsOk = auto || sharing.length === 0 || (sharing.every((a) => pctOf(a.id) !== null) && total === 100)
+  // Auto's percents are for the accounts on % as saved; after a switch to or from $ they're worked out on Save.
+  const sameModes = s.accounts.every((a) => (modes[a.id] === 'amount') === (a.typedCents !== null))
   const typedNow = (a: ExtraAccount) => (modes[a.id] === 'amount' ? amountOf(a.id) : null)
   const amountChanged = s.accounts.some((a) => typedNow(a) !== a.typedCents || (modes[a.id] === 'amount') !== (a.typedCents !== null))
   const pctChanged = !auto && sharing.some((a) => pctOf(a.id) !== (a.setPercent ?? 0))
@@ -76,7 +78,7 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
         await budgetEditApi.saveExtra(false, sharing.map((a) => ({ id: a.id, percent: pctOf(a.id) ?? 0 })).filter((x) => x.percent > 0))
       }
       show(await budgetEditApi.extra())
-      setStatus({ ok: true, text: 'Saved. This month’s budget and your pay tasks follow it now.' })
+      setStatus({ ok: true, text: 'Saved.' })
       onChanged?.()
     } catch (e) {
       setStatus({ ok: false, text: e instanceof Error ? e.message : 'Couldn’t save that.' })
@@ -91,11 +93,11 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
     if (m === 'percent' && (pcts[a.id] ?? '') === '') setPcts({ ...pcts, [a.id]: '0' })
   }
 
-  const seg = (on: boolean) => `rounded-full px-2.5 py-1 text-[11px] font-semibold ${on ? 'bg-accent text-accent-ink' : 'bg-ink/[0.07] text-ink-soft'}`
+  const seg = (on: boolean) => `w-7 rounded-full py-1 text-xs font-semibold ${on ? 'bg-accent text-accent-ink' : 'text-ink-soft'}`
   return (
     <section aria-labelledby="contrib-h" className="mt-4 rounded-3xl neu p-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="contrib-h" className="text-sm font-semibold">
+      <div className="flex items-center gap-3">
+        <h2 id="contrib-h" className="min-w-0 flex-1 text-sm font-semibold">
           Monthly Contributions
         </h2>
         {!auto && sharing.length > 0 && (
@@ -103,16 +105,8 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
             {total}%
           </span>
         )}
-      </div>
-
-      <div className="mt-3 flex items-center gap-3 rounded-2xl neu-inset px-4 py-3">
-        <span className="min-w-0 flex-1">
-          <span id="contrib-auto" className="block text-sm font-medium">
-            Auto
-          </span>
-          <span className="block text-xs text-ink-soft">
-            {auto ? 'Picks the percentages: your highest-APR card first, then savings goals by what each still needs.' : 'Your own percentages, adding up to 100%.'}
-          </span>
+        <span id="contrib-auto" className="text-sm text-ink-soft">
+          Auto
         </span>
         <Switch on={auto} disabled={busy} onClick={() => setAuto(!auto)} labelledBy="contrib-auto" />
       </div>
@@ -121,83 +115,69 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
         {s.accounts.map((a) => {
           const mode = modes[a.id] ?? 'percent'
           return (
-            <li key={a.id} className="py-3">
-              <div className="flex items-center gap-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{a.name}</span>
-                  <span className="block text-xs text-ink-soft">{describe(a)}</span>
+            <li key={a.id} className="flex items-center gap-2.5 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{a.name}</span>
+                <span className="block truncate text-xs text-ink-soft tabular-nums">{a.paidOff ? 'Paid off' : `${formatCents(a.monthCents)} this month`}</span>
+              </span>
+              <span role="radiogroup" aria-label={`How ${a.name} gets money`} className="flex shrink-0 rounded-full neu-inset p-0.5">
+                <button type="button" role="radio" aria-checked={mode === 'amount'} aria-label="Set amount" disabled={busy} onClick={() => pickMode(a, 'amount')} className={seg(mode === 'amount')}>
+                  $
+                </button>
+                <button type="button" role="radio" aria-checked={mode === 'percent'} aria-label="Percentage" disabled={busy} onClick={() => pickMode(a, 'percent')} className={seg(mode === 'percent')}>
+                  %
+                </button>
+              </span>
+              {mode === 'amount' ? (
+                <span className="flex h-9 w-20 shrink-0 items-center rounded-xl neu-inset px-2">
+                  <span className="text-sm text-ink-soft">{a.kind === 'Savings' ? '$' : '+$'}</span>
+                  <input
+                    aria-label={`${a.name}'s amount${a.kind !== 'Savings' && a.minimumCents > 0 ? ` over its ${formatCents(a.minimumCents)} ${a.kind === 'Loan' ? 'payment' : 'minimum'}` : ''}`}
+                    value={amounts[a.id] ?? ''}
+                    onChange={(e) => setAmounts({ ...amounts, [a.id]: e.target.value })}
+                    inputMode="decimal"
+                    placeholder="0"
+                    className="w-full min-w-0 bg-transparent text-right text-base tabular-nums outline-none"
+                  />
                 </span>
-                {mode === 'amount' ? (
-                  <span className="flex w-28 shrink-0 items-center rounded-xl neu-inset px-2 py-1.5">
-                    <span className="text-sm text-ink-soft">{a.kind === 'Savings' ? '$' : '+$'}</span>
-                    <input
-                      aria-label={`${a.name}'s amount`}
-                      value={amounts[a.id] ?? ''}
-                      onChange={(e) => setAmounts({ ...amounts, [a.id]: e.target.value })}
-                      inputMode="decimal"
-                      placeholder="0"
-                      className="w-full bg-transparent text-right text-base tabular-nums outline-none"
-                    />
-                  </span>
-                ) : auto ? (
-                  <span className="shrink-0 text-sm font-semibold tabular-nums">{a.typedCents === null ? `${a.percent}%` : 'Auto'}</span>
-                ) : (
-                  <span className="flex w-20 shrink-0 items-center rounded-xl neu-inset px-2 py-1.5">
-                    <input
-                      aria-label={`${a.name}'s percent`}
-                      value={pcts[a.id] ?? ''}
-                      onChange={(e) => setPcts({ ...pcts, [a.id]: e.target.value.replace(/[^0-9]/g, '').slice(0, 3) })}
-                      inputMode="numeric"
-                      className="w-full bg-transparent text-right text-base tabular-nums outline-none"
-                    />
-                    <span className="pl-0.5 text-sm text-ink-soft">%</span>
-                  </span>
-                )}
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-3">
-                <span role="radiogroup" aria-label={`How ${a.name} gets money`} className="flex gap-1.5">
-                  <button type="button" role="radio" aria-checked={mode === 'amount'} disabled={busy} onClick={() => pickMode(a, 'amount')} className={seg(mode === 'amount')}>
-                    Set Amount
-                  </button>
-                  <button type="button" role="radio" aria-checked={mode === 'percent'} disabled={busy} onClick={() => pickMode(a, 'percent')} className={seg(mode === 'percent')}>
-                    Percentage
-                  </button>
+              ) : auto ? (
+                <span className="flex h-9 w-20 shrink-0 items-center justify-end pr-2 text-sm font-semibold tabular-nums">
+                  {sameModes ? `${a.autoPercent}%` : 'Auto'}
                 </span>
-                <span className="text-right text-[11px] text-ink-soft tabular-nums">
-                  {mode === 'amount' && a.kind !== 'Savings' && a.minimumCents > 0
-                    ? `over the ${formatCents(a.minimumCents)} ${a.kind === 'Loan' ? 'payment' : 'minimum'}`
-                    : a.paidOff && mode === 'percent'
-                      ? 'Owes nothing: its share goes to the others'
-                      : `${formatCents(a.monthCents)} this month`}
+              ) : (
+                <span className="flex h-9 w-20 shrink-0 items-center rounded-xl neu-inset px-2">
+                  <input
+                    aria-label={`${a.name}'s percent`}
+                    value={pcts[a.id] ?? ''}
+                    onChange={(e) => setPcts({ ...pcts, [a.id]: e.target.value.replace(/[^0-9]/g, '').slice(0, 3) })}
+                    inputMode="numeric"
+                    className="w-full min-w-0 bg-transparent text-right text-base tabular-nums outline-none"
+                  />
+                  <span className="pl-0.5 text-sm text-ink-soft">%</span>
                 </span>
-              </div>
+              )}
             </li>
           )
         })}
       </ul>
 
-      {!auto && s.accounts.some((a) => a.paidOff && modes[a.id] === 'percent' && (pctOf(a.id) ?? 0) > 0) && (
-        <p className="mt-1 text-xs text-ink-soft">A paid-off card’s percent is shared by the others until it owes again.</p>
-      )}
       {!auto && sharing.length > 0 && total !== 100 && (
         <p role="alert" className="mt-1 text-xs text-danger">
-          The percentages add up to {total}%. Make it 100% to save.
+          Make the percentages add up to 100% to save.
         </p>
       )}
       {noneSharing && (
         <p className="mt-1 text-xs text-ink-soft">
-          Every account has a set amount, so what’s left over is shared by all of them{s.auto ? '. Turn Auto back on, or put one on a percentage.' : '.'}
+          {s.auto ? 'Put one account on a percentage, or turn Auto back on.' : 'Every account has a set amount, so what’s left over is shared by all of them.'}
         </p>
       )}
-      {!amountsOk && <p className="mt-1 text-xs text-danger">Type an amount for each account on a set amount.</p>}
+      {!amountsOk && <p className="mt-1 text-xs text-danger">Type an amount for each account set to $.</p>}
       {s.interestCostCents !== null && s.interestCostCents > 0 && (
-        <p className="mt-2 text-xs font-medium text-gold-ink">
-          This costs {formatCents(s.interestCostCents)} more in interest than paying the highest rate first.
-        </p>
+        <p className="mt-2 text-xs font-medium text-gold-ink">Costs {formatCents(s.interestCostCents)} more in interest than the highest rate first.</p>
       )}
       {changed && (
         <div className="mt-3 flex gap-3">
-          <button type="button" disabled={busy} onClick={() => show(s)} className="flex-1 rounded-2xl neu py-2.5 text-sm font-semibold text-ink-soft">
+          <button type="button" disabled={busy} onClick={() => { show(s); setStatus(null) }} className="flex-1 rounded-2xl neu py-2.5 text-sm font-semibold text-ink-soft">
             Reset
           </button>
           <button
@@ -234,11 +214,4 @@ function start(s: ExtraSettings): Record<string, string> {
     scaled[top] += 100 - scaled.reduce((t, n) => t + n, 0)
   }
   return Object.fromEntries(sharing.map((a, i) => [a.id, String(scaled[i])]))
-}
-
-function describe(a: ExtraAccount) {
-  if (a.paidOff) return 'Paid off'
-  const kind = a.kind === 'Card' ? 'Card' : a.kind === 'Loan' ? 'Loan' : 'Savings'
-  const apr = a.aprBps !== null && a.kind !== 'Savings' ? ` · ${formatApr(a.aprBps)} APR` : ''
-  return `${kind} · ${formatCents(a.balanceCents)}${a.kind === 'Savings' ? ' saved' : ' owed'}${apr}`
 }
