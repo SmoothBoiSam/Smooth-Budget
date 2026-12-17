@@ -61,7 +61,7 @@ public static class DemoQuests
         foreach (var (task, done) in new[] { ("Pick the dates", true), ("Book the flights", false), ("Find a place to stay", false), ("Ask about time off", false) })
             db.UserTasks.Add(Todo(household, task, null, now, done: done ? now.AddDays(-3) : null).InQuest(trip.Id, null, order++));
 
-        Points(db, household, "todo:demo:haircut", Xp.Todo, "To-do: Book a haircut", now.AddDays(-1));
+        Points(db, household, "todo:demo:haircut", Xp.Todo, "Task: Book a haircut", now.AddDays(-1));
         Points(db, household, "quest:demo:earlier", Xp.Quest, "Quest done: Clear out the garage", now.AddDays(-50));
     }
 

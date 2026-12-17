@@ -108,7 +108,7 @@ public sealed class QuestsService(AppDbContext db, TimeProvider clock)
         var wasDone = t.Repeat == "none" && t.DoneUtc is not null;
         t.DoneUtc = clock.GetUtcNow().UtcDateTime;
         // Points for it (DECISIONS.md 389): a repeating one earns them for each day it was due.
-        if (!wasDone) await Xp.AwardAsync(db, householdId, XpKey(t), Xp.Todo, $"To-do: {t.Title}", t.DoneUtc.Value, ct);
+        if (!wasDone) await Xp.AwardAsync(db, householdId, XpKey(t), Xp.Todo, $"Task: {t.Title}", t.DoneUtc.Value, ct);
         if (Rule(t) is { } rule && t.Due is { } due)
         {
             var today = await TodayAsync(db, householdId, clock, ct);

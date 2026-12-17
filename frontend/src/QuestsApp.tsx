@@ -9,13 +9,14 @@ import { useResume } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
 import { NewQuest, QuestForm, QuestRow, QuestScreen } from './QuestsGoals'
-import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Remember, Sections, sheetCls, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Remember, Sections, sheetCls, smallBtn, smallBtnOn } from './ui'
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 
 /**
  * Smooth Quests (Smooth Life plan 5.3, DECISIONS.md 384–389, 420): what needs you from every app, your quests (ones you
- * make, and the savings, debt and pay period ones that track themselves), and your to-dos.
+ * make, and the savings, debt and pay period ones that track themselves), and your tasks. To-dos are called tasks on
+ * screen (DECISIONS.md 426); the code keeps "todo" for a task on its own.
  */
 export default function QuestsApp({ onSignedOut }: { onSignedOut: () => void }) {
   // The app's route stays 'quests' from page to page, so this follows the address itself.
@@ -34,7 +35,57 @@ export default function QuestsApp({ onSignedOut }: { onSignedOut: () => void }) 
     return <NewQuest key={hash} kind={page === 'new' ? id : 'manual'} debtId={params.get('debt')} onSignedOut={onSignedOut} />
   if (page === 'quest' && id && sub === 'edit') return <QuestForm key={`edit-${id}`} id={id} onSignedOut={onSignedOut} />
   if (page === 'quest' && id) return <QuestScreen key={id} id={id} onSignedOut={onSignedOut} />
+  if (page === 'settings') return <QuestsSettings onSignedOut={onSignedOut} />
   return <QuestsHome onSignedOut={onSignedOut} />
+}
+
+/** Quests settings (DECISIONS.md 426): Completed Quests, the newest first. */
+function QuestsSettings({ onSignedOut }: { onSignedOut: () => void }) {
+  const [quests, setQuests] = useState<QuestInfo[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = useCallback(
+    () =>
+      questsApi
+        .overview()
+        .then((q) => {
+          setQuests(q.quests.filter((x) => x.done).sort((a, b) => (b.doneOn ?? '').localeCompare(a.doneOn ?? '')))
+          setError(null)
+        })
+        .catch((e: unknown) => {
+          if (e instanceof ApiError && e.status === 401) return onSignedOut()
+          setError(message(e))
+        }),
+    [onSignedOut],
+  )
+  useEffect(() => {
+    void load()
+  }, [load])
+  useResume(load)
+  return (
+    <Page>
+      <PageHeader title="Quests settings" back={QUESTS_BACK} />
+      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+      {!quests && !error && <Loading shape="list" />}
+      {quests && (
+        <section className="mt-6" aria-labelledby="completed-h">
+          <h2 id="completed-h" className="mb-2 px-2 text-base font-semibold">
+            Completed Quests
+          </h2>
+          {quests.length === 0 ? (
+            <Card>
+              <p className="px-5 py-4 text-sm text-ink-soft">No completed quests yet.</p>
+            </Card>
+          ) : (
+            <div className="space-y-3">
+              {quests.map((q) => (
+                <QuestRow key={q.id} q={q} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </Page>
+  )
 }
 
 // ---- Current Tasks ----
@@ -51,7 +102,7 @@ const loadWho = (): Who => {
 }
 
 const apps: { source: string; label: string }[] = [
-  { source: 'quests', label: 'To-dos' },
+  { source: 'quests', label: 'Quests' },
   { source: 'budget', label: 'Budget' },
   { source: 'pets', label: 'Pets' },
   { source: 'flights', label: 'Flights' },
@@ -78,8 +129,9 @@ const PULL_TRIGGER = 70
 
 /**
  * Quests' home (plan 5.3, DECISIONS.md 420): what needs you from every app (grouped by when it's due or by app, filtered
- * by who it's for), your quests going with how far along each is, and your to-dos. Tasks tick off right here; anything
- * can be snoozed. Snoozed tasks, to-dos done this week and finished quests wait folded at the bottom.
+ * by who it's for), your quests going with how far along each is, and your tasks. Tasks tick off right here; anything
+ * can be snoozed. Snoozed tasks and tasks done this week wait folded at the bottom; finished quests are in Quests settings
+ * as Completed Quests (DECISIONS.md 426).
  */
 function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
   const [tasks, setTasks] = useState<LifeTask[] | null>(null)
@@ -174,7 +226,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
 
   const weekEnd = addDays(today, 6)
   const shown = (tasks ?? []).filter((t) => (who === 'mine' ? !t.assignedTo && !t.from : who === 'from' ? !!t.from : who === 'for' ? !!t.assignedTo : true))
-  // Needs you: everything but your to-dos, which have their own section.
+  // Needs Attention: everything but your own tasks, which have their own section.
   const open = shown.filter((t) => t.status === 'todo' && !isTodo(t))
   const todos = shown
     .filter((t) => t.status === 'todo' && isTodo(t))
@@ -182,7 +234,6 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
   const snoozed = shown.filter((t) => t.status === 'snoozed').sort((a, b) => (a.snoozedUntil ?? '').localeCompare(b.snoozedUntil ?? ''))
   const done = shown.filter((t) => t.status === 'done' && isTodo(t))
   const going = (quests ?? []).filter((q) => !q.done)
-  const finished = (quests ?? []).filter((q) => q.done)
   const assigned = (tasks ?? []).some((t) => t.assignedTo || t.from)
 
   const groups =
@@ -221,13 +272,13 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
       )}
       <Page className={toast ? 'pb-24!' : ''}>
-        <PageHeader title="Quests" back={HOME_BACK} />
-        <div className="flex gap-2">
+        <PageHeader title="Quests" back={HOME_BACK} action={<GearLink href="#/quests/settings" label="Quests settings" />} />
+        <div className="mt-2 flex gap-2">
           <a href="#/quests/new" className={`${smallBtnOn} flex-1 text-center`}>
             Create New Quest
           </a>
           <a href="#/quests/todo/new" className={`${smallBtn} flex-1 text-center`}>
-            + Add a to-do
+            + Add a task
           </a>
         </div>
 
@@ -239,31 +290,40 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
 
             <section className="mt-6" aria-labelledby="needs-h">
               <h2 id="needs-h" className="px-2 text-base font-semibold">
-                Needs you
+                Needs Attention
               </h2>
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Chips
-                  label="Group by"
-                  value={groupBy}
-                  onChange={pickGroup}
-                  options={[
-                    { value: 'when', label: 'When' },
-                    { value: 'app', label: 'App' },
-                  ]}
-                />
-                {/* Who it's for (plan 5.3): shown once anything is assigned to you or by you. */}
+              <div className="mt-2 space-y-1">
+                {/* Sort by shows only with something to sort (DECISIONS.md 426). */}
+                {open.length > 0 && (
+                  <div className="flex items-center gap-2 px-2">
+                    <span className="shrink-0 pt-1.5 text-xs font-semibold text-ink-soft">Sort by</span>
+                    <Chips
+                      label="Sort by"
+                      value={groupBy}
+                      onChange={pickGroup}
+                      options={[
+                        { value: 'when', label: 'When' },
+                        { value: 'app', label: 'App' },
+                      ]}
+                    />
+                  </div>
+                )}
+                {/* Who it's for (plan 5.3): shown once anything is assigned to you or by you, and while a filter is on. */}
                 {(assigned || who !== 'all') && (
-                  <Chips
-                    label="Whose tasks"
-                    value={who}
-                    onChange={pickWho}
-                    options={[
-                      { value: 'all', label: 'All' },
-                      { value: 'mine', label: 'Mine' },
-                      { value: 'from', label: 'From others' },
-                      { value: 'for', label: 'For others' },
-                    ]}
-                  />
+                  <div className="flex items-center gap-2 px-2">
+                    <span className="shrink-0 pt-1.5 text-xs font-semibold text-ink-soft">Show</span>
+                    <Chips
+                      label="Show"
+                      value={who}
+                      onChange={pickWho}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'mine', label: 'Mine' },
+                        { value: 'from', label: 'From others' },
+                        { value: 'for', label: 'For others' },
+                      ]}
+                    />
+                  </div>
                 )}
               </div>
               {open.length === 0 && (
@@ -311,11 +371,11 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
 
             <section className="mt-8" aria-labelledby="todos-h">
               <h2 id="todos-h" className="mb-2 px-2 text-base font-semibold">
-                To-dos
+                Tasks
               </h2>
               {todos.length === 0 ? (
                 <Card>
-                  <p className="px-5 py-4 text-sm text-ink-soft">No to-dos. Add one for anything that isn’t part of a quest.</p>
+                  <p className="px-5 py-4 text-sm text-ink-soft">No tasks. Add one for anything that isn’t part of a quest.</p>
                 </Card>
               ) : (
                 <div className="rounded-3xl neu">
@@ -324,25 +384,18 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
               )}
             </section>
 
-            <Sections<{ t?: LifeTask; q?: QuestInfo }>
+            <Sections<LifeTask>
               open={0}
               sections={[
-                { key: 'snoozed', label: 'Snoozed', items: snoozed.map((t) => ({ t })) },
-                { key: 'done', label: 'To-dos done this week', items: done.map((t) => ({ t })) },
-                { key: 'quests', label: 'Done quests', items: finished.map((q) => ({ q })) },
+                { key: 'snoozed', label: 'Snoozed', items: snoozed },
+                { key: 'done', label: 'Tasks done this week', items: done },
               ].filter((s) => s.items.length > 0)}
             >
-              {(items) =>
-                items[0]?.q ? (
-                  <div className="space-y-3">
-                    {items.map(({ q }) => q && <QuestRow key={q.id} q={q} />)}
-                  </div>
-                ) : (
-                  <div className="rounded-3xl neu">
-                    <ul className="divide-y divide-ink/[0.07]">{items.map(({ t }) => t && row(t))}</ul>
-                  </div>
-                )
-              }
+              {(items) => (
+                <div className="rounded-3xl neu">
+                  <ul className="divide-y divide-ink/[0.07]">{items.map(row)}</ul>
+                </div>
+              )}
             </Sections>
           </Remember>
         )}
@@ -520,7 +573,7 @@ function SnoozeSheet({ t, today, onClose, onPick }: { t: LifeTask; today: string
   )
 }
 
-// ---- A to-do ----
+// ---- A task on its own (a "todo" in the code) or in a quest ----
 
 const repeats: { value: TodoRepeat; label: string }[] = [
   { value: 'none', label: 'Once' },
@@ -602,7 +655,7 @@ function TodoScreen({ id, questId: newQuestId, milestoneId, onSignedOut }: { id:
 
   return (
     <Page>
-      <PageHeader title={isNew ? (questId ? 'Add a task' : 'Add a to-do') : form?.title || 'Task'} back={back} />
+      <PageHeader title={isNew ? 'Add a task' : form?.title || 'Task'} back={back} />
       {error && <ErrorNotice message={error} />}
       {!form && !error && <Loading shape="list" />}
       {form?.auto && (

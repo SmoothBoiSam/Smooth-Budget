@@ -66,7 +66,7 @@ public class NotificationAppsApiTests(TestApp app) : IClassFixture<TestApp>
 
         // A day off: today's to-do, once.
         var off = Assert.Single(await CheckAt(household, endpoint, Denver(3, 15)), m => m.Tag == "todos");
-        Assert.Equal(("A to-do for today", "Return the library books."), (off.Title, off.Body));
+        Assert.Equal(("A task for today", "Return the library books."), (off.Title, off.Body));
         Assert.DoesNotContain(await CheckAt(household, endpoint, Denver(3, 17)), m => m.Tag == "todos");
 
         // Reported at 12:15 on the 4th: nothing but Flights' until release, so the 4th's push waits.
@@ -81,7 +81,7 @@ public class NotificationAppsApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Home again on the 8th: what's still to do comes then, the one from the trip included.
         var after = Assert.Single(await CheckAt(household, endpoint, Denver(8, 9)), m => m.Tag == "todos");
-        Assert.Equal("2 to-dos for today", after.Title);
+        Assert.Equal("2 tasks for today", after.Title);
         Assert.Contains("Call the vet", after.Body);
         using (var scope = app.Services.CreateScope())
             Assert.False(await scope.ServiceProvider.GetRequiredService<NotificationService>().OnDutyAsync(household, default));

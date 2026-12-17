@@ -72,9 +72,9 @@ export function groupOf(i: TimelineItem): Group {
   return i.kind === 'trip' || i.kind === 'commute' ? 'trips' : 'money'
 }
 
-/** What a row says it is: its group, or for Quests' things, a to-do, a milestone or a quest's target day. */
+/** What a row says it is: its group, or for Quests' things, a task, a milestone or a quest's target day. */
 export function kindLabel(i: TimelineItem) {
-  if (i.source === 'quests') return i.kind === 'todo' ? 'To-do' : i.kind === 'milestone' ? 'Milestone' : 'Quest'
+  if (i.source === 'quests') return i.kind === 'todo' ? 'Task' : i.kind === 'milestone' ? 'Milestone' : 'Quest'
   if (i.kind === 'commute') return 'Commute'
   return groups.find((g) => g.key === groupOf(i))!.label.replace(/s$/, '')
 }

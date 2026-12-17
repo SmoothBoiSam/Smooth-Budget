@@ -130,7 +130,7 @@ public class NotificationService(
         ("planelate", "flights", "Your plane is running late", "When the plane coming in for your next flight is due 15 minutes or more later than before."),
         ("ron", "flights", "RON prep", "At about top of descent on a day's last leg when the plane stays the night, with your checklist."),
         ("commute", "flights", "Commute", "The evening before a trip and about 30 minutes before you need to leave, with your train, and the next one if yours is late or cancelled."),
-        ("todos", "quests", "To-dos due today", "In the morning, your to-dos due today or late, once a day."),
+        ("todos", "quests", "Tasks due today", "In the morning, your tasks due today or late, once a day."),
     ];
 
     public static string AppOf(string type) => Types.FirstOrDefault(t => t.Id == type).App ?? "budget";
@@ -348,7 +348,7 @@ public class NotificationService(
                     Listed(care.Select(t => t.Title)), "#/pets", "pets")));
             var todos = tasks.Where(t => t.Source == "quests" && (t.Key.StartsWith("todo:", StringComparison.Ordinal) || t.Key.StartsWith("task:", StringComparison.Ordinal))).ToList();
             if (todos.Count > 0)
-                list.Add(("todos", $"todos:{today:yyyy-MM-dd}", new PushMessage(todos.Count == 1 ? "A to-do for today" : $"{todos.Count} to-dos for today",
+                list.Add(("todos", $"todos:{today:yyyy-MM-dd}", new PushMessage(todos.Count == 1 ? "A task for today" : $"{todos.Count} tasks for today",
                     Listed(todos.Select(t => t.Title)), "#/quests", "todos")));
         }
 

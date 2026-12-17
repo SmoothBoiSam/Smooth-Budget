@@ -7,7 +7,7 @@ import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
 import { myCare } from './pets'
 import { QuestRow } from './QuestsGoals'
-import { Chevron, CountBubble, ErrorNotice, GearLink, Loading, Remember, Notice, Page, PageHeader, Row, Rows } from './ui'
+import { Chevron, CountBubble, Dots, ErrorNotice, GearLink, Remember, Page, PageHeader, Row, Rows } from './ui'
 
 /** How many tasks the Quests widget shows before "N more", and how many quests in progress under them. */
 const PREVIEW = 3
@@ -240,27 +240,21 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
     <Page>
       <PageHeader title="Home" sub={longToday()} action={<GearLink href="#/more" label="Settings" />} />
 
-      {error && !tasks && (
-        <div className="mt-6">
-          {online ? <ErrorNotice message={error} onRetry={() => setAgain((n) => n + 1)} /> : <Notice tone="todo">You’re offline. Tasks show once you’re back online.</Notice>}
-        </div>
-      )}
-      {!tasks && !error && <Loading shape="list" id="home.tasks" />}
-
       {/* Quests, as wide as the screen (DECISIONS.md 398, 420): the top tasks from every app that need you (plan 4.3),
-          then the quests in progress with how far along each is. Only what's waiting; done things drop off. Its title
-          opens Quests. */}
-      {tasks && (
-        <Remember id="home.tasks">
-          <section aria-labelledby="quests-h" className="neu mt-6 rounded-3xl">
-            <a href="#/quests" className="flex items-center gap-3 px-5 pt-4 pb-2" aria-label={`Quests${todo.length ? `, ${todo.length} to do` : ''}`}>
-              <span className="w-7 shrink-0">{icons.quests}</span>
-              <h2 id="quests-h" className="min-w-0 flex-1 truncate text-sm font-semibold">
-                Quests
-              </h2>
-              <CountBubble n={todo.length} small />
-              <Chevron />
-            </a>
+          then the quests in progress with how far along each is. Only what's waiting; done things drop off. Its title row
+          shows straight away and opens Quests, while what's in it loads (DECISIONS.md 426). */}
+      <section aria-labelledby="quests-h" className="neu mt-6 rounded-3xl">
+        <a href="#/quests" className="flex items-center gap-3 px-5 pt-4 pb-2" aria-label={`Quests${todo.length ? `, ${todo.length} need attention` : ''}`}>
+          <span className="w-7 shrink-0">{icons.quests}</span>
+          <h2 id="quests-h" className="min-w-0 flex-1 truncate text-sm font-semibold">
+            Quests
+          </h2>
+          <CountBubble n={todo.length} small />
+          <Chevron />
+        </a>
+        {tasks ? (
+          <Remember id="home.tasks">
+            <h3 className="px-5 pt-1 text-xs font-semibold text-ink-soft">Needs Attention</h3>
             <Rows>
               {preview.length === 0 ? (
                 <Row icon={icons.tasks} label={<span className="font-semibold">All caught up</span>} hint="Nothing needs you right now" />
@@ -273,7 +267,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
             </Rows>
             {quests.length > 0 && (
               <div className="border-t border-ink/[0.07] pb-1">
-                <h3 className="px-5 pt-3 text-xs font-semibold text-ink-soft">In progress</h3>
+                <h3 className="px-5 pt-3 text-xs font-semibold text-ink-soft">In Progress</h3>
                 <ul>
                   {quests.slice(0, QUESTS_SHOWN).map((q) => (
                     <li key={q.id}>
@@ -283,9 +277,18 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
                 </ul>
               </div>
             )}
-          </section>
-        </Remember>
-      )}
+          </Remember>
+        ) : error ? (
+          <div className="px-5 pb-4">
+            {online ? <ErrorNotice message={error} onRetry={() => setAgain((n) => n + 1)} /> : <p className="text-sm text-ink-soft">You’re offline. Tasks show once you’re back online.</p>}
+          </div>
+        ) : (
+          <div role="status" aria-live="polite" className="flex h-28 items-center justify-center">
+            <span className="sr-only">Loading tasks…</span>
+            <Dots />
+          </div>
+        )}
+      </section>
 
       {/* A widget per app, two to a row, all the same size (DECISIONS.md 337, 373). Each shows the app's main thing and opens it. */}
       <section aria-labelledby="apps-h" className="mt-6">
