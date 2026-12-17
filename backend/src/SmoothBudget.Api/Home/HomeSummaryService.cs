@@ -100,13 +100,15 @@ public sealed record CurrentMonthData(
     IReadOnlyList<ContributionStatus>? Contributions = null,
     long PartnerShortfallCents = 0,
     CashInput? Cash = null,
-    DateOnly? UsualStart = null)
+    DateOnly? UsualStart = null,
+    // Card charges from before the month that its card payments pay off (DECISIONS.md 429).
+    long EarlierCardChargesCents = 0)
 {
     public IReadOnlyList<BudgetCategory> CalculatorCategories => Categories.Select(c => c.ForCalculator).ToList();
 
     public LeftToSpendResult LeftToSpend() =>
         LeftToSpendCalculator.Calculate(Month, Today, CalculatorCategories, Transactions, CarriedInDeficitCents, PartnerShortfallCents,
-            MonthData.MoneyIn(Row, Contributions), Cash);
+            MonthData.MoneyIn(Row, Contributions), Cash, EarlierCardChargesCents);
 
     public BudgetMonthDto MonthDto => new(Month.Start, Month.End, Month.Label.ToString("MMMM yyyy", CultureInfo.InvariantCulture), UsualStart);
 
@@ -159,7 +161,8 @@ public class CurrentMonthLoader(AppDbContext db, BudgetMonthService months, Time
                 calendar.MonthContaining(s.StartDate).Label.ToString("MMMM yyyy", CultureInfo.InvariantCulture))).ToList(),
             reviewCount, month.Contributions, month.PartnerShortfallCents,
             await CashAsync(householdId, today, month, pendingSweeps.Sum(s => s.AmountCents), ct),
-            new BudgetMonthCalendar(household.BudgetMonthStartDay).MonthOf(month.Range.Label.Year, month.Range.Label.Month).Start is var usual && usual != month.Range.Start ? usual : null);
+            new BudgetMonthCalendar(household.BudgetMonthStartDay).MonthOf(month.Range.Label.Year, month.Range.Label.Month).Start is var usual && usual != month.Range.Start ? usual : null,
+            month.EarlierCardChargesCents);
     }
 
     /// <summary>
@@ -351,7 +354,7 @@ public class HomeSummaryService(CurrentMonthLoader loader, TimeProvider clock, B
     /// <summary>The spending categories as the Budget tab shows them (its calculator), in your budget's order.</summary>
     private static List<HomeCategoryDto> SpendingRows(CurrentMonthData data)
     {
-        var lines = Core.Budgeting.CategoryBreakdownCalculator.Calculate(data.Month, data.CalculatorCategories, data.Transactions).ToDictionary(l => l.CategoryId);
+        var lines = Core.Budgeting.CategoryBreakdownCalculator.Calculate(data.Month, data.CalculatorCategories, data.Transactions, data.EarlierCardChargesCents).ToDictionary(l => l.CategoryId);
         return data.Categories.Where(c => c.Type == Core.Budgeting.CategoryType.Variable).OrderBy(c => c.SortOrder)
             .Where(c => lines.TryGetValue(c.Id, out var l) && (l.LimitCents > 0 || l.SpentCents > 0))
             .Select(c =>

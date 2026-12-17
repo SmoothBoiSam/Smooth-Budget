@@ -32,6 +32,9 @@ public record PlanItemDto(string Key, string Kind, string Label, long Cents, str
     bool Skippable = false, bool Skipped = false, IReadOnlyList<PlanItemDto>? Parts = null,
     long WaitCents = 0, long NowCents = 0, string? WaitFor = null, DateOnly? WaitDate = null, string? WaitName = null,
     long SentCents = 0, long? HaveCents = null, long? NeedCents = null, long MinimumCents = 0);
+/// <summary>What the check you're on sends toward its month's card payment and savings lines (DECISIONS.md 362, 429); by card when
+/// each card's payments are known.</summary>
+public sealed record Sending(DateOnly Pay, long Debt, long Savings, IReadOnlyDictionary<Guid, long>? ByCard);
 public record PlanBillDto(string Name, long Cents, DateOnly Due);
 /// <summary>Money still to land before the next payday (DECISIONS.md 277): "Bonus lands Nov 24", "Jane sends $800.00".</summary>
 /// <param name="Date">When it's expected: a bonus's date, or the start of a friend's usual window.</param>
@@ -680,18 +683,25 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         }
         // How many of a month's checks have gone by, for a check in it.
         int Settled(DateOnly monthStart, IReadOnlyList<DateOnly> inMonth, DateOnly pay) => monthStart == goneMonth && inMonth.Contains(pay) ? gone.Count : 0;
-        // A card's minimum for a check: its share of what's left of the month's minimum after the checks gone by.
+        // What the check you're on sends toward each month's lines once its locks are in (DECISIONS.md 362), for the checks
+        // after it: its moves, or what's been paid to each card since payday when that's more (DECISIONS.md 429).
+        var sendingByMonth = new Dictionary<DateOnly, Sending>();
+        // The check you're on, earlier in the same month as this one and right after the checks gone by.
+        Sending? SendingBefore(DateOnly pay, DateOnly monthStart, List<DateOnly> inMonth) =>
+            !Paid(pay) && sendingByMonth.TryGetValue(monthStart, out var on) && on.Pay < pay && inMonth.IndexOf(on.Pay) == Settled(monthStart, inMonth, pay) ? on : null;
+
+        // A card's minimum for a check: its share of what's left of the month's minimum after the checks gone by, and after
+        // what the check you're on is sending that card (DECISIONS.md 429): one already paid past its minimum gets nothing more.
         long MinimumShare(DebtAccount d, DateOnly pay)
         {
             var month = c.Calendar.MonthContaining(pay);
             var inMonth = PayCalendar.From(month.Start, c.Rules).TakeWhile(p => p.PayDate <= month.End).Select(p => p.PayDate).ToList();
             var settled = Settled(month.Start, inMonth, pay);
             var sent = settled > 0 && d.AccountId is { } card ? lineBefore.GetValueOrDefault(card) : 0;
+            if (SendingBefore(pay, month.Start, inMonth) is { ByCard: { } byCard } && d.AccountId is { } onCard)
+                (sent, settled) = (sent + byCard.GetValueOrDefault(onCard), settled + 1);
             return PaydayPlan.Share(Math.Max(0, Math.Min(d.MinimumPaymentCents ?? 0, d.BalanceCents) - sent), inMonth.Count - settled, Math.Max(0, inMonth.IndexOf(pay)) - settled);
         }
-
-        // What the check you're on sends toward each month's lines once its locks are in (DECISIONS.md 362), for the checks after it.
-        var sendingByMonth = new Dictionary<DateOnly, (DateOnly Pay, long Debt, long Savings)>();
 
         // One check's plan before anything is carried between checks. It reads nothing from the database, so the loop
         // below can ask for the checks either side of the one it's on (DECISIONS.md 253).
@@ -716,7 +726,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             var (debtGone, saveGone) = goneHere > 0 ? (cardAccounts.Sum(a => lineBefore.GetValueOrDefault(a.Id)), savedBefore) : (0L, 0L);
             // The check you're on, earlier in the same month: what its tasks send counts as gone too (DECISIONS.md 362), so a
             // later check carries a change made after it started paying, and the month's checks add up to its lines.
-            var sending = !current && sendingByMonth.TryGetValue(month.Start, out var on) && on.Pay < pay && inMonth.IndexOf(on.Pay) == goneHere ? on : default((DateOnly Pay, long Debt, long Savings)?);
+            var sending = current ? null : SendingBefore(pay, month.Start, inMonth);
             var settled = goneHere + (sending is null ? 0 : 1);
             var (debtBefore, saveBefore) = (debtGone + (sending?.Debt ?? 0), saveGone + (sending?.Savings ?? 0));
             var left = inMonth.Count - settled;
@@ -1006,9 +1016,37 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                     var floor = before + started.Sum(x => x.Cents);
                     return floor > 0 ? new(floor, false) : null;
                 }
-                sendingByMonth[payMonth.Start] = (pay, plan.Items.Where(x => x.Kind == "debt").Sum(x => x.Cents), plan.Items.Where(x => x.Kind == "savings").Sum(x => x.Cents));
+                sendingByMonth[payMonth.Start] = SendingNow();
                 holds = (Hold("debt", hadEarlier ? cardAccounts.Sum(a => lineBefore.GetValueOrDefault(a.Id)) : 0, holdsWere.Debt),
                     Hold("savings", hadEarlier ? savedBefore : 0, holdsWere.Savings));
+            }
+
+            // What this check sends toward the month's card payment and savings lines, for the checks after it (DECISIONS.md
+            // 362): its moves, or for a card what's been paid to it since payday beyond paying off what you charged and last
+            // month's leftover, when that's more (DECISIONS.md 429). A payoff you skipped left those charges on the card, so a
+            // payment beyond the minimum pays down the balance.
+            Sending SendingNow()
+            {
+                var savings = plan.Items.Where(x => x.Kind == "savings").Sum(x => x.Cents);
+                var debtItems = plan.Items.Where(x => x.Kind == "debt").ToList();
+                // One card or loan has a single "debt" move, named for where it goes; with more, each is "debt:{id}".
+                DebtAccount? DebtOf(PlanItem x) => x.Key == "debt" ? debts.FirstOrDefault(d => DebtLabel(d) == x.Destination) : debts.FirstOrDefault(d => x.Key == $"debt:{d.Id}");
+                bool Skipped(Guid card) => done.Any(d => d.PayDate == pay && d.Key == SkipPrefix + $"cardspend:{card}");
+                long NotToward(Guid? card) => plan.Items.Where(x =>
+                        (x.Kind == "cardspend" && Guid.TryParse(x.Key["cardspend:".Length..], out var on) && (card is null || on == card) && !Skipped(on))
+                        || (x.Kind == "sweep" && sweeps.FirstOrDefault(s => x.Key == $"sweep:{s.Id}")?.Kind != SweepKind.Savings
+                            && AccountFor(x) is { Type: AccountType.CreditCard } a && (card is null || a.Id == card)))
+                    .Sum(x => sentToward.GetValueOrDefault(x.Key));
+                if (!cardSideSeen)
+                    return new(pay, Math.Max(debtItems.Sum(x => x.Cents), cardPaid - NotToward(null)), savings, null);
+                var byCard = new Dictionary<Guid, long>();
+                foreach (var card in cardAccounts)
+                {
+                    var planned = debtItems.Where(x => DebtOf(x)?.AccountId == card.Id).Sum(x => x.Cents);
+                    if (Math.Max(planned, PaidTo(card.Id) - NotToward(card.Id)) is var toward and > 0) byCard[card.Id] = toward;
+                }
+                var loans = debtItems.Where(x => DebtOf(x) is not { AccountId: not null }).Sum(x => x.Cents);
+                return new(pay, Math.Max(debtItems.Sum(x => x.Cents), byCard.Values.Sum() + loans), savings, byCard);
             }
 
             // How much has gone toward each move since payday (DECISIONS.md 313), for its progress bar: a card's payments go to

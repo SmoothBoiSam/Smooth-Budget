@@ -19,10 +19,13 @@ public sealed record MonthData(
     BudgetMonth Row, BudgetMonthRange Range, IReadOnlyList<MonthCategory> Categories,
     IReadOnlyList<BudgetTransaction> Transactions, long CarriedInDeficitCents,
     // The partner's fixed contributions this month, and what Left to Spend is missing from late or short ones (SPEC 3).
-    IReadOnlyList<ContributionStatus>? Contributions = null, long PartnerShortfallCents = 0)
+    IReadOnlyList<ContributionStatus>? Contributions = null, long PartnerShortfallCents = 0,
+    // Card charges from before the month that its card payments pay off (DECISIONS.md 429); 0 for a closed month.
+    long EarlierCardChargesCents = 0)
 {
     public MonthCloseResult Close() =>
-        MonthCloseCalculator.Close(Range, Categories.Select(c => c.ForCalculator), Transactions, CarriedInDeficitCents, PartnerShortfallCents, MoneyInCents);
+        MonthCloseCalculator.Close(Range, Categories.Select(c => c.ForCalculator), Transactions, CarriedInDeficitCents, PartnerShortfallCents, MoneyInCents,
+            EarlierCardChargesCents);
 
     /// <summary>
     /// The money this month's plan has to work with (SPEC section 3): expected income plus partner money. With fixed
@@ -244,7 +247,10 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
         }
 
         var carried = await CarriedInAsync(householdId, row, ct, depth);
-        return new MonthData(row, range, categories, transactions, carried, contributions, contributions.Sum(c => c.ShortfallCents));
+        // Only a month still open: a closed one keeps the numbers it closed with (DECISIONS.md 429).
+        var earlier = row.ClosedUtc is null && !perMonth.Any(p => p.ClosingLimitCents is not null)
+            ? await CardWindow.EarlierAsync(db, householdId, range, (await ContextAsync(householdId, ct)).Today, ct) : 0;
+        return new MonthData(row, range, categories, transactions, carried, contributions, contributions.Sum(c => c.ShortfallCents), earlier);
     }
 
     /// <summary>

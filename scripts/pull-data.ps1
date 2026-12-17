@@ -41,13 +41,15 @@ $local = @('-h', $cs['host'], '-p', ($cs['port'] ?? '5432'), '-U', $cs['username
 
 # SMOOTHBUDGET_PULL_URL lets a test run it without typing; normally you paste the URL when asked.
 $source = $env:SMOOTHBUDGET_PULL_URL
-if (-not $source) { $source = Read-Host 'Paste the hosted database''s External Database URL (postgresql://...)' }
+# Masked, so the URL and its password don't stay on screen or in the terminal's scrollback.
+if (-not $source) { $source = Read-Host -MaskInput 'Paste the hosted database''s External Database URL (postgresql://...)' }
 if ($source -notmatch '^postgres(ql)?://') { throw 'That doesn''t look like a postgresql:// URL.' }
 if ($source -notmatch 'sslmode=' -and $source -notmatch '@(localhost|127\.0\.0\.1)[:/]') { $source += $(if ($source.Contains('?')) { '&' } else { '?' }) + 'sslmode=require' }
 
 $dir = Join-Path $root 'private\pull'
 New-Item -ItemType Directory -Force $dir | Out-Null
 $dump = Join-Path $dir 'smoothbudget-live.dump'
+$sql = Join-Path $dir 'smoothbudget-live.sql'
 $report = Join-Path $dir 'check.txt'
 
 try {
@@ -59,8 +61,14 @@ try {
   $env:PGPASSWORD = $cs['password']
   & $psql @local -d postgres -X -q -c "drop database if exists $copy with (force)" -c "create database $copy"
   if ($LASTEXITCODE -ne 0) { throw "Couldn't create the local database $copy." }
-  & $pgRestore @local -d $copy --no-owner --no-privileges $dump
-  if ($LASTEXITCODE -ne 0) { Write-Warning 'pg_restore reported problems. Check the output above.' }
+  # Restored as SQL so the hosted server's own column settings can be left out: its columns carry a "pg_attver" option
+  # that a stock PostgreSQL rejects, and each table with one failed to restore (and every row in it with it).
+  & $pgRestore --no-owner --no-privileges -f $sql $dump
+  if ($LASTEXITCODE -ne 0) { throw 'pg_restore couldn''t read the dump.' }
+  $kept = Get-Content $sql | Where-Object { $_ -notmatch '^ALTER TABLE ONLY .+ ALTER COLUMN .+ SET \(pg_attver=\d+\);$' }
+  Set-Content -Path $sql -Value $kept
+  & $psql @local -d $copy -X -q -v ON_ERROR_STOP=1 -f $sql
+  if ($LASTEXITCODE -ne 0) { throw 'Restoring the copy failed. Check the output above.' }
 
   Write-Host '3/4 Blanking sign-ins, bank tokens, push devices and invites in the copy...'
   $scrub = @'
@@ -86,4 +94,5 @@ catch {
 finally {
   Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
   if (Test-Path $dump) { Remove-Item $dump; Write-Host 'Deleted the local dump.' }
+  if (Test-Path $sql) { Remove-Item $sql }
 }

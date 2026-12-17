@@ -62,6 +62,31 @@ public class BudgetFitterTests
     }
 
     [Fact]
+    public void The_card_lines_keep_each_cards_minimum_still_to_pay_on_top_of_what_went_to_another()
+    {
+        // DECISIONS.md 429: $100 more than its minimum went to one card, but the other's $80 minimum is still to pay. The
+        // floor (each card's minimum, or what went toward it, whichever is more) holds the card line at $260, not the $180
+        // paid, and only then does the month's shortfall come out of savings and spending.
+        var interest = Guid.NewGuid();
+        var plan = Plan(2_700_00);
+        plan = plan with
+        {
+            CardMinimumsCents = 160_00, AllocatedCents = 2_790_00,
+            Categories = [.. plan.Categories, L(interest, "Card interest", CategoryType.FixedBill, 30_00)],
+        };
+        var paid = new Dictionary<Guid, long> { [Card] = 180_00 };
+        var f = BudgetFitter.Fit(plan, paid, new HashSet<Guid>(), savingsFromGoals: false, cardFloorCents: 260_00);
+        Assert.Equal(260_00, Limit(f, Card) + Limit(f, interest));
+        Assert.Equal((100_00L, 0L), (Limit(f, Save), Limit(f, interest) - 30_00)); // the $160 short came out of nice-to-have spending
+
+        // With the lines below the floor, the card payment line is raised to it.
+        var low = BudgetFitter.Fit(plan with { Categories = [.. plan.Categories.Where(c => c.CategoryId != interest)] }, paid, new HashSet<Guid>(),
+            savingsFromGoals: false, cardFloorCents: 260_00);
+        Assert.Equal(260_00, Limit(low, Card));
+        Assert.Contains("plus each card's minimum still to pay", low.Proposal.Categories.Single(c => c.CategoryId == Card).Explanation);
+    }
+
+    [Fact]
     public void In_a_tight_month_the_cards_get_their_minimums_before_any_spending_is_squeezed()
     {
         // DECISIONS.md 226, 352: the card line holds the $160 minimums and Card interest ($40) sits on top. The minimums

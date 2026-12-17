@@ -35,7 +35,8 @@ public static class MonthCloseCalculator
         IEnumerable<BudgetTransaction> transactions,
         long carriedInDeficitCents,
         long partnerShortfallCents = 0,
-        long moneyInCents = 0)
+        long moneyInCents = 0,
+        long earlierCardChargesCents = 0)
     {
         if (carriedInDeficitCents < 0)
             throw new ArgumentOutOfRangeException(nameof(carriedInDeficitCents), "A carried-in deficit is a positive amount of cents.");
@@ -43,7 +44,7 @@ public static class MonthCloseCalculator
 
         var cats = categories.ToList();
         var txns = transactions.ToList();
-        var lines = CategoryBreakdownCalculator.Calculate(month, cats, txns);
+        var lines = CategoryBreakdownCalculator.Calculate(month, cats, txns, earlierCardChargesCents);
         var spending = lines.Where(l => l.Type == CategoryType.Variable).ToList();
 
         var unspent = spending.Where(l => l.RemainingCents > 0).Sum(l => l.RemainingCents);
@@ -52,7 +53,7 @@ public static class MonthCloseCalculator
         // So is spending still not filed when the month closes, and a plan that went beyond the month's money
         // (DECISIONS.md 177-178): the sweep must never send money that isn't there.
         var unfiled = LeftToSpendCalculator.UnfiledSpending(month, cats, txns);
-        var overplanned = LeftToSpendCalculator.Overplanned(month, cats, txns, moneyInCents);
+        var overplanned = LeftToSpendCalculator.Overplanned(month, cats, txns, moneyInCents, earlierCardChargesCents);
         var net = unspent - overspent - carriedInDeficitCents - partnerShortfallCents - unfiled - overplanned;
 
         return new MonthCloseResult(month, unspent, overspent, carriedInDeficitCents, net,

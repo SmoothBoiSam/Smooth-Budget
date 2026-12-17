@@ -132,7 +132,8 @@ public static class LeftToSpendCalculator
         long carriedInDeficitCents,
         long partnerShortfallCents = 0,
         long moneyInCents = 0,
-        CashInput? cash = null)
+        CashInput? cash = null,
+        long earlierCardChargesCents = 0)
     {
         ArgumentNullException.ThrowIfNull(month);
         ArgumentOutOfRangeException.ThrowIfNegative(partnerShortfallCents);
@@ -178,9 +179,9 @@ public static class LeftToSpendCalculator
         var totalLimit = lines.Sum(l => l.LimitCents);
         var totalSpent = lines.Sum(l => l.SpentCents);
         var unfiled = UnfiledSpending(month, allCategories, allTransactions);
-        var overplanned = Overplanned(month, allCategories, allTransactions, moneyInCents);
+        var overplanned = Overplanned(month, allCategories, allTransactions, moneyInCents, earlierCardChargesCents);
         var leftToSpend = lines.Sum(l => l.RemainingCents) - carriedInDeficitCents - partnerShortfallCents - unfiled - overplanned;
-        var check = cash is null ? null : Check(month, allCategories, allTransactions, cash);
+        var check = cash is null ? null : Check(month, allCategories, allTransactions, cash, earlierCardChargesCents);
         var cashShort = check is null ? 0 : Math.Max(0, leftToSpend - check.AvailableCents);
         leftToSpend -= cashShort;
         var over = lines.Where(l => l.IsOver).ToList();
@@ -212,9 +213,10 @@ public static class LeftToSpendCalculator
     /// already count in their categories, but the money for them is still in checking until the card is paid, so it's set
     /// aside here; without this, last month's card charges looked like money to spend.
     /// </summary>
-    public static CashCheck Check(BudgetMonthRange month, IReadOnlyCollection<BudgetCategory> categories, IEnumerable<BudgetTransaction> transactions, CashInput cash)
+    public static CashCheck Check(BudgetMonthRange month, IReadOnlyCollection<BudgetCategory> categories, IEnumerable<BudgetTransaction> transactions, CashInput cash,
+        long earlierCardChargesCents = 0)
     {
-        var lines = CategoryBreakdownCalculator.Calculate(month, categories, transactions);
+        var lines = CategoryBreakdownCalculator.Calculate(month, categories, transactions, earlierCardChargesCents);
         long Unpaid(CategoryType type) => lines.Where(l => l.Type == type).Sum(l => Math.Max(0, l.LimitCents - l.SpentCents));
         var cards = Unpaid(CategoryType.DebtPayment);
         if (cash.HasCards)
@@ -248,11 +250,12 @@ public static class LeftToSpendCalculator
     /// card and savings line at its limit or what's already been paid on it if more, less expected income and partner
     /// money. Zero when the plan fits, or when no income is on record (<paramref name="moneyInCents"/> 0) to compare with.
     /// </summary>
-    public static long Overplanned(BudgetMonthRange month, IReadOnlyCollection<BudgetCategory> categories, IEnumerable<BudgetTransaction> transactions, long moneyInCents)
+    public static long Overplanned(BudgetMonthRange month, IReadOnlyCollection<BudgetCategory> categories, IEnumerable<BudgetTransaction> transactions, long moneyInCents,
+        long earlierCardChargesCents = 0)
     {
         if (moneyInCents <= 0)
             return 0;
-        var lines = CategoryBreakdownCalculator.Calculate(month, categories, transactions);
+        var lines = CategoryBreakdownCalculator.Calculate(month, categories, transactions, earlierCardChargesCents);
         // The debt lines and Card interest are one pot (DECISIONS.md 254): a payment made before the month's interest posts
         // sits on the payment line, and counting each line at its own "limit or paid" counted that interest twice.
         var pool = CategoryBreakdownCalculator.CardPool(categories);

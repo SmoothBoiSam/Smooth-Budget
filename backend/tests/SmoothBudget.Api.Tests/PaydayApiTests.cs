@@ -575,6 +575,47 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task A_card_paid_past_its_minimum_gets_nothing_more_from_the_next_check_and_the_other_card_still_gets_its_share()
+    {
+        // DECISIONS.md 429. Feb 10, 2027, on the Feb 8 check (landed); the Feb 22 check is still to come. Two cards, minimums
+        // $40 and $30: each check pays half. $200 went to the Visa on Feb 9, so the Feb 22 check owes the Visa nothing more,
+        // but the store card's other $15 is still due: one card paid extra doesn't pay another's minimum.
+        var c = await NewUserAsync(new DateTimeOffset(2027, 2, 10, 19, 0, 0, TimeSpan.Zero));
+        await Schedule(c, PayFixtures.Text, "schedule.txt", confirm: true);
+        var h = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!.HouseholdId;
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var visa = new Account { Id = Guid.NewGuid(), HouseholdId = h, Name = "Test Visa", Type = AccountType.CreditCard, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow };
+            var store = new Account { Id = Guid.NewGuid(), HouseholdId = h, Name = "Test Store Card", Type = AccountType.CreditCard, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow };
+            DebtAccount Debt(Account a, long min) => new()
+            {
+                Id = Guid.NewGuid(), HouseholdId = h, Name = a.Name, AccountId = a.Id, BalanceCents = 1_000_00, AprBps = 1999, MinimumPaymentCents = min,
+                StartingBalanceCents = 1_000_00, StartedOn = new DateOnly(2027, 1, 1), CreatedUtc = DateTime.UtcNow,
+            };
+            db.AddRange(visa, store, Debt(visa, 40_00), Debt(store, 30_00),
+                new Account { Id = Guid.NewGuid(), HouseholdId = h, Name = "Test Checking", Mask = "1111", Type = AccountType.Checking, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow },
+                new Category { Id = Guid.NewGuid(), HouseholdId = h, Name = "Card payment", Type = SmoothBudget.Core.Budgeting.CategoryType.DebtPayment, MonthlyLimitCents = 70_00, LimitSetByUser = true },
+                new PayPeriodForecast { Id = Guid.NewGuid(), HouseholdId = h, PayDate = new DateOnly(2027, 2, 8), PeriodStart = new DateOnly(2027, 1, 16),
+                    PeriodEnd = new DateOnly(2027, 1, 31), ActualNetCents = 1_000_00, ActualSource = "stub" });
+            await db.SaveChangesAsync();
+            async Task<List<(string, long)>> Debts(DateOnly pay) => (await Payday(c)).Checks.First(x => x.PayDate == pay).Plan!.AllParts()
+                .Where(i => i.Kind == "debt" && i.Cents > 0).Select(i => (i.Destination, i.Cents)).OrderBy(x => x.Destination).ToList();
+            Assert.Equal([("Test Store Card", 15_00L), ("Test Visa", 20_00L)], await Debts(new DateOnly(2027, 2, 8)));
+            Assert.Equal([("Test Store Card", 15_00L), ("Test Visa", 20_00L)], await Debts(new DateOnly(2027, 2, 22)));
+
+            db.Transactions.Add(new Transaction
+            {
+                Id = Guid.NewGuid(), HouseholdId = h, AccountId = visa.Id, Date = new DateOnly(2027, 2, 9), AmountCents = -200_00, Merchant = "PAYMENT THANK YOU",
+                Description = "TEST", Kind = TransactionKind.CardPayment, IsTransfer = true, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            Assert.Equal([("Test Store Card", 15_00L), ("Test Visa", 20_00L)], await Debts(new DateOnly(2027, 2, 8))); // this check's own moves stay
+            Assert.Equal([("Test Store Card", 15_00L)], await Debts(new DateOnly(2027, 2, 22)));
+        }
+    }
+
+    [Fact]
     public async Task A_move_kept_done_after_its_transfer_is_undone_still_counts_as_money_to_go_out()
     {
         // DECISIONS.md 360. Feb 24, 2027, on the Feb 22 check: savings is half the month's $100; checking has $1,000.

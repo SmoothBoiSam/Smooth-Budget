@@ -40,8 +40,10 @@ public static class BudgetFitter
     /// <param name="savingsFromGoals">True when the savings line comes from your goals plan (already 0 when there's no leftover).</param>
     /// <param name="holdBackCents">Money in that the bank accounts can't cover this month (DECISIONS.md 233): the plan fits
     /// the month's money less this.</param>
+    /// <param name="cardFloorCents">The least the card lines can be (DECISIONS.md 429): for each card, what's been paid toward
+    /// its balance this month or its minimum, whichever is more. Paying one card more doesn't pay another's minimum.</param>
     public static FittedBudget Fit(BudgetProposal p, IReadOnlyDictionary<Guid, long> spentThisMonth, IReadOnlySet<Guid> locked, bool savingsFromGoals,
-        long holdBackCents = 0)
+        long holdBackCents = 0, long cardFloorCents = 0)
     {
         long Spent(Guid id) => Math.Max(0, spentThisMonth.GetValueOrDefault(id));
         // DECISIONS.md 173, 268: money already spent or paid this month is gone, so every line is at least that much: a bill
@@ -55,6 +57,17 @@ public static class BudgetFitter
                 Explanation = $"{l.Explanation} Raised to {Money(Spent(l.CategoryId))}, what's already been {(l.Type == CategoryType.Variable ? "spent" : "paid")} this month.",
             }
             : l).ToList();
+        // Each card's minimum still to pay, on top of what's gone to the cards (DECISIONS.md 429).
+        var cardLines = lines.Where(Card).ToList();
+        if (cardFloorCents > cardLines.Sum(l => l.ProposedCents) && cardLines.FirstOrDefault(l => l.Type == CategoryType.DebtPayment) is { } first)
+        {
+            var add = cardFloorCents - cardLines.Sum(l => l.ProposedCents);
+            lines[lines.IndexOf(first)] = first with
+            {
+                ProposedCents = first.ProposedCents + add,
+                Explanation = $"{first.Explanation} Raised to {Money(first.ProposedCents + add)}: what's gone to your cards this month, plus each card's minimum still to pay.",
+            };
+        }
         if (!lines.SequenceEqual(p.Categories))
         {
             var raised = lines.Sum(l => l.ProposedCents);
@@ -89,7 +102,7 @@ public static class BudgetFitter
         {
             if (over <= 0 || p.CardMinimumsCents is not { } minimums) return;
             var all = lines.Where(Card).ToList();
-            var room = all.Sum(l => l.ProposedCents) - Math.Max(minimums, all.Sum(l => Spent(l.CategoryId)));
+            var room = all.Sum(l => l.ProposedCents) - Math.Max(Math.Max(minimums, cardFloorCents), all.Sum(l => Spent(l.CategoryId)));
             var take = Math.Min(over, room);
             foreach (var line in all.Where(l => !locked.Contains(l.CategoryId)).OrderBy(l => l.Type == CategoryType.DebtPayment ? 1 : 0))
             {

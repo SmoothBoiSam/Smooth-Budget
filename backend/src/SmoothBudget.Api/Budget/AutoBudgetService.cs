@@ -77,7 +77,12 @@ public class AutoBudgetService(AppDbContext db, BudgetMonthService months, Budge
         // What's already spent this month: no limit goes below it.
         var range = new BudgetMonthRange(current.StartDate, current.EndDate, new DateOnly(current.StartDate.Year, current.StartDate.Month, 1));
         var txns = await BudgetMonthService.TransactionsAsync(db, householdId, current.StartDate, current.EndDate, ct);
-        var spent = CategoryBreakdownCalculator.Calculate(range, categories.Select(c => new BudgetCategory(c.Id, c.Type, 0)).ToList(), txns)
+        // Paying off the card charges from just before the month isn't a card payment this month (DECISIONS.md 429), and the
+        // card lines are at least each card's minimum or what's gone toward its balance.
+        var today = (await months.ContextAsync(householdId, ct)).Today;
+        var earlier = await CardWindow.EarlierAsync(db, householdId, range, today, ct);
+        var cardFloor = await CardWindow.FloorAsync(db, householdId, range, today, ct);
+        var spent = CategoryBreakdownCalculator.Calculate(range, categories.Select(c => new BudgetCategory(c.Id, c.Type, 0)).ToList(), txns, earlier)
             .ToDictionary(l => l.CategoryId, l => l.SpentCents);
 
         // The card payment and savings lines the pay tasks hold (DECISIONS.md 362): one held to exactly what the month's
@@ -93,7 +98,7 @@ public class AutoBudgetService(AppDbContext db, BudgetMonthService months, Budge
             }
         }
 
-        var fitted = BudgetFitter.Fit(proposal, spent, locked.Keys.ToHashSet(), savingsFromGoals, holdBackCents);
+        var fitted = BudgetFitter.Fit(proposal, spent, locked.Keys.ToHashSet(), savingsFromGoals, holdBackCents, cardFloor);
         var p = fitted.Proposal;
         return (fitted, dto with
         {

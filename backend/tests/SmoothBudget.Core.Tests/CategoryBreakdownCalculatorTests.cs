@@ -150,6 +150,19 @@ public class CategoryBreakdownCalculatorTests
     }
 
     [Fact]
+    public void Paying_off_charges_from_before_the_month_isnt_a_card_payment_this_month()
+    {
+        // DECISIONS.md 429: the month's first check pays off what was charged since the payday before it, some of it last
+        // month. Those charges counted as last month's spending, so only what's paid beyond them pays down the balance.
+        var txns = new List<BudgetTransaction> { OnCard(Groceries, 60_00), Payment(400_00) };
+        Assert.Equal(400_00 - 60_00, Line(CategoryBreakdownCalculator.Calculate(Nov, Categories, txns), CardPayment).SpentCents);
+        Assert.Equal(400_00 - 60_00 - 150_00, Line(CategoryBreakdownCalculator.Calculate(Nov, Categories, txns, earlierCardChargesCents: 150_00), CardPayment).SpentCents);
+        Assert.Equal(190_00, CategoryBreakdownCalculator.DebtPaid(Nov, Categories, txns, earlierCardChargesCents: 150_00));
+        Assert.Equal(0, CategoryBreakdownCalculator.DebtPaid(Nov, Categories, txns, earlierCardChargesCents: 500_00)); // never below zero
+        Assert.Equal(60_00, Line(CategoryBreakdownCalculator.Calculate(Nov, Categories, txns, earlierCardChargesCents: 150_00), Groceries).SpentCents);
+    }
+
+    [Fact]
     public void Split_card_purchases_cover_only_your_share()
     {
         var lines = CategoryBreakdownCalculator.Calculate(Nov, Categories,

@@ -181,7 +181,7 @@ public class BudgetSummaryService(CurrentMonthLoader loader, BudgetMonthService 
     /// </summary>
     public static List<BudgetGroupDto> GroupsFor(CurrentMonthData data, IReadOnlyList<CardInterestDto> expectedInterest)
     {
-        var lines = CategoryBreakdownCalculator.Calculate(data.Month, data.CalculatorCategories, data.Transactions)
+        var lines = CategoryBreakdownCalculator.Calculate(data.Month, data.CalculatorCategories, data.Transactions, data.EarlierCardChargesCents)
             .ToDictionary(l => l.CategoryId);
         return GroupOrder
             .Select(g =>
@@ -200,7 +200,7 @@ public class BudgetSummaryService(CurrentMonthLoader loader, BudgetMonthService 
                 var card = interest is null ? null : listed.FirstOrDefault(c => c.Type == CategoryType.DebtPayment);
                 var debtLines = listed.Where(c => c.Type == CategoryType.DebtPayment).ToList();
                 var paidExtra = card is null ? 0
-                    : CategoryBreakdownCalculator.DebtPaid(data.Month, data.CalculatorCategories, data.Transactions) - debtLines.Sum(c => lines[c.Id].SpentCents);
+                    : CategoryBreakdownCalculator.DebtPaid(data.Month, data.CalculatorCategories, data.Transactions, data.EarlierCardChargesCents) - debtLines.Sum(c => lines[c.Id].SpentCents);
                 var items = listed.Select(c =>
                 {
                     var l = lines[c.Id];

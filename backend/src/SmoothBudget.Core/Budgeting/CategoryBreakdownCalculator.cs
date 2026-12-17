@@ -34,10 +34,14 @@ public sealed record CategoryStatus(Guid CategoryId, CategoryType Type, long Lim
 /// </summary>
 public static class CategoryBreakdownCalculator
 {
+    /// <param name="earlierCardChargesCents">Card charges from before the month that this month's card payments pay off
+    /// (DECISIONS.md 429): Payback charges and bills since the payday before the month's first one. They counted as spending
+    /// in their own month, so paying them off isn't a card payment this month either.</param>
     public static IReadOnlyList<CategoryStatus> Calculate(
         BudgetMonthRange month,
         IEnumerable<BudgetCategory> categories,
-        IEnumerable<BudgetTransaction> transactions)
+        IEnumerable<BudgetTransaction> transactions,
+        long earlierCardChargesCents = 0)
     {
         ArgumentNullException.ThrowIfNull(month);
         var cats = categories.ToList();
@@ -70,8 +74,9 @@ public static class CategoryBreakdownCalculator
 
         // A card payment first covers this month's card purchases, which already count in their own categories;
         // only what's paid beyond them pays down the balance (DECISIONS.md 85). Otherwise every card purchase
-        // would count twice: once in Groceries, again when the card is paid.
-        var cover = Math.Max(0, cardPurchases);
+        // would count twice: once in Groceries, again when the card is paid. The same goes for the charges from just
+        // before the month that the month's first check pays off (DECISIONS.md 429).
+        var cover = Math.Max(0, cardPurchases) + Math.Max(0, earlierCardChargesCents);
         foreach (var c in cats.Where(c => cardPayments[c.Id] > 0))
         {
             var used = Math.Min(cover, cardPayments[c.Id]);
@@ -92,7 +97,8 @@ public static class CategoryBreakdownCalculator
     /// covers this month's card purchases, but not the cards' interest: the minimums include the interest, so a payment
     /// that pays it is still paying the minimum.
     /// </summary>
-    public static long DebtPaid(BudgetMonthRange month, IEnumerable<BudgetCategory> categories, IEnumerable<BudgetTransaction> transactions)
+    public static long DebtPaid(BudgetMonthRange month, IEnumerable<BudgetCategory> categories, IEnumerable<BudgetTransaction> transactions,
+        long earlierCardChargesCents = 0)
     {
         var byId = categories.ToDictionary(c => c.Id);
         long paid = 0, cardPayments = 0, cardPurchases = 0;
@@ -107,7 +113,7 @@ public static class CategoryBreakdownCalculator
             if (t.OnCreditCard && c.Type is CategoryType.Variable or CategoryType.FixedBill && !c.CardInterest)
                 cardPurchases += LeftToSpendCalculator.OwnerShare(t);
         }
-        return Math.Max(0, paid + Math.Max(0, cardPayments - Math.Max(0, cardPurchases)));
+        return Math.Max(0, paid + Math.Max(0, cardPayments - Math.Max(0, cardPurchases) - Math.Max(0, earlierCardChargesCents)));
     }
 
     /// <summary>
