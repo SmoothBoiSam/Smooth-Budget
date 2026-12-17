@@ -64,7 +64,7 @@ public static class PaydayEndpoints
         {
             var householdId = ctx.User.HouseholdId();
             var (_, today, _) = await months.ContextAsync(householdId, ct);
-            var name = string.IsNullOrWhiteSpace(req.Name) ? "Bonus" : req.Name.Trim();
+            var name = string.IsNullOrWhiteSpace(req.Name) ? "Other income" : req.Name.Trim();
             if (name.Length > 100 || req.AmountCents <= 0 || req.AmountCents > 1_000_000_00)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["amount"] = ["Enter what you expect to take home, more than $0."] });
             if (req.ExpectedDate < today.AddDays(-ExpectedIncomes.LateDays) || req.ExpectedDate > today.AddYears(1))

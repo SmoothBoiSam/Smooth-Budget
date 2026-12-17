@@ -271,9 +271,9 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
         // Expected Feb 20, inside this budget month: the month's money counts it.
         var list = (await (await c.PostAsJsonAsync("/api/payday/expected", new ExpectedIncomeRequest(null, 1_000_00, new DateOnly(2027, 2, 20)), Json))
             .Content.ReadFromJsonAsync<List<ExpectedIncomeDto>>(Json))!;
-        Assert.Equal(("Bonus", (DateOnly?)null), (list.Single().Name, list.Single().LandedDate));
+        Assert.Equal(("Other income", (DateOnly?)null), (list.Single().Name, list.Single().LandedDate));
         Assert.Equal(before.IncomeExpectedCents + 1_000_00, (await Summary(c)).IncomeExpectedCents);
-        Assert.Contains("Bonus $1,000.00 expected Feb 20", (await c.GetFromJsonAsync<GeneratorDto>("/api/budget/generator", Json))!.IncomeExplanation);
+        Assert.Contains("Other income $1,000.00 expected Feb 20", (await c.GetFromJsonAsync<GeneratorDto>("/api/budget/generator", Json))!.IncomeExplanation);
 
         // It lands a day late and a little smaller: matched, other income, counted once at what came in, and waiting in
         // Review to confirm (DECISIONS.md 257).
@@ -298,14 +298,19 @@ public class AutoBudgetApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(before.IncomeExpectedCents + 960_00, (await Summary(c)).IncomeExpectedCents);
         var row = (await c.GetFromJsonAsync<List<TransactionDto>>("/api/accounts/transactions?type=checking", Json))!.Single(t => t.Id == deposit);
         Assert.Equal(("other", true), (row.IncomeType, row.NeedsReview));
-        Assert.Contains("Looks like your Bonus", row.CategoryReason);
+        Assert.Contains("Looks like your Other income", row.CategoryReason);
         // Confirmed in Review as that bonus: settled, still the bonus (DECISIONS.md 259).
         (await c.PostAsJsonAsync($"/api/transactions/{deposit}/income", new MarkIncomeRequest("bonus", ExpectedIncomeId: landed.Id), Json)).EnsureSuccessStatusCode();
         Assert.NotNull((await c.GetFromJsonAsync<List<ExpectedIncomeDto>>("/api/payday/expected", Json))!.Single().LandedDate);
         // Called other income instead, it lets go of the bonus; called the bonus again, it's back.
         (await c.PostAsJsonAsync($"/api/transactions/{deposit}/income", new MarkIncomeRequest("other"), Json)).EnsureSuccessStatusCode();
         Assert.Null((await c.GetFromJsonAsync<List<ExpectedIncomeDto>>("/api/payday/expected", Json))!.Single().LandedDate);
+        // Past other income (DECISIONS.md 428) names the expected income a deposit was, and none for one you didn't expect.
+        async Task<SmoothBudget.Api.Payday.IncomeItemDto> Item() =>
+            (await c.GetFromJsonAsync<List<SmoothBudget.Api.Payday.IncomeItemDto>>("/api/payday/income/transactions", Json))!.Single(i => i.Id == deposit);
+        Assert.Equal(("other", (string?)null), ((await Item()).Kind, (await Item()).ExpectedName));
         (await c.PostAsJsonAsync($"/api/transactions/{deposit}/income", new MarkIncomeRequest("bonus", ExpectedIncomeId: landed.Id), Json)).EnsureSuccessStatusCode();
+        Assert.Equal(("other", "Other income"), ((await Item()).Kind, (await Item()).ExpectedName));
 
         // Removing it once it's landed leaves the deposit as the other income it is.
         (await c.DeleteAsync($"/api/payday/expected/{landed.Id}")).EnsureSuccessStatusCode();

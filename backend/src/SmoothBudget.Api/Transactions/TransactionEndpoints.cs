@@ -521,10 +521,10 @@ public static partial class TransactionEndpoints
                         CreatedUtc = clock.GetUtcNow().UtcDateTime,
                     });
                 if (bonus is null)
-                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["expectedIncomeId"] = ["Pick the bonus, or name a new one."] });
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["expectedIncomeId"] = ["Pick the expected income it was."] });
             }
             else if (req.As is not ("paycheck" or "other"))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["as"] = ["Say paycheck, friend, bonus or other."] });
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["as"] = ["Say paycheck, friend or other."] });
 
             // It's this bonus now, or no bonus at all (DECISIONS.md 259).
             await db.ExpectedIncomes.Where(x => x.HouseholdId == householdId && x.DepositTransactionId == t.Id && (bonus == null || x.Id != bonus.Id))

@@ -318,14 +318,14 @@ function ReviewCard({
   const [context, setContext] = useState<TransactionContext | null>(null)
   // Accounts, loans, debts, friends and bonuses for the dropdowns.
   const [choices, setChoices] = useState<TransactionChoices | null>(null)
-  // Income: what kind, which friend (or a new one, and whether it's their fixed contribution), which bonus (or a new one).
+  // Income: what kind, which friend (or a new one, and whether it's their fixed contribution), and for other income which
+  // expected income it was, or none (DECISIONS.md 428).
   const [incomeAs, setIncomeAs] = useState<IncomeAs | null>(null)
   const [friendPick, setFriendPick] = useState<string | null>(null)
   const [friendName, setFriendName] = useState('')
   const [fixed, setFixed] = useState(false)
   const [fixedToward, setFixedToward] = useState('')
   const [bonusPick, setBonusPick] = useState<string | null>(null)
-  const [bonusName, setBonusName] = useState('')
   // Transfer: the other account ("acct:<id>", "loan:<id>" or OUTSIDE) and, for savings with several goals, which goal.
   const [otherPick, setOtherPick] = useState<string | null>(null)
   const [goalPick, setGoalPick] = useState('')
@@ -382,7 +382,7 @@ function ReviewCard({
     (t.kind === 'PartnerContribution' || t.incomeType === 'friend' || partnerIn
       ? 'friend'
       : landedBonus
-        ? 'bonus'
+        ? 'other'
         : t.incomeType === 'paycheck'
           ? 'paycheck'
           : t.kind === 'Income'
@@ -392,7 +392,8 @@ function ReviewCard({
   const friend = friendPick ?? t.friendId ?? (friends.length === 1 ? friends[0].id : '')
   const pickedFriend = friends.find((f) => f.id === friend)
   const bonuses = choices?.bonuses.filter((b) => !b.depositTransactionId || b.depositTransactionId === t.id) ?? []
-  const bonus = bonusPick ?? landedBonus?.id ?? (bonuses.length === 0 ? NEW : '')
+  // '' is "Not expected".
+  const bonus = bonusPick ?? landedBonus?.id ?? ''
   const pickedBonus = bonuses.find((b) => b.id === bonus)
   const fixedLines = useMemo(
     () => categories.filter((c) => c.type === 'Variable' || c.type === 'FixedBill').sort((a, b) => a.sortOrder - b.sortOrder),
@@ -401,8 +402,7 @@ function ReviewCard({
   const incomeReady =
     income === 'paycheck' ||
     income === 'other' ||
-    (income === 'friend' && (friend === NEW ? friendName.trim().length > 0 : !!pickedFriend) && (!fixed || !!fixedToward)) ||
-    (income === 'bonus' && (bonus === NEW ? bonusName.trim().length > 0 : !!pickedBonus))
+    (income === 'friend' && (friend === NEW ? friendName.trim().length > 0 : !!pickedFriend) && (!fixed || !!fixedToward))
 
   // Transfer: every other account of yours, loans you track by hand, or an account that isn't in Smooth Life.
   const accounts = choices?.accounts.filter((a) => a.id !== t.accountId) ?? []
@@ -482,9 +482,9 @@ function ReviewCard({
         const r = await budgetApi.markIncome(t.id, friend === NEW ? { as: 'friend', newFriendName: friendName.trim() } : { as: 'friend', friendId: friend })
         return [`Counted as money from ${r.friendName ?? 'your friend'}${fixed ? ', their fixed contribution each month' : ''}.`, true]
       }
-      if (income === 'bonus') {
-        await budgetApi.markIncome(t.id, bonus === NEW ? { as: 'bonus', newBonusName: bonusName.trim() } : { as: 'bonus', expectedIncomeId: bonus })
-        return [`Counted as your ${bonus === NEW ? bonusName.trim() : pickedBonus!.name}.`, true]
+      if (income === 'other' && pickedBonus) {
+        await budgetApi.markIncome(t.id, { as: 'bonus', expectedIncomeId: pickedBonus.id })
+        return [`Counted as your ${pickedBonus.name}, the other income you expected.`, true]
       }
       await budgetApi.markIncome(t.id, { as: income! })
       return [income === 'paycheck' ? 'Counted as your paycheck, for the payday it landed on.' : 'Counted as other income: it adds to this month’s money.', true]
@@ -729,7 +729,7 @@ function ReviewCard({
         </div>
       )}
 
-      {/* Income (DECISIONS.md 254, 259): a paycheck, a friend, a bonus, or other income. */}
+      {/* Income (DECISIONS.md 254, 259, 428): a paycheck, a friend, or other income (expected or not). */}
       {tab === 'income' && (
         <div className="mt-3 space-y-3">
           <select
@@ -743,11 +743,31 @@ function ReviewCard({
             </option>
             <option value="paycheck">Paycheck</option>
             <option value="friend">Friend</option>
-            <option value="bonus">Bonus</option>
             <option value="other">Other income</option>
           </select>
           {income === 'paycheck' && hint('Your pay from work. It counts as the check for the payday it landed on, and settles that payday’s tasks.')}
-          {income === 'other' && hint('A rebate, a gift, anything else. It adds to this month’s money to spend.')}
+          {income === 'other' &&
+            (!choices ? (
+              <p className="px-1 text-sm text-ink-soft">Finding your expected income…</p>
+            ) : (
+              <>
+                {bonuses.length > 0 && (
+                  <select aria-label="Which one" value={bonus} onChange={(e) => setBonusPick(e.target.value)} className={select(true)}>
+                    <option value="">Not expected</option>
+                    {bonuses.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} · {formatCents(b.amountCents)} · {formatDay(b.expectedDate)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {hint(
+                  pickedBonus
+                    ? 'It counts as that expected income, landed. It adds to this month’s money to spend.'
+                    : 'A rebate, a gift, anything else. It adds to this month’s money to spend.',
+                )}
+              </>
+            ))}
           {income === 'friend' &&
             (!choices ? (
               <p className="px-1 text-sm text-ink-soft">Finding your friends…</p>
@@ -807,37 +827,6 @@ function ReviewCard({
                   </select>
                 )}
                 {hint('Money a friend sends. It counts toward what they send, not as your income.')}
-              </>
-            ))}
-          {income === 'bonus' &&
-            (!choices ? (
-              <p className="px-1 text-sm text-ink-soft">Finding your bonuses…</p>
-            ) : (
-              <>
-                <select aria-label="Which bonus" value={bonus} onChange={(e) => setBonusPick(e.target.value)} className={select(!!bonus)}>
-                  <option value="" disabled>
-                    Which bonus?
-                  </option>
-                  {bonuses.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} · {formatCents(b.amountCents)} · {formatDay(b.expectedDate)}
-                    </option>
-                  ))}
-                  <option value={NEW}>+ New bonus…</option>
-                </select>
-                {bonus === NEW && (
-                  <label className="block">
-                    <span className="text-xs font-medium text-ink-soft">Bonus name</span>
-                    <input
-                      value={bonusName}
-                      maxLength={100}
-                      placeholder="e.g. Year-end bonus"
-                      onChange={(e) => setBonusName(e.target.value)}
-                      className="mt-1 block w-full rounded-2xl neu-inset px-4 py-3 text-base"
-                    />
-                  </label>
-                )}
-                {hint('It counts as that bonus, landed. It adds to this month’s money to spend.')}
               </>
             ))}
         </div>
@@ -1114,7 +1103,7 @@ const allTabs: { id: Tab; label: string }[] = [
   { id: 'transfer', label: 'Transfer' },
   { id: 'interest', label: 'Interest' },
 ]
-type IncomeAs = 'paycheck' | 'friend' | 'bonus' | 'other'
+type IncomeAs = 'paycheck' | 'friend' | 'other'
 
 const isCardInterest = (name: string | null) => name?.trim().toLowerCase() === 'card interest'
 
