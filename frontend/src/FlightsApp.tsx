@@ -40,6 +40,7 @@ import { useResume } from './offline'
 import { fieldCls } from './pets'
 import { Chips, Field } from './PetsParts'
 import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, sheetCls, smallBtn, smallBtnOn } from './ui'
+import ScheduleScreen from './ScheduleScreen'
 
 // Smooth Flights (Smooth Life plan 5.4, L5 and L6; DECISIONS.md 390–395): your trips with their days, legs, overnights, crew
 // and pay; overnight pages kept across trips; the crew you've flown with and your reviews of them; and Stats. Maps use
@@ -95,6 +96,7 @@ export default function FlightsApp({ onSignedOut }: { onSignedOut: () => void })
   if (page === 'overnight' && a) return <OvernightScreen key={a} id={a} onSignedOut={onSignedOut} />
   if (page === 'overnights') return <OvernightsScreen onSignedOut={onSignedOut} />
   if (page === 'stats') return <StatsScreen onSignedOut={onSignedOut} />
+  if (page === 'schedule') return <ScheduleScreen onSignedOut={onSignedOut} />
   if (page === 'settings') return <SettingsScreen onSignedOut={onSignedOut} />
   if (page === 'leg' && a) return <LegScreen key={a} id={a} onSignedOut={onSignedOut} />
   return <FlightsHomeScreen onSignedOut={onSignedOut} />
@@ -140,7 +142,7 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
           <div className="p-5 text-sm">
             <p className="font-semibold">Your trips show here once you upload a schedule.</p>
             <p className="mt-1 text-ink-soft">The detailed text export gives the most: tails, hotels and who you're flying with.</p>
-            <a href="#/income" className="mt-3 inline-block text-sm font-semibold text-accent">
+            <a href="#/flights/schedule" className="mt-3 inline-block text-sm font-semibold text-accent">
               Upload a schedule
             </a>
           </div>
@@ -216,6 +218,7 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
             <Row icon={icons.plane} label="Trips" hint="Each trip's days, flights, crew and pay" href="#/flights/trips" />
             <Row icon={icons.hotel} label="Overnights" hint={home.overnights ? `${home.overnights} ${home.overnights === 1 ? 'place' : 'places'} you stay` : 'Hotels and places you like'} href="#/flights/overnights" />
             <Row icon={icons.stats} label="Stats" hint="Hours, miles, airports and more" href="#/flights/stats" />
+            <Row icon={icons.days} label="Schedule" hint="Import a month and edit past schedules" href="#/flights/schedule" />
           </Rows>
         </Card>
       )}
@@ -321,7 +324,7 @@ function TripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
         <Card>
           <p className="p-5 text-sm text-ink-soft">
             No trips yet.{' '}
-            <a href="#/income" className="font-semibold text-accent">
+            <a href="#/flights/schedule" className="font-semibold text-accent">
               Upload a schedule
             </a>{' '}
             to see them here.

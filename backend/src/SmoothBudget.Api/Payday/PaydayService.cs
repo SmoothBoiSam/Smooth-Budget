@@ -115,6 +115,11 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         PayCalendar.From(pay.AddDays(-45), rules).TakeWhile(p => p.PayDate < pay).Select(p => p.PayDate).LastOrDefault(pay.AddDays(-14));
 
     public const int ChecksShown = 3;
+    /// <summary>
+    /// Past the first few, checks go on while a schedule you imported covers them, up to this many ahead (Income's Upcoming
+    /// Paydays, DECISIONS.md 427). Only the first few get pay period tasks.
+    /// </summary>
+    public const int ChecksCovered = 8;
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -333,6 +338,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         List<ForecastCheck> forecasts;
         List<PayPeriodForecast> rows;
         Dictionary<DateOnly, DateOnly> landedOn;
+        var shown = 0;
         var gate = Gates.GetOrAdd(householdId, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
@@ -343,9 +349,11 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             landedOn = await LandedOnAsync(db, householdId, c.Today, ct);
             var paidThrough = landedOn.Keys.Append(c.Today).Max();
             var current = PayCalendar.From(c.Today.AddDays(-45), c.Rules).TakeWhile(p => p.PayDate <= paidThrough).LastOrDefault();
-            var periods = PayCalendar.From(paidThrough.AddDays(1), c.Rules).Take(ChecksShown).ToList();
+            var periods = PayCalendar.From(paidThrough.AddDays(1), c.Rules).Take(ChecksCovered).ToList();
             if (current is not null) periods.Insert(0, current);
-            forecasts = periods.Select(p => Forecast(c, p, miss)).ToList();
+            var all = periods.Select(p => Forecast(c, p, miss)).ToList();
+            shown = ChecksShown + (current is null ? 0 : 1);
+            forecasts = all.Take(shown).Concat(all.Skip(shown).TakeWhile(f => f.HasSchedule)).ToList();
 
             // Keep each prediction as it stands until payday; after that it's frozen for predicted vs actual.
             rows = await db.PayPeriodForecasts.Where(f => f.HouseholdId == householdId).ToListAsync(ct);
@@ -372,7 +380,9 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
 
         var landed = rows.Where(r => r.ActualNetCents is not null).ToDictionary(r => r.PayDate, r => r.ActualNetCents!.Value);
         foreach (var (_, stub) in c.Stubs) landed[stub.PayDate] = stub.NetCents;
-        var plans = await PlansAsync(householdId, c, forecasts, landed, landedOn, ct);
+        // Pay period tasks for the first few only: a move's amount locks when its check's tasks first show (DECISIONS.md 357).
+        var firstFew = forecasts.Take(shown).ToList();
+        var plans = (await PlansAsync(householdId, c, firstFew, landed, landedOn, ct)).Concat(Enumerable.Repeat<PlanDto?>(null, forecasts.Count - firstFew.Count)).ToList();
         var checks = forecasts.Select((f, i) => new CheckDto(
             f.Period.PayDate, f.Period.Start, f.Period.End, f.HasSchedule, f.GrossCents, f.TaxableCents, f.NetCents, f.LowNetCents, f.HighNetCents,
             f.LowConfidence, f.Reasons, f.Notes, f.Lines.Select(l => new LineDto(l.Name, l.Cents, l.Note)).ToList(),
@@ -752,8 +762,8 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
                         : inMonth.Count > 1 ? $"{share} {whole} {what} in your budget." : $"Your budget's {whole} {what}.";
                 var bonus = BonusPart(extra);
                 var own = Split(line, extra, before) - bonus;
-                var name = coming.Count == 1 ? coming[0].Name : "your bonuses";
-                return bonus <= 0 ? $"This check's share of the month's {whole} {what}. The part your bonus pays for comes from the check it lands with."
+                var name = coming.Count == 1 ? coming[0].Name : "your expected other income";
+                return bonus <= 0 ? $"This check's share of the month's {whole} {what}. The part your expected other income pays for comes from the check it lands with."
                     : own <= 0 ? $"The month's {whole} {what}, all from this check: {name} pays for it."
                     : $"{PayEngine.Dollars(own)} is this check's share of the month's {whole} {what}, plus {PayEngine.Dollars(bonus)} that {name} pays for.";
             }

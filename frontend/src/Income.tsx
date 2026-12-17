@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError, paydayApi, type ExpectedIncome, type IncomeKind, type IncomeMonth, type IncomeSummary } from './api'
+import { ApiError, paydayApi, type ExpectedIncome, type IncomeItem, type IncomeKind, type IncomeMonth, type IncomeSummary, type PayCheck, type PaydaySummary } from './api'
 import { ask } from './confirm'
-import { CardLink, DateField } from './ui'
+import { isoDay } from './days'
+import { weekday } from './paycheck'
+import { Chevron, DateField } from './ui'
 import { formatCents, formatDay, parseDollars } from './format'
 
 const shortMonth = (iso: string) => new Date(iso.slice(0, 7) + '-01T12:00:00').toLocaleDateString('en-US', { month: 'short' })
@@ -16,8 +18,8 @@ const series: { kind: IncomeKind; key: 'paycheckCents' | 'friendCents' | 'otherC
 const total = (m: IncomeMonth) => m.paycheckCents + m.friendCents + m.otherCents
 
 /**
- * The Income card at the top of the Income page (DECISIONS.md 254), like Debt's and Savings' cards: what's come in this
- * month, a year of it by kind, and a button to every income transaction.
+ * The Income card at the top of the Income page (DECISIONS.md 254), like the Accounts cards: what's come in this month and
+ * a year of it by kind. Deposits to review are counted in Tasks (DECISIONS.md 427).
  */
 export function IncomeCard({ s }: { s: IncomeSummary }) {
   const chart = s.months.some((m) => total(m) > 0)
@@ -27,13 +29,7 @@ export function IncomeCard({ s }: { s: IncomeSummary }) {
         Income this month
       </h2>
       <p className="text-4xl font-bold tabular-nums tracking-tight">{formatCents(s.thisMonthCents)}</p>
-      {s.toReview > 0 && (
-        <a href="#/tasks/transactions" className="mt-2 block rounded-xl neu-inset px-3 py-2 text-xs text-gold-ink">
-          {s.toReview} {s.toReview === 1 ? 'deposit is' : 'deposits are'} waiting in Tasks for you to say what {s.toReview === 1 ? 'it is' : 'they are'}.
-        </a>
-      )}
       {chart ? <IncomeChart months={s.months} /> : <p className="mt-2 text-xs text-ink-soft">No income seen yet. It shows here once your checking account syncs.</p>}
-      <CardLink href="#/transactions?type=income&back=income">Past income</CardLink>
     </section>
   )
 }
@@ -165,25 +161,26 @@ function shortMoney(cents: number) {
   return d >= 1000 ? `$${(d / 1000).toFixed(d % 1000 === 0 ? 0 : 1)}k` : `$${Math.round(d)}`
 }
 
-/**
- * Income → Past income (DECISIONS.md 254): every income deposit, newest first, by month with each month's total, and what
- * each one counted as. Tap one to change it (DECISIONS.md 258): a paycheck, other income, a friend's money, or not income at
- * all (a refund, a transfer), in the same pop-up as anywhere else.
- */
 const fieldCls = 'mt-1 block w-full rounded-xl neu-inset px-3 py-2.5 text-base'
 
+type Upcoming = { key: string; date: string; cents: number; check?: PayCheck; expected?: ExpectedIncome }
+
 /**
- * Income → Bonus income (DECISIONS.md 256): a bonus or other pay you expect apart from your checks. Until it lands, the
- * budget month it's due in counts it with your paychecks; once a deposit matches it, the deposit counts instead.
+ * Income → Upcoming Paydays (DECISIONS.md 427, 428): every payday your schedules cover and the other income you expect,
+ * by date, each with what should land. Tap a paycheck for how it's figured; tap expected income to remove it. + Add
+ * Expected Other Income at the bottom: until it lands, the budget month it's due in counts it with your paychecks; once a
+ * deposit matches it (or you say in Review which one it was), the deposit counts instead.
  */
-export function BonusIncome({ onSignedOut }: { onSignedOut: () => void }) {
-  const [items, setItems] = useState<ExpectedIncome[] | null>(null)
+export function UpcomingPaydays({ s, onSignedOut, onChanged }: { s: PaydaySummary; onSignedOut: () => void; onChanged: () => void }) {
+  const [expected, setExpected] = useState<ExpectedIncome[] | null>(null)
+  const [open, setOpen] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ good: boolean; text: string } | null>(null)
+  const [today] = useState(() => isoDay(new Date()))
 
   const fail = useCallback(
     (e: unknown) => {
@@ -193,7 +190,7 @@ export function BonusIncome({ onSignedOut }: { onSignedOut: () => void }) {
     [onSignedOut],
   )
   useEffect(() => {
-    paydayApi.expected().then(setItems).catch(fail)
+    paydayApi.expected().then(setExpected).catch(fail)
   }, [fail])
 
   async function save(e: React.FormEvent) {
@@ -203,12 +200,13 @@ export function BonusIncome({ onSignedOut }: { onSignedOut: () => void }) {
     if (!date) return setMessage({ good: false, text: 'Pick the day you expect it.' })
     setBusy(true)
     try {
-      setItems(await paydayApi.addExpected(name.trim(), cents, date))
+      setExpected(await paydayApi.addExpected(name.trim(), cents, date))
       setMessage({ good: true, text: `Added. Your budget now counts ${formatCents(cents)} coming ${formatDay(date)}.` })
       setAdding(false)
       setName('')
       setAmount('')
       setDate('')
+      onChanged()
     } catch (err) {
       fail(err)
     } finally {
@@ -217,47 +215,83 @@ export function BonusIncome({ onSignedOut }: { onSignedOut: () => void }) {
   }
 
   async function remove(x: ExpectedIncome) {
-    const landed = x.landedDate !== null
-    if (!(await ask(landed ? `Remove ${x.name}? The deposit stays as other income.` : `Remove ${x.name}? Your budget stops counting it.`, { yes: 'Remove', danger: true }))) return
+    if (!(await ask(`Remove ${x.name}? Your budget stops counting it.`, { yes: 'Remove', danger: true }))) return
     try {
-      setItems(await paydayApi.removeExpected(x.id))
+      setExpected(await paydayApi.removeExpected(x.id))
       setMessage({ good: true, text: `${x.name} removed.` })
+      setOpen(null)
+      onChanged()
     } catch (err) {
       fail(err)
     }
   }
 
+  // Paychecks not landed yet (the one due today too), and expected income that hasn't come.
+  const items: Upcoming[] = [
+    ...s.checks.filter((c) => c.landedNetCents === null && (!c.isCurrent || c.payDate >= today)).map((c) => ({ key: `pay:${c.payDate}`, date: c.payDate, cents: c.netCents, check: c })),
+    ...(expected ?? []).filter((x) => x.landedDate === null).map((x) => ({ key: `x:${x.id}`, date: x.expectedDate, cents: x.amountCents, expected: x })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+
   return (
     <>
-      {items && items.length > 0 && (
-        <ul className="mb-3 divide-y divide-ink/[0.07] overflow-hidden rounded-3xl neu">
-          {items.map((x) => (
-            <li key={x.id} className="flex items-center gap-3 px-5 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{x.name}</p>
-                <p className={`text-xs ${x.late ? 'text-gold-ink' : x.landedDate ? 'text-good' : 'text-ink-faint'}`}>
-                  {x.landedDate
-                    ? `Landed ${formatDay(x.landedDate)}: ${formatCents(x.landedCents ?? 0)}`
-                    : x.late
-                      ? `Expected ${formatDay(x.expectedDate)}, not seen yet. Your budget stopped counting it.`
-                      : `Expected ${formatDay(x.expectedDate)} · counted in your budget`}
-                </p>
-              </div>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCents(x.amountCents)}</span>
-              <button type="button" onClick={() => void remove(x)} aria-label={`Remove ${x.name}`} className="shrink-0 px-1 text-lg leading-none text-ink-faint">
-                ×
-              </button>
-            </li>
-          ))}
+      {items.length === 0 ? (
+        <p className="rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">
+          {s.scheduleMonths.length === 0 && s.stubCount === 0
+            ? 'Import your schedule in Flights → Schedule and upload 2 or more pay stubs in Income settings, and your paydays show up here.'
+            : 'No paydays coming up yet.'}
+        </p>
+      ) : (
+        <ul className="divide-y divide-ink/[0.07] overflow-hidden rounded-3xl neu">
+          {items.map((i) => {
+            const c = i.check
+            const x = i.expected
+            const isOpen = open === i.key
+            const canOpen = !!x || (!!c && (c.hasSchedule || c.notes.length > 0))
+            return (
+              <li key={i.key}>
+                <button
+                  type="button"
+                  disabled={!canOpen}
+                  onClick={() => setOpen(isOpen ? null : i.key)}
+                  aria-expanded={canOpen ? isOpen : undefined}
+                  className="flex w-full items-center gap-3 px-5 py-3 text-left"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium">{weekday(i.date)}</span>
+                    <span className={`block truncate text-xs ${x?.late ? 'text-gold-ink' : 'text-ink-soft'}`}>
+                      {c
+                        ? `Paycheck${!c.hasSchedule ? ' · no schedule yet' : c.lowConfidence ? ' · rough guess' : ''}`
+                        : `${x!.name}${x!.late ? ' · Late' : ''}`}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCents(i.cents)}</span>
+                  {canOpen && (
+                    <span className={`transition-transform ${isOpen ? 'rotate-90' : ''}`}>
+                      <Chevron />
+                    </span>
+                  )}
+                </button>
+                {isOpen && c && <CheckBreakdown c={c} />}
+                {isOpen && x && (
+                  <div className="flex items-center justify-between gap-3 px-5 pb-3 text-xs text-ink-soft">
+                    <span>{x.late ? 'Not seen yet: your budget stopped counting it.' : 'Counted in your budget until it lands.'}</span>
+                    <button type="button" onClick={() => void remove(x)} className="shrink-0 font-semibold text-danger">
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
       {message && (
-        <p role="status" className={`mb-3 rounded-2xl neu-inset px-4 py-3 text-sm ${message.good ? 'text-good' : 'text-danger'}`}>
+        <p role="status" className={`mt-3 rounded-2xl neu-inset px-4 py-3 text-sm ${message.good ? 'text-good' : 'text-danger'}`}>
           {message.text}
         </p>
       )}
       {adding ? (
-        <form onSubmit={(e) => void save(e)} className="rounded-3xl neu p-5">
+        <form onSubmit={(e) => void save(e)} className="mt-3 rounded-3xl neu p-5">
           <label className="block">
             <span className="text-sm font-medium text-ink-soft">What you expect to take home</span>
             <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="$0.00" className={fieldCls} autoFocus />
@@ -274,7 +308,7 @@ export function BonusIncome({ onSignedOut }: { onSignedOut: () => void }) {
           </div>
           <label className="mt-4 block">
             <span className="text-sm font-medium text-ink-soft">Name (optional)</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Bonus" className={fieldCls} />
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Other income" className={fieldCls} />
           </label>
           <div className="mt-5 flex gap-3">
             <button type="button" onClick={() => setAdding(false)} className="flex-1 rounded-2xl neu py-3 text-sm font-semibold text-danger">
@@ -292,11 +326,96 @@ export function BonusIncome({ onSignedOut }: { onSignedOut: () => void }) {
             setAdding(true)
             setMessage(null)
           }}
-          className="block w-full rounded-2xl neu py-3 text-center text-sm font-medium"
+          className="mt-3 block w-full rounded-2xl neu py-3 text-center text-sm font-medium"
         >
-          Add bonus income
+          + Add Expected Other Income
         </button>
       )}
     </>
+  )
+}
+
+/** How a paycheck is figured: its pay lines, gross, taxes, deductions and take-home, with any notes. */
+function CheckBreakdown({ c }: { c: PayCheck }) {
+  return (
+    <div className="px-5 pb-4">
+      {c.lowConfidence && (
+        <p className="rounded-lg neu-inset px-3 py-2 text-xs text-gold-ink">
+          <span className="font-semibold">Rough guess.</span> {c.reasons.join(' ')}
+        </p>
+      )}
+      {c.notes.map((n) => (
+        <p key={n} className="mt-2 text-xs text-ink-soft">
+          {n}
+        </p>
+      ))}
+      {c.hasSchedule && (
+        <dl className="mt-2 space-y-1 text-sm">
+          {c.lines.map((l) => (
+            <Line key={l.name + l.note} label={l.name} cents={l.cents} note={l.note} />
+          ))}
+          <Line label="Gross" cents={c.grossCents} strong />
+          {c.taxes.map((t) => (
+            <Line key={t.name} label={t.name} cents={-t.cents} />
+          ))}
+          {c.deductions.map((d) => (
+            <Line key={d.name} label={d.name} cents={-d.cents} />
+          ))}
+          <Line label="Take-home" cents={c.netCents} strong />
+        </dl>
+      )}
+    </div>
+  )
+}
+
+function Line({ label, cents, note, strong }: { label: string; cents: number; note?: string; strong?: boolean }) {
+  return (
+    <div className={strong ? 'border-t border-ink/10 pt-1 font-semibold' : ''}>
+      <div className="flex justify-between gap-3">
+        <dt>{label}</dt>
+        <dd className="tabular-nums">{cents < 0 ? `−${formatCents(-cents)}` : formatCents(cents)}</dd>
+      </div>
+      {note && <p className="text-xs text-ink-soft">{note}</p>}
+    </div>
+  )
+}
+
+/**
+ * Income settings → Past other income (DECISIONS.md 428): every deposit counted as other income in the last 12 months,
+ * newest first, named for the expected income it was, or by who paid it when you didn't expect it.
+ */
+export function PastOtherIncome({ onSignedOut }: { onSignedOut: () => void }) {
+  const [items, setItems] = useState<IncomeItem[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    const from = new Date()
+    from.setFullYear(from.getFullYear() - 1)
+    const since = isoDay(from)
+    paydayApi
+      .incomeTransactions()
+      .then((all) => setItems(all.filter((i) => i.kind === 'other' && i.date >= since)))
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 401) return onSignedOut()
+        setError(e instanceof Error ? e.message : 'Something went wrong.')
+      })
+  }, [onSignedOut])
+  if (error) return <p className="text-sm text-danger">{error}</p>
+  if (!items) return <p className="text-sm text-ink-soft">Loading…</p>
+  if (items.length === 0) return <p className="rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">No other income in the last 12 months.</p>
+  return (
+    <ul className="divide-y divide-ink/[0.07] overflow-hidden rounded-3xl neu">
+      {items.map((i) => (
+        <li key={i.id} className="flex items-center gap-3 px-5 py-3">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{i.expectedName ?? i.description}</span>
+            <span className="block truncate text-xs text-ink-soft">
+              {formatDay(i.date)}
+              {i.expectedName ? ' · expected' : ''}
+            </span>
+          </span>
+          <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCents(i.cents)}</span>
+        </li>
+      ))}
+    </ul>
   )
 }

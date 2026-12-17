@@ -9,7 +9,9 @@ public record IncomeMonthDto(DateOnly Month, long PaycheckCents, long FriendCent
 
 /// <param name="Kind">"paycheck", "friend" or "other".</param>
 /// <param name="Said">You said what it is in Review; otherwise the app decided (a paycheck matched to its pay date, say).</param>
-public record IncomeItemDto(Guid Id, DateOnly Date, long Cents, string Description, string Account, string Kind, string? FriendName, bool Said, bool NeedsReview);
+/// <param name="ExpectedName">Other income you said was coming that this deposit was (DECISIONS.md 428); null for one you didn't expect.</param>
+public record IncomeItemDto(Guid Id, DateOnly Date, long Cents, string Description, string Account, string Kind, string? FriendName, bool Said, bool NeedsReview,
+    string? ExpectedName = null);
 
 public record IncomeSummaryDto(IReadOnlyList<IncomeMonthDto> Months, long ThisMonthCents, int ToReview);
 
@@ -36,6 +38,8 @@ public class IncomeHistory(AppDbContext db, TimeProvider clock)
             .ToListAsync(ct);
         var linked = (await db.PayPeriodForecasts.AsNoTracking().Where(f => f.HouseholdId == householdId && f.DepositTransactionId != null)
             .Select(f => f.DepositTransactionId!.Value).ToListAsync(ct)).ToHashSet();
+        var expected = (await db.ExpectedIncomes.AsNoTracking().Where(x => x.HouseholdId == householdId && x.DepositTransactionId != null)
+            .Select(x => new { Id = x.DepositTransactionId!.Value, x.Name }).ToListAsync(ct)).GroupBy(x => x.Id).ToDictionary(g => g.Key, g => g.First().Name);
         // Who pays you: a deposit linked to a pay date, or one that matches a pay stub to the cent around its pay date (the
         // rule the month's other income uses, so the page and the budget agree).
         var stubs = await db.PayStubs.AsNoTracking().Where(s => s.HouseholdId == householdId && s.PayDate >= from.AddDays(-7))
@@ -63,7 +67,7 @@ public class IncomeHistory(AppDbContext db, TimeProvider clock)
                 : r.IncomeType == IncomeType.Other ? "other"
                 : linked.Contains(r.Id) || matched.Contains(r.Id) || payers.Contains(r.Merchant) ? "paycheck" : "other";
             return new IncomeItemDto(r.Id, r.Date, -r.AmountCents, r.Merchant, r.Account, kind, r.Friend,
-                r.CategorySource == CategorySource.User, r.NeedsReview);
+                r.CategorySource == CategorySource.User, r.NeedsReview, kind == "other" ? expected.GetValueOrDefault(r.Id) : null);
         }).ToList();
     }
 

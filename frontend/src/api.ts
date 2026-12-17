@@ -1629,6 +1629,8 @@ export interface IncomeItem {
   /** You said what it is in Review; otherwise the app decided. */
   said: boolean
   needsReview: boolean
+  /** The expected other income it was (DECISIONS.md 428); null when you didn't expect it. */
+  expectedName: string | null
 }
 
 export const paydayApi = {
