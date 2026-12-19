@@ -15,7 +15,7 @@ public sealed record ServiceRules(string? Source, string Revision, string? Revis
 public sealed record ServicePartner(
     string Code, string? Name, string? Reference, IReadOnlyList<ServiceAircraft>? Aircraft, IReadOnlyList<string>? DowngradeCities,
     IReadOnlyList<ServiceBand> Bands, ServiceTurbulence? Turbulence, IReadOnlyDictionary<string, string>? Phases,
-    IReadOnlyList<CateringStation>? Catering, string? CateringReminder);
+    IReadOnlyList<CateringStation>? Catering, string? CateringReminder, int? BoardingMinutes = null);
 
 /// <param name="Cabins">"single" or "dual".</param>
 public sealed record ServiceAircraft(string Type, string Cabins, bool? Wifi);

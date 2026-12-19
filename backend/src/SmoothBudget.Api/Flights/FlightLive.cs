@@ -21,7 +21,10 @@ public sealed record LegLiveDto(
     string? Tail, string TailSource, string? PlannedTail, string? TailFrom, string? Aircraft,
     string? ExpectedOut, string? ActualOut, string? ActualOff, string? ActualOn, string? ExpectedIn, string? ActualIn, int? DelayMinutes,
     string? Status, bool Cancelled, string Phase, InboundDto? Inbound, RonDto? Ron, DateTime DepartureUtc, DateTime ArrivalUtc,
-    string Carrier, string CarrierName, bool? Wifi, int? BlockMinutes, LegTimesDto Times, string? ServiceBand);
+    string Carrier, string CarrierName, bool? Wifi, int? BlockMinutes, LegTimesDto Times, string? ServiceBand,
+    string? Gate = null, string? Terminal = null, string? ArrivalGate = null, string? ArrivalTerminal = null, int? HoldingMinutes = null, bool Personal = false);
+/// <summary>Holding minutes for a leg (L13); null clears them.</summary>
+public sealed record HoldingRequest(int? Minutes);
 /// <summary>The leg's four times in UTC for the phase timers (L8), each "actual", "expected" or "posted".</summary>
 public sealed record LegTimesDto(DateTime Out, string OutKind, DateTime? Off, string? OffKind, DateTime? On, string? OnKind, DateTime In, string InKind);
 public sealed record ConditionsDto(string Airport, string? Weather, string? Wind, string? Clouds, string? Raw, string? Observed, string? Delay);
@@ -99,7 +102,8 @@ public sealed partial class FlightLiveService(
             w.ActualOnUtc is { } an ? Hm(an, to) : null, w.ActualInUtc is null && w.EstimatedInUtc is { } ei ? Hm(ei, to) : null,
             w.ActualInUtc is { } ai ? Hm(ai, to) : null, delay, w.Status, w.Cancelled, phase, inbound, ron, dep, arr,
             carrier, SmoothBudget.Core.Flights.ServicePlanner.Carriers.GetValueOrDefault(carrier, carrier),
-            SmoothBudget.Core.Flights.ServicePlanner.Wifi(SmoothBudget.Core.Flights.ServicePlanner.AircraftName(aircraft), null), w.BlockMinutes, times, w.ServiceBand);
+            SmoothBudget.Core.Flights.ServicePlanner.Wifi(SmoothBudget.Core.Flights.ServicePlanner.AircraftName(aircraft), null), w.BlockMinutes, times, w.ServiceBand,
+            w.GateOrigin, w.TerminalOrigin, w.GateDestination, w.TerminalDestination, w.HoldingMinutes, w.Personal);
     }
 
     /// <summary>Your next leg (or the one you're on), with what's known about it.</summary>
@@ -215,6 +219,35 @@ public sealed partial class FlightLiveService(
     {
         var w = await db.LegWatches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
         if (w is null || FlightWatchService.Tail(w).Tail is not { } tail) return null;
+        var p = await FindAsync(w, tail, ct);
+        // Your own flight in the air: kept for the altitude graph's live line (L13).
+        if (p is { OnGround: false, AltitudeFeet: { } feet } && w.ActualOffUtc is not null && w.ActualOnUtc is null
+            && !await db.LegTrackPoints.AnyAsync(x => x.LegWatchId == w.Id && x.SeenUtc == p.SeenUtc, ct)
+            && await db.LegTrackPoints.CountAsync(x => x.LegWatchId == w.Id, ct) < MaxTrackPoints)
+        {
+            db.LegTrackPoints.Add(new LegTrackPoint { Id = Guid.NewGuid(), LegWatchId = w.Id, SeenUtc = p.SeenUtc, AltitudeFeet = feet, Lat = p.Lat, Lon = p.Lon });
+            await db.SaveChangesAsync(ct);
+        }
+        return p;
+    }
+
+    /// <summary>
+    /// Holding you entered on a leg (L13): unscheduled ground time over 30 minutes with passengers on board. Only the
+    /// minutes past the first 30 are paid, so that's what's asked for. Null clears it.
+    /// </summary>
+    public async Task<(bool Found, string? Problem)> SaveHoldingAsync(Guid householdId, Guid id, int? minutes, CancellationToken ct)
+    {
+        if (minutes is < 0 or > 600) return (true, "Holding is from 0 to 600 minutes.");
+        var n = await db.LegWatches.Where(x => x.Id == id && x.HouseholdId == householdId)
+            .ExecuteUpdateAsync(x => x.SetProperty(w => w.HoldingMinutes, minutes is > 0 ? minutes : null), ct);
+        return (n > 0, null);
+    }
+
+    /// <summary>The most points kept for one flight's live line.</summary>
+    public const int MaxTrackPoints = 400;
+
+    private async Task<PlanePosition?> FindAsync(LegWatch w, string tail, CancellationToken ct)
+    {
         if (await feed.ByTailAsync(tail, ct) is { } seen) return seen;
         var flying = w.ActualOffUtc is not null && w.ActualOnUtc is null ? w.FaFlightId
             : w.InboundActualOffUtc is not null && w.InboundActualInUtc is null ? w.InboundFaFlightId : null;

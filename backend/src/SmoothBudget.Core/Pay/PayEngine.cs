@@ -56,7 +56,9 @@ public record PayProfileInput(long RateCentsPerHour, bool FullTime = true, bool 
 /// <param name="OvertimeKeys">Pairings you flew as overtime (1.5×).</param>
 /// <param name="PaidEntryKeys">Non-flying entries you switched on as paid (all are unpaid by default).</param>
 /// <param name="DroppedKeys">Trips you dropped after importing: kept on the list, left out of pay.</param>
-public record ScheduleMonthInput(ParsedSchedule Schedule, bool Reserve, IReadOnlySet<string> OvertimeKeys, IReadOnlySet<string> PaidEntryKeys, IReadOnlySet<string>? DroppedKeys = null)
+/// <param name="HoldingByDay">Holding minutes you entered on legs (L13), by the day they flew.</param>
+public record ScheduleMonthInput(ParsedSchedule Schedule, bool Reserve, IReadOnlySet<string> OvertimeKeys, IReadOnlySet<string> PaidEntryKeys, IReadOnlySet<string>? DroppedKeys = null,
+    IReadOnlyDictionary<DateOnly, int>? HoldingByDay = null)
 {
     /// <summary>The trips you're flying: everything imported except the ones you dropped.</summary>
     public IEnumerable<Pairing> Flown => Schedule.Pairings.Where(p => DroppedKeys is null || !DroppedKeys.Contains(p.Key));
@@ -74,9 +76,9 @@ public record PeriodGross(PayPeriod Period, bool HasSchedule, IReadOnlyList<Gros
 }
 
 /// <summary>What one trip is expected to pay (SPEC 5.2: "each trip's expected pay").</summary>
-public record TripPay(string Key, long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents)
+public record TripPay(string Key, long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long HoldingCents = 0)
 {
-    public long TotalCents => CreditCents + OvertimeCents + BoardingCents + PerDiemCents;
+    public long TotalCents => CreditCents + OvertimeCents + BoardingCents + PerDiemCents + HoldingCents;
 }
 
 /// <summary>
@@ -152,6 +154,10 @@ public static class PayEngine
                 $"{legs} boarded revenue legs × {rules.BoardingHoursPerLeg:0.##} hour at {Dollars(Half(rate, rules))}/hour."));
         }
 
+        var holding = month.HoldingByDay?.Where(h => inPeriod(h.Key)).Sum(h => h.Value) ?? 0;
+        if (holding > 0)
+            lines.Add(new GrossLine(names.Holding, LivePay.Holding(holding, rules), $"{Hm.Format(holding)} of holding at {Dollars(rules.HoldingCentsPerHour)}/hour."));
+
         var awayStart = period.Start.ToDateTime(TimeOnly.MinValue);
         var awayEnd = period.End.AddDays(1).ToDateTime(TimeOnly.MinValue);
         var away = month.Flown.Sum(p => Overlap(p.Start, p.End, awayStart, awayEnd));
@@ -182,7 +188,8 @@ public static class PayEngine
         if (model is null) return (long)Math.Round(trip.TotalCents * flatNetPercent / 100m, MidpointRounding.AwayFromZero);
         var check = typical?.Earnings.Select(e => (e.Name, e.CurrentCents)).ToList() ?? [];
         var secondHalf = typical?.SecondHalf ?? false;
-        var withTrip = check.Concat([(names.Regular, trip.CreditCents), (names.Overtime, trip.OvertimeCents), (names.Boarding, trip.BoardingCents), (names.PerDiem, trip.PerDiemCents)]).ToList();
+        var withTrip = check.Concat([(names.Regular, trip.CreditCents), (names.Overtime, trip.OvertimeCents), (names.Boarding, trip.BoardingCents), (names.PerDiem, trip.PerDiemCents),
+            (names.Holding, trip.HoldingCents)]).ToList();
         var taxes = Withholding.Apply(model, withTrip, secondHalf).TaxesCents - Withholding.Apply(model, check, secondHalf).TaxesCents;
         return trip.TotalCents - Math.Max(0, taxes);
     }

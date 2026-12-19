@@ -1,0 +1,296 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using SmoothBudget.Api.Auth;
+using SmoothBudget.Api.Flights;
+using SmoothBudget.Api.Shared;
+using SmoothBudget.Core.Flights;
+using SmoothBudget.Core.Tests;
+
+namespace SmoothBudget.Api.Tests;
+
+/// <summary>
+/// The Flights rework (L13, DECISIONS.md 430): My Trips' equipment, Friends Trips, the Now section's states, the van time
+/// and boarding by carrier. Everything is invented (PayFixtures' February 2027, Denver).
+/// </summary>
+public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+    private static readonly TimeZoneInfo Denver = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+
+    private void At(int day, int hour, int minute = 0) =>
+        app.Clock.SetUtcNow(new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(new DateTime(2027, 2, day, hour, minute, 0), Denver), TimeSpan.Zero));
+
+    private async Task<HttpClient> UserAsync(string? name = null)
+    {
+        At(1, 12);
+        var c = app.CreateClient();
+        await c.PostAsJsonAsync("/api/auth/register", new RegisterRequest($"{Guid.NewGuid():N}@example.test", "Test-password-1"), Json);
+        if (name is not null) await c.PutAsJsonAsync("/api/shared/name", new SetNameRequest(name), Json);
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(PayFixtures.Text));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+        form.Add(file, "file", "schedule.txt");
+        form.Add(new StringContent("true"), "confirm");
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/payday/schedule", form)).StatusCode);
+        return c;
+    }
+
+    private static async Task<NowDto> NowAsync(HttpClient c) => (await c.GetFromJsonAsync<NowDto>("/api/flights/now", Json))!;
+
+    [Fact]
+    public async Task My_trips_list_the_equipment_you_work_and_leave_deadheads_out()
+    {
+        var c = await UserAsync();
+        var trips = (await c.GetFromJsonAsync<List<TripMonthDto>>("/api/flights/trips", Json))!.SelectMany(m => m.Trips).ToList();
+        Assert.All(trips, t => Assert.NotEmpty(t.Aircraft!));
+        Assert.Equal(["CR7"], trips.First(t => t.Code == "T1001").Aircraft);
+    }
+
+    [Fact]
+    public async Task The_now_section_follows_the_day_from_the_train_to_the_van_to_the_trip_summary()
+    {
+        var c = await UserAsync();
+        var trip = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString("T1001 02/04")}", Json))!;
+        var day2Report = TimeOnly.Parse(trip.Days[1].Report);
+
+        // A day off: the next trip, a few days out.
+        var off = await NowAsync(c);
+        Assert.Equal(("off", "T1001"), (off.State, off.Trip!.Code));
+
+        // The morning of the trip, before report (12:15): the first flight and how long until report.
+        At(4, 10);
+        var commute = await NowAsync(c);
+        Assert.Equal(("commute", 135, "T1001"), (commute.State, commute.MinutesToReport, commute.Trip!.Code));
+        Assert.Equal(new DateOnly(2027, 2, 4), commute.Day!.Date);
+
+        // On duty: the day's flights (the screen follows the live flight itself).
+        At(4, 14);
+        var work = await NowAsync(c);
+        Assert.Equal(("work", new DateOnly(2027, 2, 4)), (work.State, work.Day!.Date));
+
+        // Released at the overnight: the hotel, the next report, and the van, suggested an hour before report.
+        At(4, 23);
+        var layover = await NowAsync(c);
+        Assert.Equal("layover", layover.State);
+        var night = layover.Night!;
+        Assert.Equal(("YQR", "Test Hotel One", new DateOnly(2027, 2, 4)), (night.Airport, night.Hotel, night.Night));
+        Assert.Equal(day2Report.ToString("HH:mm"), night.Report);
+        Assert.Equal((night.ReportUtc.AddMinutes(-60), false, (DateTime?)null), (night.SuggestedVanUtc, night.SuggestedFromLastStay, night.VanUtc));
+
+        // The van, typed at check-in: it has to fall between release and the next report.
+        var bad = await c.PutAsJsonAsync("/api/flights/van", new VanRequest(night.Night, night.ReportUtc.AddMinutes(5)), Json);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PutAsJsonAsync("/api/flights/van", new VanRequest(new DateOnly(2027, 3, 1), night.ReportUtc), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/van", new VanRequest(night.Night, night.ReportUtc.AddMinutes(-75)), Json)).StatusCode);
+        Assert.Equal(night.ReportUtc.AddMinutes(-75), (await NowAsync(c)).Night!.VanUtc);
+
+        // Rated from the Now section: the hotel keeps it, and leaving it out of a later save keeps it too.
+        var put = await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(["gym"], null, null, null, null, 4, false), Json);
+        Assert.True(put.IsSuccessStatusCode);
+        await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(["gym", "pool"], null, null, null, null), Json);
+        Assert.Equal(4, (await NowAsync(c)).Night!.Rating);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest([], null, null, null, null, 6, false), Json)).StatusCode);
+
+        // The trip's last release: what it came to, for 12 hours, then a day off again.
+        var end = trip.Trip.End;
+        At(end.Day, end.Hour + 1);
+        var done = await NowAsync(c);
+        Assert.Equal(("done", "T1001"), (done.State, done.Trip!.Code));
+        Assert.Equal((trip.Trip.Legs, trip.TafbMinutes, 3), (done.Done!.Flights, done.Done.TafbMinutes, done.Done.Nights));
+        Assert.Equal(trip.Pay!.AfterTaxCents, done.Done.AfterTaxCents);
+        At(end.Day + 1, end.Hour + 1);
+        Assert.Equal("off", (await NowAsync(c)).State);
+    }
+
+    [Fact]
+    public async Task The_next_stay_at_a_hotel_suggests_the_same_van_gap_as_the_last()
+    {
+        var c = await UserAsync();
+        At(4, 23);
+        var night = (await NowAsync(c)).Night!;
+        Assert.False(night.SuggestedFromLastStay);
+
+        // An earlier stay at this hotel had the van 50 minutes before report: tonight is filled in the same way.
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
+            var household = db.Overnights.Single(o => o.Id == night.OvernightId).HouseholdId;
+            db.VanTimes.Add(new SmoothBudget.Api.Data.VanTime { Id = Guid.NewGuid(), HouseholdId = household, Night = new DateOnly(2027, 1, 20), OvernightId = night.OvernightId,
+                VanUtc = new DateTime(2027, 1, 21, 12, 0, 0, DateTimeKind.Utc), MinutesBeforeReport = 50, CreatedUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        var again = (await NowAsync(c)).Night!;
+        Assert.Equal((again.ReportUtc.AddMinutes(-50), true, (DateTime?)null), (again.SuggestedVanUtc, again.SuggestedFromLastStay, again.VanUtc));
+    }
+
+    [Fact]
+    public async Task Friends_trips_show_everyone_who_shares_by_name_with_only_their_days_and_times()
+    {
+        var alex = await UserAsync("Alex");
+        var friend = (await (await alex.PostAsJsonAsync("/api/shared/friends", new SetNameRequest("Blair"), Json)).Content.ReadFromJsonAsync<FriendDto>(Json))!;
+        var invite = (await (await alex.PostAsJsonAsync($"/api/shared/friends/{friend.Id}/invite", new { }, Json)).Content.ReadFromJsonAsync<InviteCreatedDto>(Json))!;
+        var blair = app.CreateClient();
+        Assert.Equal(HttpStatusCode.OK,
+            (await blair.PostAsJsonAsync("/api/auth/register", new RegisterRequest($"{Guid.NewGuid():N}@example.test", "Test-password-1", invite.Token, "Blair"), Json)).StatusCode);
+        var alexForBlair = (await blair.GetFromJsonAsync<SharedOverviewDto>("/api/shared", Json))!.Friends.Single(f => f.Name == "Alex").Id;
+
+        Assert.Empty((await blair.GetFromJsonAsync<List<FriendTripsDto>>("/api/flights/friends", Json))!);
+        await alex.PutAsJsonAsync($"/api/shared/friends/{friend.Id}/sharing/flights", new ShareOnRequest(true), Json);
+        Assert.Empty((await blair.GetFromJsonAsync<List<FriendTripsDto>>("/api/flights/friends", Json))!); // asked, not accepted yet
+        await blair.PostAsJsonAsync($"/api/shared/friends/{alexForBlair}/sharing/flights/answer", new ShareAnswerRequest(true), Json);
+
+        var shared = Assert.Single((await blair.GetFromJsonAsync<List<FriendTripsDto>>("/api/flights/friends", Json))!);
+        Assert.Equal(("Alex", alexForBlair), (shared.Name, shared.FriendId));
+        Assert.Equal(2, shared.Trips.Count);
+        Assert.All(shared.Trips, t => Assert.Equal("upcoming", t.Status));
+        var raw = await blair.GetStringAsync("/api/flights/friends");
+        Assert.DoesNotContain("T1001", raw); // the days and times, not the pairing, its flights or its crew
+        Assert.DoesNotContain("Pretend", raw);
+        Assert.Empty((await alex.GetFromJsonAsync<List<FriendTripsDto>>("/api/flights/friends", Json))!); // Blair shares nothing back
+    }
+
+    private async Task<Guid> HouseholdAsync(HttpClient c) => (await c.GetFromJsonAsync<SmoothBudget.Api.Auth.MeResponse>("/api/auth/me", Json))!.HouseholdId;
+
+    /// <summary>A watched leg as live flight data saw it, for a schedule leg.</summary>
+    private async Task<Guid> FlewAsync(Guid household, DateOnly date, LegDto leg, DateTime outUtc, DateTime inUtc, bool personal = false)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
+        var w = new SmoothBudget.Api.Data.LegWatch
+        {
+            Id = Guid.NewGuid(), HouseholdId = household, Date = date, Seq = leg.Seq, Flight = leg.Flight, Origin = leg.Origin, Destination = leg.Destination,
+            Departure = TimeOnly.Parse(leg.Departure), Arrival = TimeOnly.Parse(leg.Arrival), Deadhead = leg.Deadhead, ReportUtc = outUtc.AddHours(-1),
+            RonChecked = [], ActualOutUtc = outUtc, ActualOffUtc = outUtc.AddMinutes(10), ActualOnUtc = inUtc.AddMinutes(-5), ActualInUtc = inUtc,
+            ScheduledInUtc = TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(TimeOnly.Parse(leg.Arrival)), Denver), Personal = personal,
+        };
+        db.LegWatches.Add(w);
+        await db.SaveChangesAsync();
+        return w.Id;
+    }
+
+    [Fact]
+    public async Task Pay_follows_what_flew_and_holding_adds_to_it()
+    {
+        var c = await UserAsync();
+        const string Key = "T1001 02/04";
+        var before = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}", Json))!;
+        Assert.False(before.Pay!.Live);
+
+        // The day's last leg gets in three hours late: a longer duty day, and a longer time away on the last day's per diem.
+        var day = before.Days[0];
+        var last = day.Legs[^1];
+        var scheduledIn = TimeZoneInfo.ConvertTimeToUtc(day.Date.ToDateTime(TimeOnly.Parse(last.Arrival)), Denver);
+        var legId = await FlewAsync(await HouseholdAsync(c), day.Date, last, scheduledIn.AddMinutes(180 - last.BlockMinutes), scheduledIn.AddMinutes(180));
+        At(8, 12);
+        var after = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}", Json))!;
+        Assert.True(after.Pay!.Live);
+        Assert.Equal(before.Pay.TotalCents, after.Pay.ScheduledTotalCents);
+        Assert.True(after.Pay.TotalCents > before.Pay.TotalCents);
+        Assert.True(after.Pay.CreditMinutes >= before.Trip.CreditMinutes);
+
+        // Holding: 45 minutes at $15 an hour.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/flights/legs/{legId}/holding", new HoldingRequest(900), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/flights/legs/{legId}/holding", new HoldingRequest(45), Json)).StatusCode);
+        var held = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}", Json))!;
+        Assert.Equal(11_25, held.Pay!.HoldingCents);
+        Assert.Equal(after.Pay.TotalCents + 11_25, held.Pay.TotalCents);
+    }
+
+    [Fact]
+    public async Task Personal_flights_have_standby_options_show_in_days_and_stay_out_of_pay()
+    {
+        var c = await UserAsync();
+        var bad = await c.PostAsJsonAsync("/api/flights/personal", new PersonalFlightRequest(new DateOnly(2027, 2, 20), "1234", "DEN", "LAX", "08:00", "09:45", null, null), Json);
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        var first = (await (await c.PostAsJsonAsync("/api/flights/personal",
+            new PersonalFlightRequest(new DateOnly(2027, 2, 20), "ua 1234", "den", "lax", "08:00", "09:45", null, "Non-rev"), Json)).Content.ReadFromJsonAsync<PersonalFlightDto>(Json))!;
+        Assert.Equal(("UA1234", "DEN", "LAX", true), (first.Ident, first.Origin, first.Destination, first.Chosen));
+        var second = (await (await c.PostAsJsonAsync("/api/flights/personal",
+            new PersonalFlightRequest(new DateOnly(2027, 2, 20), "UA1500", "DEN", "LAX", "11:00", "12:45", first.TripId, null), Json)).Content.ReadFromJsonAsync<PersonalFlightDto>(Json))!;
+        Assert.False(second.Chosen);
+
+        // Bumped from the first: you got on the second.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsync($"/api/flights/personal/{second.Id}/chosen", null)).StatusCode);
+        var trip = Assert.Single((await c.GetFromJsonAsync<List<PersonalTripDto>>("/api/flights/personal", Json))!);
+        Assert.Equal([false, true], trip.Options.Select(o => o.Chosen));
+
+        // Days shows the one you got on; your pay doesn't change.
+        var days = await c.GetStringAsync("/api/timeline?from=2027-02-19&to=2027-02-21");
+        Assert.Contains("Flight UA1500", days);
+        Assert.DoesNotContain("Flight UA1234", days);
+        var pay = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString("T1002 02/14")}", Json))!.Pay;
+        Assert.False(pay!.Live);
+
+        // Removing the one you got on makes the other the trip's flight.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/flights/personal/{second.Id}")).StatusCode);
+        Assert.True(Assert.Single(Assert.Single((await c.GetFromJsonAsync<List<PersonalTripDto>>("/api/flights/personal", Json))!).Options).Chosen);
+    }
+
+    [Fact]
+    public async Task Friends_who_share_their_flights_show_where_they_are_and_can_be_followed()
+    {
+        var alex = await UserAsync("Alex");
+        var friend = (await (await alex.PostAsJsonAsync("/api/shared/friends", new SetNameRequest("Blair"), Json)).Content.ReadFromJsonAsync<FriendDto>(Json))!;
+        var invite = (await (await alex.PostAsJsonAsync($"/api/shared/friends/{friend.Id}/invite", new { }, Json)).Content.ReadFromJsonAsync<InviteCreatedDto>(Json))!;
+        var blair = app.CreateClient();
+        await blair.PostAsJsonAsync("/api/auth/register", new RegisterRequest($"{Guid.NewGuid():N}@example.test", "Test-password-1", invite.Token, "Blair"), Json);
+        var alexForBlair = (await blair.GetFromJsonAsync<SharedOverviewDto>("/api/shared", Json))!.Friends.Single(f => f.Name == "Alex").Id;
+        foreach (var app_ in new[] { "flights", "flightslive" })
+        {
+            await alex.PutAsJsonAsync($"/api/shared/friends/{friend.Id}/sharing/{app_}", new ShareOnRequest(true), Json);
+            await blair.PostAsJsonAsync($"/api/shared/friends/{alexForBlair}/sharing/{app_}/answer", new ShareAnswerRequest(true), Json);
+        }
+
+        // Alex's first flight of the trip is in the air, from Alex's own live data.
+        var trip = (await alex.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString("T1001 02/04")}", Json))!;
+        var leg = trip.Days[0].Legs[0];
+        var outUtc = TimeZoneInfo.ConvertTimeToUtc(trip.Days[0].Date.ToDateTime(TimeOnly.Parse(leg.Departure)), Denver);
+        await FlewAsync(await HouseholdAsync(alex), trip.Days[0].Date, leg, outUtc, outUtc.AddMinutes(leg.BlockMinutes));
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
+            var w = db.LegWatches.Single(x => x.Flight == leg.Flight && x.Date == trip.Days[0].Date);
+            (w.ActualOnUtc, w.ActualInUtc) = (null, null);
+            await db.SaveChangesAsync();
+        }
+        At(4, 14);
+        var shared = Assert.Single((await blair.GetFromJsonAsync<List<FriendTripsDto>>("/api/flights/friends", Json))!);
+        Assert.True(shared.Flights);
+        var now = shared.Trips.Single(t => t.Status == "now");
+        var flying = now.Legs!.Single(l => l.Flight == leg.Flight);
+        Assert.Equal(("air", leg.Origin), (flying.Phase, flying.Origin));
+        Assert.DoesNotContain("Test Hotel", await blair.GetStringAsync("/api/flights/friends")); // the city, never the hotel
+
+        // Following: a switch per friend; only someone you know can be followed.
+        Assert.Equal(HttpStatusCode.NoContent, (await blair.PutAsJsonAsync($"/api/flights/friends/{alexForBlair}/follow", new FollowRequest(true), Json)).StatusCode);
+        Assert.True(Assert.Single((await blair.GetFromJsonAsync<List<FriendTripsDto>>("/api/flights/friends", Json))!).Following);
+        Assert.Equal(HttpStatusCode.NotFound, (await blair.PutAsJsonAsync($"/api/flights/friends/{Guid.NewGuid()}/follow", new FollowRequest(true), Json)).StatusCode);
+    }
+
+    [Fact]
+    public void Hotel_lookups_send_only_a_short_safe_name_and_read_the_amenity_tags()
+    {
+        Assert.Equal("Test Hotel", HotelLookupClient.SearchName("Test Hotel One \"Downtown\""));
+        Assert.Null(HotelLookupClient.SearchName("  "));
+        var tags = new Dictionary<string, string> { ["swimming_pool"] = "indoor", ["breakfast"] = "yes", ["fitness_centre"] = "no", ["airport_shuttle"] = "free" };
+        Assert.Equal(["pool", "breakfast", "shuttle"], HotelLookupClient.Amenities(tags));
+    }
+
+    [Fact]
+    public void Boarding_is_the_carriers_from_the_rules_file_then_the_built_in_then_yours()
+    {
+        var mine = new SmoothBudget.Api.Data.FlightSettings { HouseholdId = Guid.NewGuid(), BoardingMinutes = 35 };
+        Assert.Equal(25, FlightBriefingService.TimingFor(mine, null, "UA").Boarding);
+        Assert.Equal(35, FlightBriefingService.TimingFor(mine, null, "DL").Boarding);
+        Assert.Equal(30, FlightBriefingService.TimingFor(null, null, "AA").Boarding);
+        var rules = new ServiceRules(null, "Example 1", null,
+            [new ServicePartner("UA", null, null, null, null, [], null, null, null, null, BoardingMinutes: 28)]);
+        Assert.Equal((28, 15), (FlightBriefingService.TimingFor(mine, rules, "UA").Boarding, FlightBriefingService.TimingFor(mine, rules, "UA").TaxiOut));
+    }
+}

@@ -1208,6 +1208,19 @@ public class LegWatch
     public int? BlockMinutes { get; set; }
     /// <summary>Yours, from the trip sheet (L8): the service band to use instead of the one the distance gives.</summary>
     public string? ServiceBand { get; set; }
+    /// <summary>The gates and terminals at each end, as the flight data last had them (L13).</summary>
+    public string? GateOrigin { get; set; }
+    public string? TerminalOrigin { get; set; }
+    public string? GateDestination { get; set; }
+    public string? TerminalDestination { get; set; }
+    /// <summary>The cruise altitude filed for it, in feet, when the flight data has it (L13).</summary>
+    public int? FiledFeet { get; set; }
+    /// <summary>Holding you entered (L13): unscheduled ground time over 30 minutes with passengers on board, paid flat by the minute.</summary>
+    public int? HoldingMinutes { get; set; }
+    /// <summary>A personal flight you're riding on (L13), not from your schedule: watched as a passenger, never paid.</summary>
+    public bool Personal { get; set; }
+    /// <summary>The full flight number to look up ("UA1234"), for a personal flight; your airline's code plus the number otherwise.</summary>
+    public string? Ident { get; set; }
     /// <summary>When the top-of-descent RON reminder went (L8).</summary>
     public DateTime? RonRemindedUtc { get; set; }
     public string? FaFlightId { get; set; }
@@ -1275,7 +1288,74 @@ public class Overnight
     public string? Notes { get; set; }
     public double? Lat { get; set; }
     public double? Lon { get; set; }
+    /// <summary>Your own rating of the hotel, 1 to 5 (L13).</summary>
+    public int? Rating { get; set; }
+    /// <summary>When the hotel was looked up on OpenStreetMap (L13): once, found or not.</summary>
+    public DateTime? LookedUpUtc { get; set; }
     public DateTime UpdatedUtc { get; set; }
+}
+
+/// <summary>
+/// A flight you're taking for yourself (L13): by its number and date, with where and when. Non-rev standby has several
+/// options for one trip (the same TripId); the one you got on is Chosen. Shown in Flights and Days, watched live as a
+/// passenger, and never in pay or work stats.
+/// </summary>
+public class PersonalFlight
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid TripId { get; set; }
+    public DateOnly Date { get; set; }
+    /// <summary>Airline code and number, like "UA1234".</summary>
+    public required string Ident { get; set; }
+    public required string Origin { get; set; }
+    public required string Destination { get; set; }
+    /// <summary>Local at each airport, as the airline posts them.</summary>
+    public TimeOnly Departure { get; set; }
+    public TimeOnly Arrival { get; set; }
+    public bool Chosen { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>A friend whose flights you follow (L13): a push when each one lands, while they share their flights with you.</summary>
+public class FriendFollow
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid FriendId { get; set; }
+    public DateTime CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// Where your plane was, each time the app looked while your flight was in the air (L13): the live line on the altitude
+/// graph. Kept with the leg and gone with it.
+/// </summary>
+public class LegTrackPoint
+{
+    public Guid Id { get; set; }
+    public Guid LegWatchId { get; set; }
+    public DateTime SeenUtc { get; set; }
+    public int AltitudeFeet { get; set; }
+    public double Lat { get; set; }
+    public double Lon { get; set; }
+}
+
+/// <summary>
+/// When the hotel van leaves on one night away (L13): you find out at check-in, so it's typed after you land. Kept with how
+/// long before the next report it was, so the next stay at that hotel is prefilled with the same gap.
+/// </summary>
+public class VanTime
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    /// <summary>The duty day the night follows.</summary>
+    public DateOnly Night { get; set; }
+    public Guid OvernightId { get; set; }
+    public DateTime VanUtc { get; set; }
+    /// <summary>Minutes from the van to the next day's report.</summary>
+    public int MinutesBeforeReport { get; set; }
+    public DateTime CreatedUtc { get; set; }
 }
 
 /// <summary>A place you saved on an overnight: food, coffee, gym, a walk, a shop. Pinned on the map if you placed it.</summary>

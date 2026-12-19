@@ -39,6 +39,7 @@ public sealed class SharingService(AppDbContext db, TimeProvider clock)
     public static readonly IReadOnlyList<ShareableApp> Apps =
     [
         new("flights", "Your trips", "Your trip days, with report and release times. Never pay, crew or notes.", "their trips"),
+        new("flightslive", "Your flights", "Your flight numbers, cities and times, so they can follow your flights live. Never pay, crew, hotels or notes.", "their flights"),
         new("days", "Your calendar", "Your events in Days, with their times and places. Never the ones you mark private.", "their calendar"),
     ];
 

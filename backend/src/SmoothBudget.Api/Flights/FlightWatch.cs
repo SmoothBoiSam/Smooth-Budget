@@ -14,7 +14,7 @@ namespace SmoothBudget.Api.Flights;
 /// plane is with you. A tail change and a plane running 15 minutes or more later than before send a push.
 /// </summary>
 public sealed class FlightWatchService(
-    AppDbContext db, TimeProvider clock, FlightsService flights, AeroApiClient api, FlightDataOptions options, NotificationService notes)
+    AppDbContext db, TimeProvider clock, FlightsService flights, AeroApiClient api, FlightDataOptions options, NotificationService notes, FlightDataMeter meter)
 {
     public const int DaysAhead = 3;
     /// <summary>How far ahead the service lists scheduled flights; a leg further out waits.</summary>
@@ -93,6 +93,15 @@ public sealed class FlightWatchService(
                 }
             }
         }
+        // Personal flights (L13): the chosen option of each trip (the first while none is), as a passenger leg.
+        var personal = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Date >= from && f.Date <= to).ToListAsync(ct);
+        foreach (var f in personal.GroupBy(f => f.TripId).Select(g => g.FirstOrDefault(x => x.Chosen) ?? g.OrderBy(x => x.Date).ThenBy(x => x.Departure).First()))
+            wanted.Add(new LegWatch
+            {
+                HouseholdId = householdId, Date = f.Date, Seq = 100, Flight = f.Ident, Ident = f.Ident, Personal = true, Origin = f.Origin, Destination = f.Destination,
+                Departure = f.Departure, Arrival = f.Arrival, Deadhead = true, LastOfDay = false, EndsAtBase = false,
+                ReportUtc = ToUtc(f.Date.ToDateTime(f.Departure), home).AddHours(-1),
+            });
         var have = await db.LegWatches.Where(w => w.HouseholdId == householdId && w.Date >= from && w.Date <= to).ToListAsync(ct);
         foreach (var w in wanted)
         {
@@ -100,7 +109,7 @@ public sealed class FlightWatchService(
             {
                 (e.Seq, e.Destination, e.Departure, e.Arrival, e.Deadhead, e.LastOfDay, e.EndsAtBase, e.ReportUtc, e.PlannedTail) =
                     (w.Seq, w.Destination, w.Departure, w.Arrival, w.Deadhead, w.LastOfDay, w.EndsAtBase, w.ReportUtc, w.PlannedTail);
-                (e.ScheduleAircraft, e.BlockMinutes) = (w.ScheduleAircraft, w.BlockMinutes);
+                (e.ScheduleAircraft, e.BlockMinutes, e.Personal, e.Ident) = (w.ScheduleAircraft, w.BlockMinutes, w.Personal, w.Ident);
                 continue;
             }
             w.Id = Guid.NewGuid();
@@ -215,7 +224,13 @@ public sealed class FlightWatchService(
             w.NextCheckUtc = NextCheck(w, now, dep, false);
             return;
         }
-        var list = await api.FlightsAsync(db, op + w.Flight, "designator", dep.AddHours(-14), Min(dep.AddHours(14), now + Visible), ct);
+        // A personal flight (L13) waits while the month's flight data is 80% used: your own flights come first.
+        if (w.Personal && await meter.UsedAsync(db, ct) is var (mils, capped) && (capped || mils >= options.CapMils * 8 / 10))
+        {
+            w.NextCheckUtc = now.AddHours(1);
+            return;
+        }
+        var list = await api.FlightsAsync(db, w.Ident ?? op + w.Flight, "designator", dep.AddHours(-14), Min(dep.AddHours(14), now + Visible), ct);
         if (list is not null && Match(w, list, home) is { } f) await ApplyAsync(w, f, home, now, ct);
         dep = DepartureUtc(w, home);
         var bring = YouBringThePlane(w, legs);
@@ -260,6 +275,12 @@ public sealed class FlightWatchService(
         (w.ScheduledOutUtc, w.EstimatedOutUtc, w.ActualOutUtc, w.ActualOffUtc, w.ActualOnUtc, w.ScheduledInUtc, w.EstimatedInUtc, w.ActualInUtc) =
             (U(f.ScheduledOut), U(f.EstimatedOut), U(f.ActualOut), U(f.ActualOff), U(f.ActualOn), U(f.ScheduledIn), U(f.EstimatedIn), U(f.ActualIn));
         (w.EstimatedOffUtc, w.EstimatedOnUtc) = (U(f.EstimatedOff), U(f.EstimatedOn));
+        // Gates (L13): kept as last known, since a later answer can leave one out.
+        static string? G(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > 12 ? s.Trim()[..12] : s.Trim();
+        (w.GateOrigin, w.TerminalOrigin) = (G(f.GateOrigin) ?? w.GateOrigin, G(f.TerminalOrigin) ?? w.TerminalOrigin);
+        (w.GateDestination, w.TerminalDestination) = (G(f.GateDestination) ?? w.GateDestination, G(f.TerminalDestination) ?? w.TerminalDestination);
+        // The filed cruise altitude, in hundreds of feet (L13).
+        if (f.FiledAltitude is > 10 and < 500) w.FiledFeet = f.FiledAltitude.Value * 100;
     }
 
     private async Task InboundAsync(LegWatch w, FaFlight f, TimeZoneInfo home, CancellationToken ct)

@@ -68,7 +68,12 @@ public sealed record FaFlight(
     [property: JsonPropertyName("estimated_in")] DateTime? EstimatedIn,
     [property: JsonPropertyName("actual_in")] DateTime? ActualIn,
     [property: JsonPropertyName("estimated_off")] DateTime? EstimatedOff = null,
-    [property: JsonPropertyName("estimated_on")] DateTime? EstimatedOn = null);
+    [property: JsonPropertyName("estimated_on")] DateTime? EstimatedOn = null,
+    [property: JsonPropertyName("gate_origin")] string? GateOrigin = null,
+    [property: JsonPropertyName("terminal_origin")] string? TerminalOrigin = null,
+    [property: JsonPropertyName("gate_destination")] string? GateDestination = null,
+    [property: JsonPropertyName("terminal_destination")] string? TerminalDestination = null,
+    [property: JsonPropertyName("filed_altitude")] int? FiledAltitude = null);
 
 public sealed record FaFlights([property: JsonPropertyName("flights")] IReadOnlyList<FaFlight>? Flights);
 

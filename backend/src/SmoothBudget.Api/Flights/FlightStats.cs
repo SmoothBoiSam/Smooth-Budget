@@ -15,7 +15,9 @@ public sealed record StatsDto(
     string Range, DateOnly? From, DateOnly To, int Trips, int Flights, int Deadheads, int BlockMinutes, int CreditMinutes, int DutyDays, int DaysAway,
     int Miles, IReadOnlyList<MonthStatDto> Months, IReadOnlyList<CountDto> Aircraft, IReadOnlyList<CountDto> Tails, IReadOnlyList<AirportVisitDto> Airports,
     IReadOnlyList<CountDto> OvernightCities, IReadOnlyList<CountDto> OvernightHotels, IReadOnlyList<RouteDto> Routes, FlightRefDto? Longest,
-    FlightRefDto? Shortest, DutyRefDto? LongestDuty, IReadOnlyList<CountDto> Crew);
+    FlightRefDto? Shortest, DutyRefDto? LongestDuty, IReadOnlyList<CountDto> Crew, PersonalTravelDto? Personal = null);
+/// <summary>Your personal flights in the range (L13): kept apart from your work stats.</summary>
+public sealed record PersonalTravelDto(int Flights, int Miles);
 
 /// <summary>
 /// Flights' Stats (plan 5.4, DECISIONS.md 393): worked out from every imported month, counting only what has happened (a
@@ -102,7 +104,14 @@ public sealed class FlightStatsService(FlightsService flights, AppDbContext db)
             routes.Take(10).ToList(),
             flown.Count == 0 ? null : Ref(flown.MaxBy(x => x.Miles)), flown.Count == 0 ? null : Ref(flown.MinBy(x => x.Miles)),
             longestDuty.Trip is null ? null : new DutyRefDto(longestDuty.Day.Date, longestDuty.Day.DutyMinutes, longestDuty.Trip.Pairing.Code),
-            top.Where(x => names.ContainsKey(x.Id)).Select(x => new CountDto(names[x.Id], x.Trips)).ToList());
+            top.Where(x => names.ContainsKey(x.Id)).Select(x => new CountDto(names[x.Id], x.Trips)).ToList(), await PersonalAsync(householdId, from, today, ct));
+    }
+
+    /// <summary>Personal flights flown in the range (L13): each trip's chosen option, by the day it flew.</summary>
+    private async Task<PersonalTravelDto?> PersonalAsync(Guid householdId, DateOnly? from, DateOnly today, CancellationToken ct)
+    {
+        var flown = (await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Chosen && f.Date <= today && (from == null || f.Date >= from)).ToListAsync(ct));
+        return flown.Count == 0 ? null : new PersonalTravelDto(flown.Count, flown.Sum(f => Airports.Miles(f.Origin, f.Destination) ?? 0));
     }
 
     private static List<CountDto> Top(IEnumerable<string> values) =>

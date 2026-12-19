@@ -101,6 +101,21 @@ public sealed class TripTimelineSource(AppDbContext db, SmoothBudget.Api.Flights
                 items.Add(new TimelineItem("people", $"trip:{sharer.HouseholdId:N}:{p.Key}", "trip", $"{sharer.Name}’s trip", p.Start, p.End, false,
                     $"Away {days} {(days == 1 ? "day" : "days")}", $"#/friends/{sharer.FriendId}", "person", sharer.Name));
             }
+        // Personal flights (L13): each trip's chosen option (the one you got on, or the first you added), never in pay.
+        var personal = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Date >= from.AddDays(-1) && f.Date <= to).ToListAsync(ct);
+        foreach (var trip in personal.GroupBy(f => f.TripId))
+        {
+            var chosen = trip.FirstOrDefault(f => f.Chosen) ?? trip.OrderBy(f => f.Date).ThenBy(f => f.Departure).First();
+            foreach (var f in new[] { chosen })
+            {
+                var start = f.Date.ToDateTime(f.Departure);
+                var end = f.Date.ToDateTime(f.Arrival);
+                if (end < start) end = end.AddDays(1);
+                var standby = trip.Count() > 1 ? $" · standby, {trip.Count()} options" : "";
+                items.Add(new TimelineItem("flights", $"personal:{f.Id:N}", "flight", $"Flight {f.Ident}", start, end, false,
+                    $"{f.Origin} → {f.Destination}, your own flight{standby}", "#/flights/trips", "trip"));
+            }
+        }
         return items;
     }
 

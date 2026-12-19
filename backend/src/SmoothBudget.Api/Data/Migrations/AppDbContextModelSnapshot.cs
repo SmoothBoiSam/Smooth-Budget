@@ -1196,6 +1196,31 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("Friends");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.FriendFollow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FriendId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FriendId");
+
+                    b.HasIndex("HouseholdId", "FriendId")
+                        .IsUnique();
+
+                    b.ToTable("FriendFollows");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.FriendInvite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1389,6 +1414,35 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("ImportBatches");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.LegTrackPoint", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AltitudeFeet")
+                        .HasColumnType("integer");
+
+                    b.Property<double>("Lat")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("LegWatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("Lon")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("SeenUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LegWatchId", "SeenUtc")
+                        .IsUnique();
+
+                    b.ToTable("LegTrackPoints");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.LegWatch", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1460,13 +1514,29 @@ namespace SmoothBudget.Api.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int?>("FiledFeet")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Flight")
                         .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
 
+                    b.Property<string>("GateDestination")
+                        .HasColumnType("text");
+
+                    b.Property<string>("GateOrigin")
+                        .HasColumnType("text");
+
+                    b.Property<int?>("HoldingMinutes")
+                        .HasColumnType("integer");
+
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Ident")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
 
                     b.Property<DateTime?>("InboundActualInUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1517,6 +1587,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<string>("OverrideTail")
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
+
+                    b.Property<bool>("Personal")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("PlannedTail")
                         .HasMaxLength(12)
@@ -1580,6 +1653,12 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<string>("TailFrom")
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
+
+                    b.Property<string>("TerminalDestination")
+                        .HasColumnType("text");
+
+                    b.Property<string>("TerminalOrigin")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 
@@ -1684,9 +1763,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<double?>("Lon")
                         .HasColumnType("double precision");
 
+                    b.Property<DateTime?>("LookedUpUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("Rating")
+                        .HasColumnType("integer");
 
                     b.Property<string>("ShuttlePhone")
                         .HasMaxLength(30)
@@ -1958,6 +2043,59 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("PaydayChecklistItems");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.PersonalFlight", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<TimeOnly>("Arrival")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<bool>("Chosen")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly>("Departure")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Ident")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<Guid>("TripId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId", "Date");
+
+                    b.ToTable("PersonalFlights");
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.Pet", b =>
@@ -2723,6 +2861,40 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("UserTasks");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.VanTime", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("MinutesBeforeReport")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("Night")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("OvernightId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("VanUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OvernightId");
+
+                    b.HasIndex("HouseholdId", "Night")
+                        .IsUnique();
+
+                    b.ToTable("VanTimes");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.XpEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3038,6 +3210,21 @@ namespace SmoothBudget.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.FriendFollow", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Friend", null)
+                        .WithMany()
+                        .HasForeignKey("FriendId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.FriendInvite", b =>
                 {
                     b.HasOne("SmoothBudget.Api.Data.Friend", null)
@@ -3062,6 +3249,15 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.LegTrackPoint", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.LegWatch", null)
+                        .WithMany()
+                        .HasForeignKey("LegWatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.LegWatch", b =>
@@ -3138,6 +3334,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Navigation("Category");
 
                     b.Navigation("Friend");
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.PersonalFlight", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.Pet", b =>
@@ -3312,6 +3517,21 @@ namespace SmoothBudget.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("QuestId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.VanTime", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmoothBudget.Api.Data.Overnight", null)
+                        .WithMany()
+                        .HasForeignKey("OvernightId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.XpEntry", b =>

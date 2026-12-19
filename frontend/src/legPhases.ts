@@ -87,3 +87,34 @@ export function useSaveBriefings(next: NextFlight | null) {
     }
   }, [ids])
 }
+
+/** The flight's phase in the eight steps flight attendants use, from the timers and, when it's known, the altitude. */
+export type FlightStep = 'taxiOut' | 'takeoff' | 'climbLow' | 'climbHigh' | 'cruise' | 'descent' | 'landing' | 'taxiIn'
+export const STEP_TEXT: Record<FlightStep, string> = {
+  taxiOut: 'Taxi out',
+  takeoff: 'Takeoff',
+  climbLow: 'Climb out · below 10,000',
+  climbHigh: 'Climb out · above 10,000',
+  cruise: 'Cruise',
+  descent: 'Descent',
+  landing: 'Landing',
+  taxiIn: 'Taxi in',
+}
+export function flightStep(l: LegLive, t: Timing, altitude: number | null, now: number): FlightStep | 'before' | 'in' {
+  if (l.phase === 'in') return 'in'
+  const ph = phasesOf(l, t, saved.sync(l.id))
+  const at = (id: string) => ph.find((p) => p.id === id)!
+  const taxi = at('taxiOut')
+  const climb = at('climb')
+  const cruise = at('service')
+  const descent = at('descent')
+  const taxiIn = at('taxiIn')
+  if (l.phase === 'before' && now < taxi.start) return 'before'
+  if (l.phase === 'landed' || now >= taxiIn.start) return 'taxiIn'
+  if (l.phase === 'out' || now < climb.start) return 'taxiOut'
+  if (now < climb.start + MIN) return 'takeoff'
+  if (now < climb.end) return altitude != null ? (altitude < 10_000 ? 'climbLow' : 'climbHigh') : now < climb.start + 6 * MIN ? 'climbLow' : 'climbHigh'
+  if (now < cruise.end) return 'cruise'
+  return now < descent.end - 4 * MIN ? 'descent' : 'landing'
+}
+

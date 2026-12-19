@@ -20,12 +20,30 @@ public sealed record TripDayDto(
 public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether, CrewReviewDto? Review = null, CrewReviewDto? Past = null);
 /// <param name="AfterTaxCents">The trip's pay after taxes (DECISIONS.md 405).</param>
 /// <param name="FlatNetPercent">Set when there's no withholding model from your pay stubs yet: after taxes is this percent of the total.</param>
+/// <param name="Live">Worked out from what flew (L13): ScheduledTotalCents is what it was before.</param>
 public sealed record TripPayDto(long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long TotalCents, int TafbMinutes, long PerDiemCentsPerHour,
-    long AfterTaxCents = 0, int? FlatNetPercent = null);
+    long AfterTaxCents = 0, int? FlatNetPercent = null, bool Live = false, long ScheduledTotalCents = 0, long HoldingCents = 0, int CreditMinutes = 0);
 /// <param name="Status">"upcoming", "now" or "done", from the household's clock.</param>
+/// <param name="Aircraft">The fleet codes you work on it, in the order they first come (L13 My Trips); deadheads left out.</param>
 public sealed record TripSummaryDto(
     int Year, int Month, string Key, string Code, DateTime Report, DateTime End, DateOnly FirstDay, DateOnly LastDay, int Days, int Legs,
-    IReadOnlyList<string> Overnights, int CreditMinutes, string Status, bool Dropped);
+    IReadOnlyList<string> Overnights, int CreditMinutes, string Status, bool Dropped, IReadOnlyList<string>? Aircraft = null);
+/// <summary>
+/// A friend's trip as their "trips" share shows it (L13 Friends Trips): its days, report and release. Never pay, crew or
+/// notes, and not its pairing: the key is the trip's first day.
+/// </summary>
+/// <param name="Legs">Their flights, when they also share "Your flights" (L13): numbers, cities, times and the live status.</param>
+/// <param name="Overnight">Where they're staying tonight, as a city, while they're on a layover (with "Your flights").</param>
+public sealed record FriendTripDto(string Key, DateOnly FirstDay, DateOnly LastDay, DateTime Report, DateTime End, int Days, string Status,
+    IReadOnlyList<FriendLegDto>? Legs = null, string? Overnight = null);
+/// <summary>
+/// One of a friend's flights (L13): its number, cities and times, local at each airport, and what their own live flight
+/// data says ("before", "out", "air", "landed", "in"), with the delay and the expected landing.
+/// </summary>
+public sealed record FriendLegDto(DateOnly Date, string Flight, string Origin, string Destination, string Departure, string Arrival, bool Deadhead,
+    string? Phase, int? DelayMinutes, string? ExpectedIn, bool Cancelled);
+/// <summary>Someone who shares their trips with you, and their trips from today on. Flights: they share those too; Following: you get a push when each lands.</summary>
+public sealed record FriendTripsDto(Guid FriendId, string Name, IReadOnlyList<FriendTripDto> Trips, bool Flights = false, bool Following = false);
 public sealed record TripDto(
     TripSummaryDto Trip, int BlockMinutes, int TafbMinutes, IReadOnlyList<TripDayDto> Days, IReadOnlyList<TripCrewDto> Crew, TripPayDto? Pay,
     IReadOnlyList<AirportDto> Airports);
@@ -34,6 +52,7 @@ public sealed record FlightsHomeDto(
     bool HasSchedule, TripSummaryDto? Now, TripDayDto? Today, TripSummaryDto? Next, int? MinutesToReport, string? LeaveBy, int? LeaveMinutes,
     int Overnights, int Crew, CommutePlanDto? Commute = null);
 public sealed record FlightSettingsRequest(int? LeaveMinutes);
+public sealed record FollowRequest(bool On);
 /// <param name="Tags">From your latest review of them.</param>
 /// <param name="Rating">Your latest rating of them.</param>
 public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int Trips, DateOnly? Last, DateOnly? Next, IReadOnlyList<string> Tags, int? Rating);
@@ -44,8 +63,9 @@ public sealed record PlaceDto(Guid Id, string Name, string Kind, string? Notes, 
 public sealed record StayDto(DateOnly Night, int Year, int Month, string Key, string Code, int? LayoverMinutes);
 public sealed record OvernightDto(
     Guid Id, string Airport, string? City, string? Hotel, IReadOnlyList<string> Amenities, string? ShuttlePhone, string? Notes, double? Lat, double? Lon,
-    AirportDto Where, IReadOnlyList<PlaceDto> Places, IReadOnlyList<StayDto> Stays, IReadOnlyList<OvernightListItemDto> OtherHotels);
-public sealed record OvernightRequest(IReadOnlyList<string>? Amenities, string? ShuttlePhone, string? Notes, double? Lat, double? Lon);
+    AirportDto Where, IReadOnlyList<PlaceDto> Places, IReadOnlyList<StayDto> Stays, IReadOnlyList<OvernightListItemDto> OtherHotels, int? Rating = null);
+/// <param name="Rating">1 to 5, or null to clear it (L13). Left as it is when the request leaves it out.</param>
+public sealed record OvernightRequest(IReadOnlyList<string>? Amenities, string? ShuttlePhone, string? Notes, double? Lat, double? Lon, int? Rating = null, bool KeepRating = true);
 public sealed record PlaceRequest(string? Name, string? Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
 
 /// <summary>A trip from an imported month, with whether you dropped it.</summary>
@@ -66,7 +86,8 @@ public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Droppe
 /// overnights, crew and pay; the crew you've flown with (owner-only, names decrypted only here); overnight pages kept
 /// across trips; and the Flights settings.
 /// </summary>
-public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBox secrets, PaydayService pay, CommuteService commute)
+public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, SecretBox secrets, PaydayService pay, CommuteService commute, HotelLookupClient hotels,
+    ILogger<FlightsService> log)
 {
     public static readonly string[] AmenityList = ["gym", "pool", "breakfast", "shuttle", "laundry", "kitchenette"];
     public static readonly string[] PlaceKinds = ["food", "coffee", "gym", "walk", "shop", "other"];
@@ -93,7 +114,66 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
     public static TripSummaryDto Summary(FlownTrip t, DateTime now) => new(
         t.Year, t.Month, t.Pairing.Key, t.Pairing.Code, t.Pairing.Start, t.End, t.FirstDay, t.LastDay, t.Pairing.Days.Count,
         t.Pairing.Days.Sum(d => d.Legs.Count(l => l.Flight.All(char.IsAsciiDigit))), t.Nights.Select(n => n.Airport).ToList(), t.Pairing.CreditMinutes,
-        now < t.Pairing.Start ? "upcoming" : now <= t.End ? "now" : "done", t.Dropped);
+        now < t.Pairing.Start ? "upcoming" : now <= t.End ? "now" : "done", t.Dropped,
+        t.Pairing.Days.SelectMany(d => d.Legs).Where(l => !l.Deadhead && !string.IsNullOrWhiteSpace(l.Aircraft)).Select(l => l.Aircraft!.Trim()).Distinct().ToList());
+
+    /// <summary>
+    /// Friends Trips (L13): everyone who shares their trips with you, by name, each with their trips that haven't ended yet,
+    /// read through the one sharing filter. Status is from the friend's own clock.
+    /// </summary>
+    public async Task<List<FriendTripsDto>> FriendsTripsAsync(Guid householdId, CancellationToken ct)
+    {
+        var result = new List<FriendTripsDto>();
+        var withFlights = (await Shared.SharingService.SharedWithAsync(db, householdId, "flightslive", ct)).Select(s => s.HouseholdId).ToHashSet();
+        var following = (await db.FriendFollows.AsNoTracking().Where(f => f.HouseholdId == householdId).Select(f => f.FriendId).ToListAsync(ct)).ToHashSet();
+        foreach (var sharer in (await Shared.SharingService.SharedWithAsync(db, householdId, "flights", ct)).DistinctBy(s => s.HouseholdId))
+        {
+            var now = await NowLocalAsync(sharer.HouseholdId, ct);
+            var flights = withFlights.Contains(sharer.HouseholdId);
+            var list = (await TripsAsync(sharer.HouseholdId, ct)).Where(t => !t.Dropped && t.End >= now).ToList();
+            // Their own live flight data, read where they have it: following a friend costs no flight-data calls.
+            var watches = flights && list.Count > 0
+                ? await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == sharer.HouseholdId && !w.Personal && w.Date >= list[0].FirstDay).ToListAsync(ct) : [];
+            var zone = flights ? await HomeZoneAsync(sharer.HouseholdId, ct) : TimeZoneInfo.Utc;
+            var trips = list.Select((t, i) =>
+            {
+                List<FriendLegDto>? legs = null;
+                string? overnight = null;
+                if (flights)
+                {
+                    legs = t.Pairing.Days.SelectMany(d => d.Legs.Select(l =>
+                    {
+                        var w = watches.FirstOrDefault(x => x.Date == d.Date && x.Flight == l.Flight && x.Origin == l.Origin.ToUpperInvariant());
+                        var live = w is null ? null : FlightLiveService.Dto(w, null, zone);
+                        return new FriendLegDto(d.Date, l.Flight, l.Origin.ToUpperInvariant(), l.Destination.ToUpperInvariant(),
+                            l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture), l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.Deadhead,
+                            live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false);
+                    })).ToList();
+                    // On a layover: the city they're in tonight (never the hotel).
+                    if (t.Pairing.Days.LastOrDefault(d => Window(d).Release < now) is { } before && t.Pairing.Days.Any(d => Window(d).Report > now)
+                        && t.Nights.FirstOrDefault(n => n.Night == before.Date) is { Airport: not null } n)
+                        overnight = Airports.Find(n.Airport)?.City ?? n.Airport;
+                }
+                return new FriendTripDto($"{t.FirstDay:yyyyMMdd}-{i}", t.FirstDay, t.LastDay, t.Pairing.Start, t.End, t.Pairing.Days.Count,
+                    now < t.Pairing.Start ? "upcoming" : "now", legs, overnight);
+            }).ToList();
+            result.Add(new FriendTripsDto(sharer.FriendId, sharer.Name, trips, flights, following.Contains(sharer.FriendId)));
+        }
+        return result.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    /// <summary>Follows a friend's flights (L13): a push when each one lands, while they share their flights with you.</summary>
+    public async Task<bool> FollowAsync(Guid householdId, Guid friendId, bool on, CancellationToken ct)
+    {
+        if (!await db.Friends.AnyAsync(f => f.Id == friendId && f.HouseholdId == householdId, ct)) return false;
+        var row = await db.FriendFollows.SingleOrDefaultAsync(f => f.HouseholdId == householdId && f.FriendId == friendId, ct);
+        if (on && row is null)
+            db.FriendFollows.Add(new FriendFollow { Id = Guid.NewGuid(), HouseholdId = householdId, FriendId = friendId, CreatedUtc = clock.GetUtcNow().UtcDateTime });
+        else if (!on && row is not null)
+            db.FriendFollows.Remove(row);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
 
     // ---------------------------------------------------------------- home
 
@@ -150,14 +230,18 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
 
         var c = await pay.ContextAsync(householdId, ct);
         var overtime = c.Months.TryGetValue((year, month), out var m) && m.OvertimeKeys.Contains(key);
-        var tp = PayEngine.Trip(t.Pairing, overtime, c.InputOn(t.FirstDay), c.Rules);
+        // Live (L13): the trip as it flew, from the pay context, with its holding; the schedule's for comparison.
+        var scheduled = PayEngine.Trip(t.Pairing, overtime, c.InputOn(t.FirstDay), c.Rules);
+        var livePairing = m?.Schedule.Pairings.FirstOrDefault(p => p.Key == key) ?? t.Pairing;
+        var holdingMinutes = m?.HoldingByDay?.Where(h => h.Key >= t.FirstDay && h.Key <= t.LastDay).Sum(h => h.Value) ?? 0;
+        var tp = PayEngine.Trip(livePairing, overtime, c.InputOn(t.FirstDay), c.Rules) with { HoldingCents = LivePay.Holding(holdingMinutes, c.Rules) };
 
         var airports = t.Pairing.Days.SelectMany(d => d.Legs).SelectMany(l => new[] { l.Origin, l.Destination })
             .Select(a => a.ToUpperInvariant()).Distinct().Select(Where).ToList();
         return new TripDto(Summary(t, now), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, t, trips, ct),
-            new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, t.Pairing.TafbMinutes, c.Rules.PerDiemCentsPerHour,
+            new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, livePairing.TafbMinutes, c.Rules.PerDiemCentsPerHour,
                 PayEngine.AfterTax(tp, c.Rules.Lines, c.Model, c.Stubs.Select(x => x.Stub).MaxBy(x => x.PayDate), c.Profile.FlatNetPercent),
-                c.Model is null ? c.Profile.FlatNetPercent : null),
+                c.Model is null ? c.Profile.FlatNetPercent : null, tp.TotalCents != scheduled.TotalCents, scheduled.TotalCents, tp.HoldingCents, livePairing.CreditMinutes),
             airports);
     }
 
@@ -342,6 +426,31 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
 
     private static string Cut(string s, int n) => s.Length <= n ? s : s[..n];
 
+    /// <summary>
+    /// The hotel's spot and amenities from OpenStreetMap (L13), the first time an overnight is shown: once, found or not.
+    /// What you've set stays; only an empty spot or amenity list is filled.
+    /// </summary>
+    private async Task LookUpAsync(Overnight o, CancellationToken ct)
+    {
+        if (o.LookedUpUtc is not null || o.Hotel.Length == 0 || Airports.Find(o.Airport) is not { } airport) return;
+        o.LookedUpUtc = clock.GetUtcNow().UtcDateTime;
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(8));
+            if (await hotels.FindAsync(o.Hotel, airport.Lat, airport.Lon, limit.Token) is { } found)
+            {
+                if (o.Lat is null) (o.Lat, o.Lon) = (found.Lat, found.Lon);
+                if (o.Amenities.Length == 0 && found.Amenities.Count > 0) o.Amenities = string.Join(',', AmenityList.Where(found.Amenities.Contains));
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            log.LogInformation("A hotel lookup didn't answer: {Error}", ex.GetType().Name);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<List<OvernightListItemDto>> OvernightsAsync(Guid householdId, CancellationToken ct)
     {
         var trips = await TripsAsync(householdId, ct);
@@ -367,6 +476,7 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var map = await OvernightsByKeyAsync(householdId, trips, ct);
         var o = map.Values.FirstOrDefault(x => x.Id == id);
         if (o is null) return null;
+        await LookUpAsync(o, ct);
         var today = DateOnly.FromDateTime(await NowLocalAsync(householdId, ct));
         var places = await db.OvernightPlaces.AsNoTracking().Where(p => p.HouseholdId == householdId && p.OvernightId == id).OrderBy(p => p.CreatedUtc).ToListAsync(ct);
         var stays = trips.Where(t => !t.Dropped).SelectMany(t => t.Nights.Where(n => n.Airport == o.Airport && Cut(n.Hotel, 60) == o.Hotel)
@@ -378,7 +488,7 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var others = map.Values.Where(x => x.Airport == o.Airport && x.Id != o.Id).Select(x => Item(x, nights, today, placeCounts.GetValueOrDefault(x.Id))).ToList();
         return new OvernightDto(o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null,
             o.Amenities.Split(',', StringSplitOptions.RemoveEmptyEntries), o.ShuttlePhone, o.Notes, o.Lat, o.Lon, Where(o.Airport),
-            places.Select(Place).ToList(), stays, others);
+            places.Select(Place).ToList(), stays, others, o.Rating);
     }
 
     private static PlaceDto Place(OvernightPlace p) => new(p.Id, p.Name, p.Kind, p.Notes, p.Lat, p.Lon, p.GoBack);
@@ -395,6 +505,8 @@ public sealed class FlightsService(AppDbContext db, TimeProvider clock, SecretBo
         var o = await db.Overnights.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (o is null) return (false, null);
         if (Spot(req.Lat, req.Lon) is { } bad) return (true, bad);
+        if (req.Rating is < 1 or > 5) return (true, "Rate it from 1 to 5 stars.");
+        if (!req.KeepRating || req.Rating is not null) o.Rating = req.Rating;
         var amenities = (req.Amenities ?? []).Select(a => a.Trim().ToLowerInvariant()).Where(AmenityList.Contains).Distinct();
         o.Amenities = string.Join(',', AmenityList.Where(amenities.Contains));
         o.ShuttlePhone = Text(req.ShuttlePhone, 30);

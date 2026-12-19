@@ -366,6 +366,44 @@ public sealed class CommuteBackground(IServiceScopeFactory scopes, TransitOption
                     log.LogWarning("The train schedule couldn't be refreshed: {Error}", ex.GetType().Name);
                 }
             }
+            // The hotel van you typed in on an overnight (L13), about 15 minutes before it leaves. It's in the layover's own
+            // time zone, so the message says how long, not the time.
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var notes = scope.ServiceProvider.GetRequiredService<NotificationService>();
+                var utc = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+                foreach (var v in await db.VanTimes.AsNoTracking().Where(v => v.VanUtc > utc && v.VanUtc <= utc.AddMinutes(NotificationService.VanMinutes)).ToListAsync(stoppingToken))
+                    await notes.SendEventAsync(v.HouseholdId, "van", $"van:{v.Night:yyyy-MM-dd}:{v.VanUtc:HHmm}", new PushMessage("Van soon",
+                        $"Your hotel van leaves in about {Math.Max(1, (int)Math.Round((v.VanUtc - utc).TotalMinutes))} minutes.", "#/flights", "van"), stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError("Van reminders failed: {Error}", ex.GetType().Name);
+            }
+            // A friend you follow landed (L13): from their own live flight data, while they share their flights with you.
+            try
+            {
+                using var scope = scopes.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var notes = scope.ServiceProvider.GetRequiredService<NotificationService>();
+                var utc = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+                foreach (var viewer in await db.FriendFollows.AsNoTracking().Select(f => f.HouseholdId).Distinct().ToListAsync(stoppingToken))
+                {
+                    var follows = await db.FriendFollows.AsNoTracking().Where(f => f.HouseholdId == viewer).Select(f => f.FriendId).ToListAsync(stoppingToken);
+                    foreach (var sharer in (await Shared.SharingService.SharedWithAsync(db, viewer, "flightslive", stoppingToken)).Where(s => follows.Contains(s.FriendId)))
+                        foreach (var w in await db.LegWatches.AsNoTracking()
+                                     .Where(w => w.HouseholdId == sharer.HouseholdId && !w.Personal && w.ActualInUtc != null && w.ActualInUtc > utc.AddMinutes(-15)).ToListAsync(stoppingToken))
+                            await notes.SendEventAsync(viewer, "friendlanded", $"friendlanded:{w.Id:N}", new PushMessage($"{sharer.Name} landed",
+                                $"{sharer.Name}'s flight {w.Flight} got in to {SmoothBudget.Core.Flights.Airports.Find(w.Destination)?.City ?? w.Destination}.", "#/flights/friends", "friendlanded"),
+                                stoppingToken);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogError("Friend landing pushes failed: {Error}", ex.GetType().Name);
+            }
             List<Guid> households;
             using (var scope = scopes.CreateScope())
                 households = await scope.ServiceProvider.GetRequiredService<AppDbContext>().CommuteSettings

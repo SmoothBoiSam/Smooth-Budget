@@ -107,6 +107,8 @@ public class NotificationService(
     public const int ReviewHour = 17;
     /// <summary>An event's reminder comes at the first check this close to its start (checks are every half hour).</summary>
     public const int EventMinutes = 45;
+    /// <summary>The van reminder comes this long before the van (L13), from the commute job, which runs every minute.</summary>
+    public const int VanMinutes = 15;
 
     /// <summary>The apps, in Home's order, each with a switch for all its notifications.</summary>
     public static readonly (string Id, string Title)[] Apps =
@@ -129,6 +131,8 @@ public class NotificationService(
         ("tail", "flights", "Tail changed", "When the plane for one of your next flights changes."),
         ("planelate", "flights", "Your plane is running late", "When the plane coming in for your next flight is due 15 minutes or more later than before."),
         ("ron", "flights", "RON prep", "At about top of descent on a day's last leg when the plane stays the night, with your checklist."),
+        ("van", "flights", "Van time", "About 15 minutes before the hotel van you typed in on an overnight."),
+        ("friendlanded", "flights", "Friend landed", "When a friend you follow lands, while they share their flights with you."),
         ("commute", "flights", "Commute", "The evening before a trip and about 30 minutes before you need to leave, with your train, and the next one if yours is late or cancelled."),
         ("todos", "quests", "Tasks due today", "In the morning, your tasks due today or late, once a day."),
     ];
@@ -359,6 +363,7 @@ public class NotificationService(
                 if (start > now && start <= now.AddMinutes(EventMinutes))
                     list.Add(("events", $"event:{e.Id:N}:{start:yyyyMMddHHmm}", new PushMessage(e.Title,
                         $"At {start:HH:mm}{(e.Place is { Length: > 0 } place ? $", {place}" : "")}.", $"#/days/event/{e.Id}", $"event-{e.Id:N}")));
+
         return list;
     }
 

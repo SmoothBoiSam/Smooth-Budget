@@ -146,6 +146,31 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         var (household, today, calendar) = await months.ContextAsync(householdId, ct);
         var monthsRows = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct);
         var map = monthsRows.ToDictionary(m => (m.Year, m.Month), Input);
+        // Live flight data (L13): what flew changes the trips' credit, time away and holding, so pay follows it.
+        var zone = ScheduleCsvParser.FindZone(household.TimeZoneId) ?? TimeZoneInfo.Utc;
+        DateTime? Local(DateTime? utc) => utc is { } u ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(u, DateTimeKind.Utc), zone) : null;
+        var actuals = (await db.LegWatches.AsNoTracking()
+                .Where(w => w.HouseholdId == householdId && (w.ActualInUtc != null || w.Cancelled || w.HoldingMinutes != null))
+                .ToListAsync(ct))
+            .GroupBy(w => (w.Date, w.Flight, w.Origin.ToUpperInvariant()))
+            .ToDictionary(g => g.Key, g => g.First() is var w
+                ? new LegActual(Local(w.ActualOutUtc), Local(w.ActualInUtc), w.Cancelled, w.HoldingMinutes ?? 0,
+                    w.ActualInUtc is { } inUtc
+                        ? (int)Math.Round((inUtc - (w.ScheduledInUtc ?? Flights.FlightWatchService.DepartureUtc(w, zone).AddMinutes(w.BlockMinutes ?? 0))).TotalMinutes) : null)
+                : null!);
+        if (actuals.Count > 0)
+            foreach (var key in map.Keys.ToList())
+            {
+                var m = map[key];
+                var holding = m.Flown.SelectMany(p => p.Days).SelectMany(d => d.Legs.Select(l => (d.Date, Leg: l)))
+                    .Select(x => (x.Date, Minutes: actuals.TryGetValue((x.Date, x.Leg.Flight, x.Leg.Origin.ToUpperInvariant()), out var a) ? a.HoldingMinutes : 0))
+                    .Where(x => x.Minutes > 0).GroupBy(x => x.Date).ToDictionary(g => g.Key, g => g.Sum(x => x.Minutes));
+                map[key] = m with
+                {
+                    Schedule = m.Schedule with { Pairings = m.Schedule.Pairings.Select(p => LivePay.Adjust(p, actuals, rules).Pairing).ToList() },
+                    HoldingByDay = holding.Count > 0 ? holding : null,
+                };
+            }
         var stubs = (await db.PayStubs.AsNoTracking().Where(s => s.HouseholdId == householdId).OrderBy(s => s.PayDate).ToListAsync(ct))
             .Select(s => (s.Id, JsonSerializer.Deserialize<PayStubData>(s.Json, Json)!)).ToList();
         var learned = Withholding.Learn(stubs.Select(s => s.Item2).ToList(), rules.Lines);

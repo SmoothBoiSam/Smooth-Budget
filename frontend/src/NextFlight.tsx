@@ -10,6 +10,7 @@ import FlightsMap, { type MapLine, type MapPin, type MapPlane, type MapWeather, 
 import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK } from './nav'
+import { RideCard } from './AltitudeGraph'
 import { saved, useOnline, useResume } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Field } from './PetsParts'
@@ -97,6 +98,13 @@ export function NextFlightCard({ next, commute }: { next: NextFlight; commute?: 
               {l.wifi === false ? ' · no wifi expected' : ''}
             </span>
           )}
+          {l.phase === 'before' && (l.gate || l.terminal) && (
+            <span className="mt-0.5 block text-sm font-semibold">
+              {l.gate ? `Gate ${l.gate}` : ''}
+              {l.terminal ? <span className="font-normal text-ink-soft">{l.gate ? ' · ' : ''}Terminal {l.terminal}</span> : null}
+            </span>
+          )}
+          {l.deadhead && <span className="mt-0.5 block text-xs font-semibold text-ink-soft">Deadhead: riding as a passenger</span>}
           {commute && l.phase === 'before' && <CommuteLine plan={commute} className="mt-1" />}
           <InboundLine leg={l} />
           {l.ron && l.ron.state !== 'no' && (
@@ -120,6 +128,42 @@ function glide(p: PlanePosition, nowMs: number): Spot {
   const lat = p.lat + (nm * Math.cos(rad)) / 60
   const lon = p.lon + (nm * Math.sin(rad)) / (60 * Math.cos((p.lat * Math.PI) / 180))
   return { lat, lon }
+}
+
+/**
+ * Holding (L13): unscheduled ground time over 30 minutes with passengers on board pays a flat rate by the minute, and
+ * flight data can't tell when passengers are on board, so you enter it.
+ */
+function HoldingCard({ leg, onSaved, onError }: { leg: LegLive; onSaved: () => void; onError: (e: unknown) => void }) {
+  const [value, setValue] = useState(leg.holdingMinutes ? String(leg.holdingMinutes) : '')
+  const [busy, setBusy] = useState(false)
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const n = Number(value.replace(/\D/g, '')) || 0
+      await flightsApi.setHolding(leg.id, n > 0 ? n : null)
+      onSaved()
+    } catch (err) {
+      onError(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card title="Holding">
+      <form onSubmit={(e) => void save(e)} className="px-5 pb-4">
+        <p className="text-xs text-ink-soft">Ground time over 30 minutes with passengers on board, past the first 30. It's paid at $15 an hour and adds to this trip's pay.</p>
+        <div className="mt-2 flex items-center gap-2">
+          <input inputMode="numeric" aria-label="Holding minutes" placeholder="0" value={value} onChange={(e) => setValue(e.target.value)} className={`${fieldCls} w-24`} />
+          <span className="text-sm text-ink-soft">min</span>
+          <Button type="submit" disabled={busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Card>
+  )
 }
 
 function TimesCard({ l }: { l: LegLive }) {
@@ -434,7 +478,9 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       <PhaseCard key={l.id} leg={l} timing={brief.timing} plan={brief.service} now={now} live={live && online} />
 
       <TimesCard l={l} />
+      {!l.deadhead && !l.cancelled && l.phase !== 'before' && <HoldingCard key={l.id} leg={l} onSaved={() => void load()} onError={fail} />}
 
+      {brief.profile && <RideCard profile={brief.profile} timing={brief.timing} plan={l.deadhead ? null : brief.service} />}
       {w && <TurbulenceCard weather={w} now={now} />}
 
       <ServiceCard leg={l} plan={brief.service} onChanged={() => void load()} onError={fail} />

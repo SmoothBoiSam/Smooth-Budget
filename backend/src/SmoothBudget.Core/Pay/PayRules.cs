@@ -14,6 +14,8 @@ public record PayRules
 {
     public IReadOnlyList<RateStep> Rates { get; init; } = [];
     public long PerDiemCentsPerHour { get; init; }
+    /// <summary>Holding pay per hour, prorated by the minute (FA policy manual, compensation: $15.00).</summary>
+    public long HoldingCentsPerHour { get; init; } = 15_00;
 
     /// <summary>The minimum daily guarantee (4:12).</summary>
     public int MinDayCreditMinutes { get; init; }
@@ -141,11 +143,13 @@ public record StubLineNames
     public string Override { get; init; } = "Over 87 Hours";
     public string Holiday { get; init; } = "Holiday Pay";
     public string Overtime { get; init; } = "Overtime";
+    /// <summary>Holding pay (L13): unscheduled ground time over 30 minutes with passengers on board.</summary>
+    public string Holding { get; init; } = "Holding Pay";
     public IReadOnlyList<string> Pto { get; init; } = ["User Pay", "Vacation Pay"];
 
     /// <summary>Lines the forecast computes itself, so they're never treated as fixed amounts learned from stubs.</summary>
     public bool IsScheduleDriven(string name) =>
-        new[] { Regular, Boarding, PerDiem, Override, Holiday, Overtime }.Contains(name, StringComparer.OrdinalIgnoreCase)
+        new[] { Regular, Boarding, PerDiem, Override, Holiday, Overtime, Holding }.Contains(name, StringComparer.OrdinalIgnoreCase)
         || Pto.Contains(name, StringComparer.OrdinalIgnoreCase);
 }
 

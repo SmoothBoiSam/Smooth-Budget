@@ -141,7 +141,7 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
         var none = (await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json))!;
         Assert.False(none.Service.RulesSet);
         Assert.Contains("No service rules", none.Service.Note);
-        Assert.Equal(new TimingDto(30, 15, 20, 25, 8), none.Timing);
+        Assert.Equal(new TimingDto(25, 15, 20, 25, 8), none.Timing); // United Express boards 25 minutes out (L13)
 
         // A broken file is refused with what's wrong; the example loads.
         var bad = await c.PutAsJsonAsync("/api/flights/service-rules", new RulesRequest("""{"revision":"R1","partners":[{"code":"XX","bands":[]}]}"""), Json);

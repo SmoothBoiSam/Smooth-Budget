@@ -24,6 +24,13 @@ public static class FlightsEndpoints
             await f.PositionAsync(ctx.User.HouseholdId(), id, ct) is { } p ? Results.Ok(p) : Results.NoContent());
         g.MapPut("/legs/{id:guid}/tail", async (Guid id, TailRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
             Answer(await f.SetTailAsync(ctx.User.HouseholdId(), id, req.Tail, ct)));
+        g.MapPut("/legs/{id:guid}/holding", async (Guid id, HoldingRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
+            await f.SaveHoldingAsync(ctx.User.HouseholdId(), id, req.Minutes, ct) switch
+            {
+                (false, _) => Results.NotFound(),
+                (_, { } problem) => Results.ValidationProblem(new Dictionary<string, string[]> { ["minutes"] = [problem] }),
+                _ => Results.NoContent(),
+            });
         g.MapPut("/legs/{id:guid}/ron", async (Guid id, RonMarkRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
             Answer(await f.SetRonAsync(ctx.User.HouseholdId(), id, req.Mark, ct)));
         g.MapPut("/legs/{id:guid}/checklist", async (Guid id, ChecklistRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
@@ -52,6 +59,31 @@ public static class FlightsEndpoints
             Answer(await f.SaveSettingsAsync(ctx.User.HouseholdId(), req, ct)));
 
         g.MapGet("/trips", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.MonthsAsync(ctx.User.HouseholdId(), ct)));
+        g.MapGet("/friends", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.FriendsTripsAsync(ctx.User.HouseholdId(), ct)));
+        g.MapPut("/friends/{friendId:guid}/follow", async (Guid friendId, FollowRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
+            await f.FollowAsync(ctx.User.HouseholdId(), friendId, req.On, ct) ? Results.NoContent() : Results.NotFound());
+        g.MapGet("/now", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.NowAsync(ctx.User.HouseholdId(), ct)));
+        g.MapGet("/personal", async (HttpContext ctx, FlightsService f, PersonalFlightsService p, CancellationToken ct) =>
+            Results.Ok(await p.ListAsync(ctx.User.HouseholdId(), DateOnly.FromDateTime(await f.NowLocalAsync(ctx.User.HouseholdId(), ct)), ct)));
+        g.MapGet("/personal/lookup", async (string? flight, DateOnly date, PersonalFlightsService p, CancellationToken ct) => Results.Ok(await p.LookupAsync(flight, date, ct)));
+        g.MapPost("/personal", async (PersonalFlightRequest req, HttpContext ctx, PersonalFlightsService p, CancellationToken ct) =>
+            await p.AddAsync(ctx.User.HouseholdId(), req, ct) switch
+            {
+                ({ } added, _) => Results.Ok(added),
+                (_, { } problem) => Results.ValidationProblem(new Dictionary<string, string[]> { ["flight"] = [problem] }),
+                _ => Results.NotFound(),
+            });
+        g.MapPut("/personal/{id:guid}/chosen", async (Guid id, HttpContext ctx, PersonalFlightsService p, CancellationToken ct) =>
+            await p.ChooseAsync(ctx.User.HouseholdId(), id, ct) ? Results.NoContent() : Results.NotFound());
+        g.MapDelete("/personal/{id:guid}", async (Guid id, HttpContext ctx, PersonalFlightsService p, CancellationToken ct) =>
+            await p.DeleteAsync(ctx.User.HouseholdId(), id, ct) ? Results.NoContent() : Results.NotFound());
+        g.MapPut("/van", async (VanRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
+            await f.SaveVanAsync(ctx.User.HouseholdId(), req, ct) switch
+            {
+                (false, _) => Results.NotFound(),
+                (_, { } problem) => Results.ValidationProblem(new Dictionary<string, string[]> { ["vanUtc"] = [problem] }),
+                _ => Results.NoContent(),
+            });
 
         // The commute planner (L10, DECISIONS.md 416): your station and minutes, and a trip's trains.
         g.MapGet("/commute", async (HttpContext ctx, CommuteService c, CancellationToken ct) => Results.Ok(await c.SettingsAsync(ctx.User.HouseholdId(), ct)));

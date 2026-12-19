@@ -11,14 +11,24 @@ public sealed record AirportWeatherDto(
     string Airport, string? Now, string? Category, DateTime? ObservedUtc, string? Raw, string? Forecast, DateTime? ForecastForUtc, string? RawForecast);
 /// <param name="Area">Corners as [lon, lat], ready for the map.</param>
 /// <param name="OnRoute">It touches your route (not just the map around it).</param>
-public sealed record AreaDto(string Id, string Kind, string Hazard, string Rating, string? Levels, DateTime? UntilUtc, string Text, IReadOnlyList<double[]> Area, bool OnRoute);
-public sealed record RideDto(double Lat, double Lon, string Rating, string? Level, string? Aircraft, DateTime SeenUtc, string Raw, bool OnRoute);
+public sealed record AreaDto(string Id, string Kind, string Hazard, string Rating, string? Levels, DateTime? UntilUtc, string Text, IReadOnlyList<double[]> Area, bool OnRoute,
+    int? LowFeet = null, int? HighFeet = null);
+public sealed record RideDto(double Lat, double Lon, string Rating, string? Level, string? Aircraft, DateTime SeenUtc, string Raw, bool OnRoute, int? Feet = null);
+/// <summary>
+/// The altitude graph (L13, DECISIONS.md 431): the planned profile with the ride at each slice, the turbulence areas and
+/// pilot reports at their levels along the route, the ride estimate and what it's from, and the live line: where the plane
+/// was each time the app looked while it was in the air, between takeoff and the expected landing.
+/// </summary>
+public sealed record ProfileDto(
+    int CruiseFeet, bool CruiseFiled, IReadOnlyList<RideSlice> Slices, IReadOnlyList<RideBand> Bands, IReadOnlyList<RidePoint> Points, string Rating, string Why,
+    DateTime OffUtc, DateTime OnUtc, IReadOnlyList<TrackPointDto> Track);
+public sealed record TrackPointDto(DateTime Utc, int Feet);
 /// <param name="Turbulence">The worst along your route: "smooth", "light" or "moderate" (moderate or worse).</param>
 public sealed record LegWeatherDto(
     IReadOnlyList<AirportWeatherDto> Airports, string Turbulence, string Summary, IReadOnlyList<AreaDto> Areas, IReadOnlyList<RideDto> Reports, DateTime FetchedUtc);
 public sealed record TimingDto(int Boarding, int TaxiOut, int Climb, int Descent, int TaxiIn);
 /// <summary>Everything the flight's screen needs, saved on the phone for when there's no wifi (L8).</summary>
-public sealed record BriefingDto(NextFlightDto Flight, LegWeatherDto? Weather, ServicePlan Service, TimingDto Timing, DateTime SavedUtc);
+public sealed record BriefingDto(NextFlightDto Flight, LegWeatherDto? Weather, ServicePlan Service, TimingDto Timing, DateTime SavedUtc, ProfileDto? Profile = null);
 public sealed record RulesInfoDto(string? Source, string Revision, string? RevisionDate, DateTime LoadedUtc, IReadOnlyList<string> Partners);
 public sealed record CarrierDto(string Flight, string Carrier, string Name);
 public sealed record CarrierChoiceDto(string Code, string Name);
@@ -39,6 +49,20 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
 
     public static TimingDto Timing(FlightSettings? s) =>
         new(s?.BoardingMinutes ?? 30, s?.TaxiOutMinutes ?? 15, s?.ClimbMinutes ?? 20, s?.DescentMinutes ?? 25, s?.TaxiInMinutes ?? 8);
+
+    /// <summary>Boarding before departure by carrier when your rules file doesn't say (L13): United Express boards 25 minutes out.</summary>
+    public static readonly IReadOnlyDictionary<string, int> CarrierBoarding = new Dictionary<string, int> { ["UA"] = 25 };
+
+    /// <summary>
+    /// A leg's timing (L13): boarding is the carrier's, from your rules file or the built-in default, and otherwise yours;
+    /// the rest are yours.
+    /// </summary>
+    public static TimingDto TimingFor(FlightSettings? s, ServiceRules? rules, string carrier) =>
+        Timing(s) with
+        {
+            Boarding = rules?.Partners.FirstOrDefault(p => p.Code == carrier)?.BoardingMinutes is { } b and > 0 and < 120 ? b
+                : CarrierBoarding.TryGetValue(carrier, out var d) ? d : s?.BoardingMinutes ?? 30,
+        };
 
     // ---------------------------------------------------------------- weather
 
@@ -76,11 +100,12 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
                 if (a.UntilUtc is { } until && until < now) continue;
                 if (!a.Area.Any(InBox) && !around.Any(p => FlightWeather.Inside(a.Area, p))) continue;
                 areas.Add(new AreaDto(a.Id, a.Kind, a.Hazard, a.Rating, a.Levels, a.UntilUtc, a.Text,
-                    a.Area.Select(p => new[] { Math.Round(p.Lon, 3), Math.Round(p.Lat, 3) }).ToList(), route.Count > 0 && FlightWeather.Touches(a.Area, route)));
+                    a.Area.Select(p => new[] { Math.Round(p.Lon, 3), Math.Round(p.Lat, 3) }).ToList(), route.Count > 0 && FlightWeather.Touches(a.Area, route),
+                    a.LowFeet, a.HighFeet));
             }
             foreach (var r in await noaa.RideReportsAsync(box, ct))
                 reports.Add(new RideDto(r.Lat, r.Lon, r.Rating, r.Feet is { } f ? FlightWeather.Level(f) : null, r.Aircraft, r.SeenUtc, r.Raw,
-                    route.Count > 0 && FlightWeather.FromRoute(new(r.Lat, r.Lon), route) <= RouteNm));
+                    route.Count > 0 && FlightWeather.FromRoute(new(r.Lat, r.Lon), route) <= RouteNm, r.Feet));
         }
         var onRoute = reports.Where(r => r.OnRoute).Select(r => r.Rating).Concat(areas.Where(a => a.OnRoute).Select(a => a.Rating)).ToList();
         var worst = onRoute.MaxBy(FlightWeather.Rank) ?? "smooth";
@@ -138,7 +163,8 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         var w = await db.LegWatches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
         if (w is null) return null;
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
-        return Plan(w, await RulesAsync(householdId, ct), await CarrierAsync(householdId, w.Flight, ct), Timing(s), await watch.HomeZoneAsync(householdId, ct), turbulence);
+        var (rules, carrier) = (await RulesAsync(householdId, ct), await CarrierAsync(householdId, w.Flight, ct));
+        return Plan(w, rules, carrier, TimingFor(s, rules, carrier), await watch.HomeZoneAsync(householdId, ct), turbulence);
     }
 
     private static ServicePlan Plan(LegWatch w, ServiceRules? rules, string carrier, TimingDto timing, TimeZoneInfo home, string? turbulence) =>
@@ -153,9 +179,28 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         var home = await watch.HomeZoneAsync(householdId, ct);
         var weather = await WeatherAsync(w, home, ct);
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
-        var timing = Timing(s);
-        var plan = Plan(w, await RulesAsync(householdId, ct), await CarrierAsync(householdId, w.Flight, ct), timing, home, weather.Turbulence);
-        return new BriefingDto(flight, weather, plan, timing, clock.GetUtcNow().UtcDateTime);
+        var (rules, carrier) = (await RulesAsync(householdId, ct), await CarrierAsync(householdId, w.Flight, ct));
+        var timing = TimingFor(s, rules, carrier);
+        var plan = Plan(w, rules, carrier, timing, home, weather.Turbulence);
+        return new BriefingDto(flight, weather, plan, timing, clock.GetUtcNow().UtcDateTime, await ProfileAsync(w, flight, weather, timing, ct));
+    }
+
+    /// <summary>The altitude graph for a leg (L13), from its times, its filed altitude, the weather along it and its live line.</summary>
+    private async Task<ProfileDto?> ProfileAsync(LegWatch w, NextFlightDto flight, LegWeatherDto weather, TimingDto timing, CancellationToken ct)
+    {
+        if (flight.Leg is not { } l || Airports.Find(w.Origin) is not { } from || Airports.Find(w.Destination) is not { } to || w.Origin == w.Destination) return null;
+        var t = l.Times;
+        var off = t.Off ?? t.Out.AddMinutes(timing.TaxiOut);
+        var on = t.On ?? t.In.AddMinutes(-timing.TaxiIn);
+        if (on <= off) on = off.AddMinutes(Math.Max(20, (l.BlockMinutes ?? 60) - timing.TaxiOut - timing.TaxiIn));
+        var air = Math.Max(10, (on - off).TotalMinutes);
+        static IReadOnlyList<GeoPoint> Polygon(IReadOnlyList<double[]> a) => a.Select(p => new GeoPoint(p[1], p[0])).ToList();
+        var r = RideProfile.Build(new(from.Lat, from.Lon), new(to.Lat, to.Lon), w.FiledFeet, timing.Climb / air, timing.Descent / air,
+            weather.Areas.Where(a => a.Hazard is "turbulence" or "thunderstorms").Select(a => new RideArea(Polygon(a.Area), a.Rating, a.LowFeet, a.HighFeet, a.Text)).ToList(),
+            weather.Reports.Select(x => new RideReportPoint(new(x.Lat, x.Lon), x.Rating, x.Feet, x.Raw)).ToList());
+        var track = await db.LegTrackPoints.AsNoTracking().Where(x => x.LegWatchId == w.Id).OrderBy(x => x.SeenUtc)
+            .Select(x => new TrackPointDto(x.SeenUtc, x.AltitudeFeet)).ToListAsync(ct);
+        return new ProfileDto(r.CruiseFeet, r.CruiseFiled, r.Slices, r.Bands, r.Points, r.Rating, r.Why, off, on, track);
     }
 
     // ---------------------------------------------------------------- yours: the band, the carrier, the rules, the timers

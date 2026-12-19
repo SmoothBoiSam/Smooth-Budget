@@ -81,6 +81,9 @@ public class TestApp : WebApplicationFactory<Program>
             services.RemoveAll<SmoothBudget.Api.Flights.TransitOptions>();
             services.AddSingleton(new SmoothBudget.Api.Flights.TransitOptions { AirportStation = "Airport Station", RunInBackground = false });
             services.AddHttpClient<SmoothBudget.Api.Flights.TransitClient>().ConfigurePrimaryHttpMessageHandler(() => Transit);
+            // Never OpenStreetMap from tests (L13): the hotel lookup is off.
+            services.RemoveAll<SmoothBudget.Api.Flights.HotelLookupOptions>();
+            services.AddSingleton(new SmoothBudget.Api.Flights.HotelLookupOptions { Enabled = false });
 
             if (UseRealPlaid)
                 return;

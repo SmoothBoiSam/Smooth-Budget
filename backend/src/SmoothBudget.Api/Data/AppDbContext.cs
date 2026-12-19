@@ -61,6 +61,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CommuteSettings> CommuteSettings => Set<CommuteSettings>();
     public DbSet<TransitTimetable> TransitTimetables => Set<TransitTimetable>();
     public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
+    public DbSet<VanTime> VanTimes => Set<VanTime>();
+    public DbSet<LegTrackPoint> LegTrackPoints => Set<LegTrackPoint>();
+    public DbSet<PersonalFlight> PersonalFlights => Set<PersonalFlight>();
+    public DbSet<FriendFollow> FriendFollows => Set<FriendFollow>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -345,7 +349,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         b.Entity<LegWatch>(e =>
         {
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
-            foreach (var p in new[] { "Flight", "PlannedTail", "LiveTail", "TailFrom", "OverrideTail", "AircraftType", "ScheduleAircraft", "InboundIdent", "RonNextFlight" })
+            foreach (var p in new[] { "Flight", "PlannedTail", "LiveTail", "TailFrom", "OverrideTail", "AircraftType", "ScheduleAircraft", "InboundIdent", "RonNextFlight", "Ident" })
                 e.Property(p).HasMaxLength(12);
             foreach (var p in new[] { "Origin", "Destination", "InboundOrigin" })
                 e.Property(p).HasMaxLength(4);
@@ -397,6 +401,32 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Month).HasMaxLength(7);
         });
 
+        b.Entity<PersonalFlight>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Ident).HasMaxLength(10);
+            e.Property(x => x.Origin).HasMaxLength(4);
+            e.Property(x => x.Destination).HasMaxLength(4);
+            e.Property(x => x.Note).HasMaxLength(200);
+            e.HasIndex(x => new { x.HouseholdId, x.Date });
+        });
+        b.Entity<FriendFollow>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Friend>().WithMany().HasForeignKey(x => x.FriendId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.HouseholdId, x.FriendId }).IsUnique();
+        });
+        b.Entity<LegTrackPoint>(e =>
+        {
+            e.HasOne<LegWatch>().WithMany().HasForeignKey(x => x.LegWatchId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.LegWatchId, x.SeenUtc }).IsUnique();
+        });
+        b.Entity<VanTime>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Overnight>().WithMany().HasForeignKey(x => x.OvernightId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.HouseholdId, x.Night }).IsUnique();
+        });
         b.Entity<Overnight>(e =>
         {
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);

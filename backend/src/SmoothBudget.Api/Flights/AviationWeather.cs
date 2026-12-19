@@ -87,7 +87,10 @@ public sealed record NoaaPirep(
     [property: JsonPropertyName("rawOb")] string? RawOb);
 
 /// <summary>A turbulence or thunderstorm area: its corners, its rating and the levels it covers.</summary>
-public sealed record WeatherArea(string Id, string Kind, string Hazard, string Rating, string? Levels, DateTime? UntilUtc, string Text, IReadOnlyList<GeoPoint> Area);
+/// <param name="LowFeet">The lowest level it covers, in feet (0 from the surface); null when it doesn't say (L13).</param>
+/// <param name="HighFeet">The highest; null when it doesn't say.</param>
+public sealed record WeatherArea(string Id, string Kind, string Hazard, string Rating, string? Levels, DateTime? UntilUtc, string Text, IReadOnlyList<GeoPoint> Area,
+    int? LowFeet = null, int? HighFeet = null);
 
 /// <summary>A pilot's report of the ride: where, how high, and how rough.</summary>
 public sealed record RideReport(double Lat, double Lon, string Rating, int? Feet, string? Aircraft, DateTime SeenUtc, string Raw);
@@ -199,7 +202,7 @@ public sealed class AviationWeatherClient(HttpClient http, AirportConditionsCach
             var convective = s.Hazard == "CONVECTIVE";
             list.Add(new WeatherArea($"sigmet:{s.SeriesId}:{s.ValidTo}", "SIGMET", convective ? "thunderstorms" : "turbulence", "moderate",
                 convective ? (high is { } top ? $"tops {FlightWeather.Level(top)}" : null) : levels, s.ValidTo is { } v ? FromUnix(v) : null,
-                convective ? "Thunderstorms (SIGMET)" : "Severe turbulence (SIGMET)", area));
+                convective ? "Thunderstorms (SIGMET)" : "Severe turbulence (SIGMET)", area, convective ? 0 : low, high));
         }
         var gair = await CachedAsync<List<NoaaGairmet>>("noaa:gairmet", TimeSpan.FromMinutes(15), "gairmet?format=json&type=tango", ct) ?? [];
         // The nearest forecast hour of each area is the one that holds now.
@@ -213,10 +216,15 @@ public sealed class AviationWeatherClient(HttpClient http, AirportConditionsCach
             var rating = FlightWeather.Rate(g.Severity) ?? "moderate";
             list.Add(new WeatherArea($"gairmet:{g.Tag}:{g.Hazard}:{g.ExpireTime}", "G-AIRMET", "turbulence", rating, $"{Lvl(g.Base)} to {Lvl(g.Top)}",
                 g.ExpireTime is { } x ? FromUnix(x) : null,
-                $"{(rating == "moderate" ? "Moderate" : "Light")} turbulence forecast{(g.DueTo is { Length: > 0 } d ? $" ({d.ToLowerInvariant()})" : "")}", area));
+                $"{(rating == "moderate" ? "Moderate" : "Light")} turbulence forecast{(g.DueTo is { Length: > 0 } d ? $" ({d.ToLowerInvariant()})" : "")}", area,
+                Feet(g.Base), Feet(g.Top)));
         }
         return list;
     }
+
+    /// <summary>A G-AIRMET level as feet: "SFC" is 0, a number is hundreds of feet.</summary>
+    private static int? Feet(JsonElement? e) =>
+        Str(e) is { } t ? t.Equals("SFC", StringComparison.OrdinalIgnoreCase) ? 0 : int.TryParse(t, out var hundreds) ? hundreds * 100 : null : null;
 
     private static List<GeoPoint> Points(IReadOnlyList<NoaaPoint>? coords) =>
         (coords ?? []).Select(c => (Lat: Num(c.Lat), Lon: Num(c.Lon))).Where(c => c.Lat is not null && c.Lon is not null)

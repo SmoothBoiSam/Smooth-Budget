@@ -2256,6 +2256,15 @@ export type LegLive = {
   blockMinutes: number | null
   times: LegTimes
   serviceBand: string | null
+  /** The gates and terminals at each end, as the flight data last had them (L13). */
+  gate?: string | null
+  terminal?: string | null
+  arrivalGate?: string | null
+  arrivalTerminal?: string | null
+  /** Holding you entered (L13): unscheduled ground time over 30 minutes with passengers on board. */
+  holdingMinutes?: number | null
+  /** A personal flight you're riding on (L13). */
+  personal?: boolean
 }
 export type TimeKind = 'actual' | 'expected' | 'posted'
 export type LegTimes = { out: string; outKind: TimeKind; off: string | null; offKind: TimeKind | null; on: string | null; onKind: TimeKind | null; in: string; inKind: TimeKind }
@@ -2299,7 +2308,23 @@ export type ServicePlan = {
   wifi: boolean | null
 }
 export type Timing = { boarding: number; taxiOut: number; climb: number; descent: number; taxiIn: number }
-export type Briefing = { flight: NextFlight; weather: LegWeather | null; service: ServicePlan; timing: Timing; savedUtc: string }
+/**
+ * The altitude graph (L13): the planned profile with the ride at each slice, turbulence areas and pilot reports at their
+ * levels along the route (along is 0 at takeoff, 1 at landing), the ride estimate and what it's from, and the live line.
+ */
+export type RideProfile = {
+  cruiseFeet: number
+  cruiseFiled: boolean
+  slices: { along: number; feet: number; rating: Rating }[]
+  bands: { from: number; to: number; lowFeet: number; highFeet: number; rating: Rating; text: string }[]
+  points: { along: number; feet: number; rating: Rating; text: string }[]
+  rating: Rating
+  why: string
+  offUtc: string
+  onUtc: string
+  track: { utc: string; feet: number }[]
+}
+export type Briefing = { flight: NextFlight; weather: LegWeather | null; service: ServicePlan; timing: Timing; savedUtc: string; profile?: RideProfile | null }
 export type ServiceSettings = {
   rules: { source: string | null; revision: string; revisionDate: string | null; loadedUtc: string; partners: string[] } | null
   carriers: { flight: string; carrier: string; name: string }[]
@@ -2346,7 +2371,54 @@ export type TripSummary = {
   creditMinutes: number
   status: TripStatus
   dropped: boolean
+  /** The fleet codes you work on it, in order (L13 My Trips); deadheads left out. */
+  aircraft?: string[]
 }
+/** A friend's trip as their "trips" share shows it (L13): its days, report and release. */
+/** One of a friend's flights, when they share "Your flights" (L13): live status from their own flight data. */
+export type FriendLeg = {
+  date: string
+  flight: string
+  origin: string
+  destination: string
+  departure: string
+  arrival: string
+  deadhead: boolean
+  phase: LegPhase | null
+  delayMinutes: number | null
+  expectedIn: string | null
+  cancelled: boolean
+}
+export type FriendTrip = {
+  key: string
+  firstDay: string
+  lastDay: string
+  report: string
+  end: string
+  days: number
+  status: 'upcoming' | 'now'
+  legs?: FriendLeg[] | null
+  /** The city they're in tonight, on a layover. */
+  overnight?: string | null
+}
+export type FriendTrips = { friendId: string; name: string; trips: FriendTrip[]; flights?: boolean; following?: boolean }
+/** A personal flight (L13): never in pay or work stats. Standby keeps several options for one trip. */
+export type PersonalFlight = {
+  id: string
+  tripId: string
+  date: string
+  ident: string
+  origin: string
+  destination: string
+  departure: string
+  arrival: string
+  chosen: boolean
+  note: string | null
+  miles: number | null
+}
+export type PersonalTrip = { tripId: string; date: string; options: PersonalFlight[] }
+export type PersonalFlightInput = { date: string; ident: string; origin: string; destination: string; departure: string; arrival: string; tripId: string | null; note: string | null }
+export type FlightLookup = { origin: string; destination: string; departure: string; arrival: string }
 /** Your review of someone on one trip (L6). Tags and notes are sealed on the server; only you see them. */
 export type CrewReview = {
   year: number
@@ -2382,6 +2454,11 @@ export type TripPayInfo = {
   afterTaxCents: number
   /** Set while there's no withholding model from pay stubs: after taxes is this percent of the total. */
   flatNetPercent: number | null
+  /** Worked out from what flew (L13): scheduledTotalCents is what it was before. */
+  live?: boolean
+  scheduledTotalCents?: number
+  holdingCents?: number
+  creditMinutes?: number
 }
 export type TripInfo = {
   trip: TripSummary
@@ -2393,6 +2470,42 @@ export type TripInfo = {
   airports: AirportInfo[]
 }
 export type TripMonth = { year: number; month: number; trips: TripSummary[] }
+/**
+ * The Now section (L13): off (no trip today), commute (a trip starts today, before report), work (on duty), layover
+ * (released at an overnight) or done (the trip's last release, for 12 hours).
+ */
+export type NowState = 'off' | 'commute' | 'work' | 'layover' | 'done'
+export type NowNight = {
+  night: string
+  overnightId: string
+  airport: string
+  city: string | null
+  hotel: string | null
+  amenities: string[]
+  rating: number | null
+  notes: string | null
+  shuttlePhone: string | null
+  lat: number | null
+  lon: number | null
+  where: AirportInfo
+  report: string
+  reportUtc: string
+  vanUtc: string | null
+  suggestedVanUtc: string
+  suggestedFromLastStay: boolean
+}
+export type NowDone = { flights: number; blockMinutes: number; creditMinutes: number; tafbMinutes: number; nights: number; totalCents: number | null; afterTaxCents: number | null; flatNetPercent: number | null }
+export type NowInfo = {
+  state: NowState
+  trip: TripSummary | null
+  day: TripDay | null
+  minutesToReport: number | null
+  leaveBy: string | null
+  commute: CommutePlan | null
+  night: NowNight | null
+  done: NowDone | null
+  reportUtc: string | null
+}
 export type FlightsHome = {
   hasSchedule: boolean
   now: TripSummary | null
@@ -2449,6 +2562,7 @@ export type GoBack = 'yes' | 'maybe' | 'no'
 export type OvernightPlace = { id: string; name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
 export type OvernightStay = { night: string; year: number; month: number; key: string; code: string; layoverMinutes: number | null }
 export type OvernightInfo = {
+  rating?: number | null
   id: string
   airport: string
   city: string | null
@@ -2463,7 +2577,8 @@ export type OvernightInfo = {
   stays: OvernightStay[]
   otherHotels: OvernightListItem[]
 }
-export type OvernightInput = { amenities: string[]; shuttlePhone: string | null; notes: string | null; lat: number | null; lon: number | null }
+/** keepRating false with rating null clears the rating (L13); left out, the rating stays. */
+export type OvernightInput = { amenities: string[]; shuttlePhone: string | null; notes: string | null; lat: number | null; lon: number | null; rating?: number | null; keepRating?: boolean }
 export type PlaceInput = { name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
 export type StatsRange = 'month' | 'year' | '12m' | 'all'
 export type StatCount = { label: string; count: number }
@@ -2494,6 +2609,8 @@ export type FlightStats = {
   shortest: FlightRef | null
   longestDuty: { date: string; dutyMinutes: number; code: string } | null
   crew: StatCount[]
+  /** Your personal flights in the range (L13), kept apart from work. */
+  personal?: { flights: number; miles: number } | null
 }
 
 /** A trip's crew review page (L6). */
@@ -2508,6 +2625,16 @@ export const flightsApi = {
   home: () => request<FlightsHome>('GET', '/flights'),
   settings: (leaveMinutes: number | null) => request<void>('PUT', '/flights/settings', { leaveMinutes }),
   trips: () => request<TripMonth[]>('GET', '/flights/trips'),
+  friends: () => request<FriendTrips[]>('GET', '/flights/friends'),
+  follow: (friendId: string, on: boolean) => request<void>('PUT', `/flights/friends/${friendId}/follow`, { on }),
+  personal: () => request<PersonalTrip[]>('GET', '/flights/personal'),
+  lookupFlight: (flight: string, date: string) => request<FlightLookup[]>('GET', `/flights/personal/lookup?flight=${encodeURIComponent(flight)}&date=${date}`),
+  addPersonal: (f: PersonalFlightInput) => request<PersonalFlight>('POST', '/flights/personal', f),
+  choosePersonal: (id: string) => request<void>('PUT', `/flights/personal/${id}/chosen`),
+  removePersonal: (id: string) => request<void>('DELETE', `/flights/personal/${id}`),
+  now: () => request<NowInfo>('GET', '/flights/now'),
+  /** Tonight's van time (L13); null clears it. */
+  saveVan: (night: string, vanUtc: string | null) => request<void>('PUT', '/flights/van', { night, vanUtc }),
   commute: () => request<CommuteSettings>('GET', '/flights/commute'),
   saveCommute: (s: CommuteSettingsRequest) => request<void>('PUT', '/flights/commute', s),
   /** A trip's commute; nothing when you haven't picked a station or the trip doesn't start or end at the airport. */
@@ -2535,6 +2662,7 @@ export const flightsApi = {
   position: (id: string) => request<PlanePosition | undefined>('GET', `/flights/legs/${id}/position`),
   setTail: (id: string, tail: string | null) => request<void>('PUT', `/flights/legs/${id}/tail`, { tail }),
   setRon: (id: string, mark: 'yes' | 'no' | null) => request<void>('PUT', `/flights/legs/${id}/ron`, { mark }),
+  setHolding: (id: string, minutes: number | null) => request<void>('PUT', `/flights/legs/${id}/holding`, { minutes }),
   setChecked: (id: string, checked: string[]) => request<void>('PUT', `/flights/legs/${id}/checklist`, { checked }),
   liveSettings: () => request<LiveSettings>('GET', '/flights/live-settings'),
   saveLiveSettings: (s: { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number }) => request<void>('PUT', '/flights/live-settings', s),
