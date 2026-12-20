@@ -226,7 +226,6 @@ public static class PaydayEndpoints
             // Crew names go to their own encrypted, owner-only table, never into the month's JSON (plan D1, DECISIONS.md 390).
             // Adding the CSV's types leaves the text export's crew as they are.
             if (!fills) await flights.SaveCrewAsync(householdId, parsed, ct);
-            if (csv is not null) await flights.RememberTailsAsync(householdId, csv, ct);
             return Results.Ok(new { month = MonthDto(PaydayService.Input(existing), existing.ImportedUtc, c), replaces = false, fills });
         }).DisableAntiforgery();
 

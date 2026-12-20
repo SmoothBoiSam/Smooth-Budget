@@ -2641,6 +2641,9 @@ export const flightsApi = {
   tripCommute: (year: number, month: number, key: string) =>
     request<CommutePlan | undefined>('GET', `/flights/commute/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
   trip: (year: number, month: number, key: string) => request<TripInfo>('GET', `/flights/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
+  /** Sets the trip's aircraft on every leg you work (L13), in place of the schedule's or the CSV's. */
+  tripAircraft: (year: number, month: number, key: string, type: string) =>
+    request<void>('PUT', `/flights/trip/aircraft?year=${year}&month=${month}&key=${encodeURIComponent(key)}`, { type }),
   crew: () => request<CrewListItem[]>('GET', '/flights/crew'),
   crewMember: (id: string) => request<CrewDetail>('GET', `/flights/crew/${id}`),
   mergeCrew: (id: string, otherId: string) => request<CrewDetail>('POST', `/flights/crew/${id}/merge`, { otherId }),

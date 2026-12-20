@@ -1203,7 +1203,7 @@ public class LegWatch
     /// <summary>Yours: it wins until the flight leaves.</summary>
     public string? OverrideTail { get; set; }
     public string? AircraftType { get; set; }
-    /// <summary>What this plane is (L13), by its tail, as the app has learned it from your CSV schedules.</summary>
+    /// <summary>What this plane is (L13), by its tail, from the FAA registry.</summary>
     public string? TailType { get; set; }
     /// <summary>From the schedule (L8): its fleet code and block time, before any flight data.</summary>
     public string? ScheduleAircraft { get; set; }
@@ -1347,13 +1347,19 @@ public class LegTrackPoint
 /// When the hotel van leaves on one night away (L13): you find out at check-in, so it's typed after you land. Kept with how
 /// long before the next report it was, so the next stay at that hotel is prefilled with the same gap.
 /// </summary>
-/// <summary>What a plane is, by tail (L13): from the CSV's tails and types, and learned once a leg with the CSV's type leaves.</summary>
+/// <summary>
+/// What a plane is, by tail (L13): the FAA registry's model, looked up once, and the app's type for it. A failed lookup
+/// (no model) is tried again after a day.
+/// </summary>
 public class TailAircraft
 {
     public Guid Id { get; set; }
     public Guid HouseholdId { get; set; }
     public required string Tail { get; set; }
-    public required string Type { get; set; }
+    /// <summary>The registry's model ("CL-600-2C11"), or null when it couldn't be had.</summary>
+    public string? Model { get; set; }
+    /// <summary>The app's type for the model ("CRJ550"), or null for one it doesn't know.</summary>
+    public string? Type { get; set; }
     public DateTime UpdatedUtc { get; set; }
 }
 

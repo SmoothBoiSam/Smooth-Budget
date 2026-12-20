@@ -43,12 +43,11 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
     private static async Task<NowDto> NowAsync(HttpClient c) => (await c.GetFromJsonAsync<NowDto>("/api/flights/now", Json))!;
 
     [Fact]
-    public async Task My_trips_list_the_equipment_you_work_and_leave_deadheads_out()
+    public async Task My_trips_have_no_equipment_from_the_text_export()
     {
         var c = await UserAsync();
         var trips = (await c.GetFromJsonAsync<List<TripMonthDto>>("/api/flights/trips", Json))!.SelectMany(m => m.Trips).ToList();
-        Assert.All(trips, t => Assert.NotEmpty(t.Aircraft!));
-        Assert.Equal(["CR7"], trips.First(t => t.Code == "T1001").Aircraft);
+        Assert.All(trips, t => Assert.Empty(t.Aircraft!)); // its CR7 isn't a type (L13): "—" until it's known
     }
 
     [Fact]
@@ -191,56 +190,107 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         return (r.StatusCode, await r.Content.ReadFromJsonAsync<JsonElement>(Json));
     }
 
+    /// <summary>The registry's answer for a tail (L13), as if it had been looked up.</summary>
+    private async Task RegisteredAsync(Guid household, string tail, string model)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
+        db.TailAircraft.Add(new SmoothBudget.Api.Data.TailAircraft
+        {
+            Id = Guid.NewGuid(), HouseholdId = household, Tail = tail, Model = model, Type = AircraftRegistryClient.TypeOf(model), UpdatedUtc = app.Clock.GetUtcNow().UtcDateTime,
+        });
+        await db.SaveChangesAsync();
+    }
+
     [Fact]
-    public async Task The_csv_gives_each_leg_its_type_and_its_planes_are_remembered_by_tail()
+    public async Task The_csv_gives_each_leg_its_planned_type_and_the_plane_wins_once_its_tail_is_known()
     {
         var c = await UserAsync();
         const string Key = "T1001 02/04";
         var url = $"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}";
-        // The CSV says the first trip is on a CRJ550 and the second on a CRJ700; the text export only prints CR7 for both.
         var csv = string.Join("\n", PayFixtures.Csv.Split('\n').Select(l => l.StartsWith("11") ? l.Replace(",CRJ,", ",CR5,") : l.Replace(",CRJ,", ",CR7,")));
 
         Assert.Equal(HttpStatusCode.BadRequest,
             (await UploadAsync(c, string.Join("\n", csv.Split('\n').Select((l, n) => n == 0 ? l : "9" + l[1..])), "schedule.csv", confirm: false)).Status);
         var preview = await UploadAsync(c, csv, "schedule.csv", confirm: false);
-        Assert.Equal(HttpStatusCode.OK, preview.Status);
-        Assert.True(preview.Body.GetProperty("fills").GetBoolean());
-        Assert.False(preview.Body.GetProperty("replaces").GetBoolean());
+        Assert.Equal((HttpStatusCode.OK, true, false), (preview.Status, preview.Body.GetProperty("fills").GetBoolean(), preview.Body.GetProperty("replaces").GetBoolean()));
         Assert.Equal(HttpStatusCode.OK, (await UploadAsync(c, csv, "schedule.csv", confirm: true)).Status);
 
         var trip = (await c.GetFromJsonAsync<TripDto>(url, Json))!;
-        Assert.All(trip.Days.SelectMany(d => d.Legs), l => Assert.Equal("CR5", l.Aircraft));
+        Assert.All(trip.Days.SelectMany(d => d.Legs), l => Assert.Equal("CRJ550", l.Aircraft));
         Assert.NotEmpty(trip.Crew); // the text export's crew and times stay
-        var months = await c.GetFromJsonAsync<JsonElement>("/api/payday/schedule", Json);
-        Assert.Equal("text", months[0].GetProperty("source").GetString());
+        Assert.Equal("text", (await c.GetFromJsonAsync<JsonElement>("/api/payday/schedule", Json))[0].GetProperty("source").GetString());
         var mine = (await c.GetFromJsonAsync<List<TripMonthDto>>("/api/flights/trips", Json))!.SelectMany(m => m.Trips).ToList();
-        Assert.Equal(["CR5"], mine.Single(t => t.Code == "T1001").Aircraft);
-        Assert.Equal(["CR7"], mine.Single(t => t.Code == "T1002").Aircraft);
+        Assert.Equal(["CRJ550"], mine.Single(t => t.Code == "T1001").Aircraft);
+        Assert.Equal(["CRJ700"], mine.Single(t => t.Code == "T1002").Aircraft);
 
-        // The CSV's own tails are remembered as their legs' type.
+        // On the day, one leg's plane turns out to be a CRJ700 by the registry; flight data alone calls both "CRJ7".
         var household = await HouseholdAsync(c);
-        List<SmoothBudget.Api.Data.TailAircraft> Tails()
-        {
-            using var scope = app.Services.CreateScope();
-            return scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>().TailAircraft.Where(x => x.HouseholdId == household).OrderBy(x => x.Tail).ToList();
-        }
-        Assert.Equal([("N100AA", "CRJ550")], Tails().Select(x => (x.Tail, x.Type)));
-
-        // Two legs fly: one on a plane flight data calls a CRJ700, which is learned as the CSV's CRJ550; one swapped to an E175, which isn't.
+        await RegisteredAsync(household, "N701TS", "CL-600-2C10");
+        await RegisteredAsync(household, "N501TS", "CL-600-2C11");
         var day = trip.Days[1];
         var (first, second) = (day.Legs[0], day.Legs[1]);
         DateTime Out(LegDto l) => TimeZoneInfo.ConvertTimeToUtc(day.Date.ToDateTime(TimeOnly.Parse(l.Departure)), Denver);
-        await FlewAsync(household, day.Date, first, Out(first), Out(first).AddMinutes(first.BlockMinutes), tail: "N501TS", type: "CRJ7");
-        await FlewAsync(household, day.Date, second, Out(second), Out(second).AddMinutes(second.BlockMinutes), tail: "N801TS", type: "E75L");
+        await FlewAsync(household, day.Date, first, Out(first), Out(first).AddMinutes(first.BlockMinutes), tail: "N701TS", type: "CRJ7");
+        await FlewAsync(household, day.Date, second, Out(second), Out(second).AddMinutes(second.BlockMinutes), tail: "N501TS", type: "CRJ7");
         At(day.Date.Day, 23);
-        await c.GetAsync("/api/flights/next"); // the leg sync learns the planes
-        Assert.Equal([("N100AA", "CRJ550"), ("N501TS", "CRJ550")], Tails().Select(x => (x.Tail, x.Type)));
-        var flown = (await c.GetFromJsonAsync<TripDto>(url, Json))!.Days[1].Legs;
-        Assert.Equal(("CRJ550", "E175"), (flown[0].Flown!.Aircraft, flown[1].Flown!.Aircraft));
+        await c.GetAsync("/api/flights/next"); // the leg sync gives each leg its plane's type
+        var flown = (await c.GetFromJsonAsync<TripDto>(url, Json))!;
+        Assert.Equal(("CRJ700", "CRJ550"), (flown.Days[1].Legs[0].Flown!.Aircraft, flown.Days[1].Legs[1].Flown!.Aircraft));
+        // A trip with a swapped plane lists both, and nothing breaks.
+        Assert.Equal(["CRJ550", "CRJ700"], flown.Trip.Aircraft!.Order());
 
         // A new text export for the month keeps the CSV's types on the legs that are still there.
         Assert.Equal(HttpStatusCode.OK, (await UploadAsync(c, PayFixtures.Text, "schedule.txt", confirm: true)).Status);
-        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days.SelectMany(d => d.Legs), l => Assert.Equal("CR5", l.Aircraft));
+        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days[0].Legs, l => Assert.Equal("CRJ550", l.Aircraft));
+    }
+
+    [Fact]
+    public async Task You_can_set_a_trips_aircraft_until_its_planes_are_known()
+    {
+        var c = await UserAsync();
+        const string Key = "T1001 02/04";
+        var url = $"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}";
+        var put = (string? type, string key) => c.PutAsJsonAsync($"/api/flights/trip/aircraft?year=2027&month=2&key={Uri.EscapeDataString(key)}", new TripAircraftRequest(type), Json);
+        Assert.Equal(HttpStatusCode.BadRequest, (await put("A320", Key)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await put("CRJ900", Key)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await put(null, Key)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await put("CRJ550", "nope")).StatusCode);
+
+        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days.SelectMany(d => d.Legs), l => Assert.Null(l.Aircraft));
+        Assert.Equal(HttpStatusCode.NoContent, (await put("550", Key)).StatusCode);
+        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days.SelectMany(d => d.Legs), l => Assert.Equal("CRJ550", l.Aircraft));
+        var mine = (await c.GetFromJsonAsync<List<TripMonthDto>>("/api/flights/trips", Json))!.SelectMany(m => m.Trips).ToList();
+        Assert.Equal(["CRJ550"], mine.Single(t => t.Code == "T1001").Aircraft);
+        Assert.Empty(mine.Single(t => t.Code == "T1002").Aircraft!);
+
+        // A new text export keeps it; setting it again changes it.
+        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(c, PayFixtures.Text, "schedule.txt", confirm: true)).Status);
+        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days.SelectMany(d => d.Legs), l => Assert.Equal("CRJ550", l.Aircraft));
+        Assert.Equal(HttpStatusCode.NoContent, (await put("CRJ700", Key)).StatusCode);
+        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days.SelectMany(d => d.Legs), l => Assert.Equal("CRJ700", l.Aircraft));
+    }
+
+    [Theory]
+    [InlineData("<td data-label=\"Model\">CL-600-2C11         </td><td data-label=\"Model\">CF34-8C5B1</td>", "CL-600-2C11", "CRJ550")]
+    [InlineData("<td data-label=\"Model\">CL-600-2C10</td>", "CL-600-2C10", "CRJ700")]
+    [InlineData("<td data-label=\"Model\">CL-600-2B19</td>", "CL-600-2B19", "CRJ200")]
+    [InlineData("<td data-label=\"Model\">ERJ 170-200 LR</td>", "ERJ 170-200 LR", "E175")]
+    [InlineData("<td data-label=\"Model\">737-800</td>", "737-800", null)]
+    [InlineData("<p>No aircraft found</p>", null, null)]
+    public async Task The_registry_page_gives_the_planes_model_and_type(string page, string? model, string? type)
+    {
+        var http = new HttpClient(new PageHandler(page));
+        var client = new AircraftRegistryClient(http, new AircraftRegistryOptions());
+        var found = await client.ModelAsync("N501TS", default);
+        Assert.Equal((model, type), (found, AircraftRegistryClient.TypeOf(found)));
+        Assert.Null(await client.ModelAsync("C-GABC", default)); // only US tails are asked about
+    }
+
+    private sealed class PageHandler(string page) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(page) });
     }
 
     [Fact]

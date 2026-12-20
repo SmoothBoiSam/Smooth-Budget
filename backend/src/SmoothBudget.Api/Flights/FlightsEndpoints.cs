@@ -1,4 +1,5 @@
 using SmoothBudget.Api.Auth;
+using SmoothBudget.Core.Flights;
 
 namespace SmoothBudget.Api.Flights;
 
@@ -99,6 +100,15 @@ public static class FlightsEndpoints
         // A trip's key has spaces and slashes ("N1459 11/06"), so it goes in the query.
         g.MapGet("/trip", async (int year, int month, string key, HttpContext ctx, FlightsService f, CancellationToken ct) =>
             await f.TripAsync(ctx.User.HouseholdId(), year, month, key, ct) is { } t ? Results.Ok(t) : Results.NotFound());
+
+        // The trip's aircraft (L13): set on every leg you work, in place of the schedule's or the CSV's.
+        g.MapPut("/trip/aircraft", async (int year, int month, string key, TripAircraftRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
+            await f.SetTripAircraftAsync(ctx.User.HouseholdId(), year, month, key, req.Type, ct) switch
+            {
+                null => Results.NotFound(),
+                false => Results.ValidationProblem(new Dictionary<string, string[]> { ["type"] = [$"Pick one of {string.Join(", ", ServicePlanner.AircraftTypes)}."] }),
+                _ => Results.NoContent(),
+            });
 
         g.MapGet("/crew", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.CrewAsync(ctx.User.HouseholdId(), ct)));
 

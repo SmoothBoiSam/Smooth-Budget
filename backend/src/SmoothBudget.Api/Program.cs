@@ -126,6 +126,13 @@ builder.Services.AddHttpClient<SmoothBudget.Api.Flights.HotelLookupClient>((sp, 
     http.Timeout = TimeSpan.FromSeconds(10);
     http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
 });
+// Aircraft types (L13): the FAA's public registry, by tail number, from the server, with a generic app name.
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.AircraftRegistryOptions>();
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AircraftRegistryClient>((sp, http) =>
+{
+    http.Timeout = TimeSpan.FromSeconds(10);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
+});
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightStatsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.CrewReviewService>();
 builder.Services.AddScoped<SmoothBudget.Api.Life.ITaskSource, SmoothBudget.Api.Flights.CrewReviewTaskSource>();

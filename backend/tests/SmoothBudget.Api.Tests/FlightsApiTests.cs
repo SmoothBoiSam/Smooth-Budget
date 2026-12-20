@@ -67,7 +67,7 @@ public class FlightsApiTests(TestApp app) : IClassFixture<TestApp>
         var t = (await TripAsync(c, "T1001 02/04"))!;
         var day1 = t.Days[0];
         Assert.Equal(("12:15", "21:45", 510), (day1.Report, day1.Release, day1.DutyMinutes));
-        Assert.Equal(("1101", "N100AA", 40, "CR7"), (day1.Legs[0].Flight, day1.Legs[0].Tail, day1.Legs[0].TurnMinutes, day1.Legs[0].Aircraft));
+        Assert.Equal(("1101", "N100AA", 40, (string?)null), (day1.Legs[0].Flight, day1.Legs[0].Tail, day1.Legs[0].TurnMinutes, day1.Legs[0].Aircraft)); // no type from the text (L13)
         Assert.InRange(day1.Legs[0].Miles!.Value, 70, 76);
         Assert.Equal(("YQR", "Test Hotel One", 615), (day1.Overnight!.Airport, day1.Overnight.Hotel, day1.Overnight.LayoverMinutes));
         Assert.Equal(("PIR", (string?)null), (t.Days[1].Overnight!.Airport, t.Days[1].Overnight!.Hotel));
@@ -164,7 +164,7 @@ public class FlightsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(4, s.DaysAway);
         Assert.Equal(14 * 60 + 51, s.BlockMinutes);
         Assert.Equal("DEN", s.Airports[0].Code); // landed there the most
-        Assert.Equal(("CR7", 10), (s.Aircraft[0].Label, s.Aircraft[0].Count));
+        Assert.Empty(s.Aircraft); // the text export gives no types (L13)
         Assert.Equal(["PIR", "RAP", "YQR"], s.OvernightCities.Select(x => x.Label).Order());
         Assert.Equal(("1103", "DEN", "YQR"), (s.Longest!.Flight, s.Longest.Origin, s.Longest.Destination));
         Assert.True(s.Miles > 2000);

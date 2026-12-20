@@ -90,7 +90,7 @@ public sealed partial class FlightLiveService(
                 w.RonNextOutUtc is { } n ? FlightWatchService.Local(n, to).ToString("ddd HH:mm", CultureInfo.InvariantCulture) : null,
                 (IReadOnlyList<string>?)s?.RonChecklist ?? FlightWatchService.DefaultChecklist, w.RonChecked);
 
-        var aircraft = FlightWatchService.Aircraft(w) ?? w.AircraftType ?? w.ScheduleAircraft;
+        var aircraft = FlightWatchService.Aircraft(w);
         var arr = FlightWatchService.ArrivalUtc(w, home);
         var times = new LegTimesDto(
             w.ActualOutUtc ?? w.EstimatedOutUtc ?? dep, w.ActualOutUtc is not null ? "actual" : w.EstimatedOutUtc is not null ? "expected" : "posted",

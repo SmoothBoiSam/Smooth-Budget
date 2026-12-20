@@ -33,10 +33,12 @@ public static class DemoPay
         foreach (var (startDay, n) in (startDays ?? [3, 10, 18, 25]).Select((d, i) => (d, i + 1)))
         {
             var start = new DateOnly(year, month, startDay);
+            // Planned types as if from the CSV or your choice (L13); the second trip has none yet, to show "—".
+            var type = n switch { 1 or 3 => "CRJ550", 2 => null, _ => "CRJ700" };
             var days = Trip.Select(d =>
             {
                 var legs = d.Legs.Select((l, i) => new ScheduleLeg(i + 1, $"9{n}{l.Flight}", l.Org, l.Dest, TimeOnly.Parse(l.Dep), TimeOnly.Parse(l.Arr), l.Block, l.Credit, false,
-                    Tail: $"N9{(n + d.Offset + (i >= 2 ? 1 : 0)) % 6}{n}DM", Aircraft: "CR7",
+                    Tail: $"N9{(n + d.Offset + (i >= 2 ? 1 : 0)) % 6}{n}DM", Aircraft: type, OwnType: type is not null,
                     TurnMinutes: i + 1 < d.Legs.Length ? (int)(TimeOnly.Parse(d.Legs[i + 1].Dep) - TimeOnly.Parse(l.Arr)).TotalMinutes : null)).ToList();
                 var legCredit = legs.Sum(l => l.CreditMinutes);
                 return new DutyDay(start.AddDays(d.Offset), d.Report, d.Release, legs.Sum(l => l.BlockMinutes), legCredit, CreditRules.DayCredit(legCredit, d.Duty, rules), d.Duty, legs,

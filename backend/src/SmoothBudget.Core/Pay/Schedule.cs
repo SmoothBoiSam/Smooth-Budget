@@ -8,8 +8,9 @@ namespace SmoothBudget.Core.Pay;
 /// <param name="Flight">The flight number, or a code such as CDT for a credit-only row.</param>
 /// <param name="Tail">The planned tail from the schedule (it can change on the day).</param>
 /// <param name="TurnMinutes">The time on the ground before the next leg, as printed.</param>
-/// <param name="Aircraft">The aircraft type: the CSV's A/C Type, or the fleet in the text export's header (CR7).</param>
-/// <param name="OwnType">The type is this leg's own, from the CSV (L13), not the month's fleet: only then can it tell a CRJ550 from a CRJ700.</param>
+/// <param name="Aircraft">The planned aircraft type: the CSV's A/C Type, or the one you set for the trip (L13). The text export's
+/// header code (CR7) isn't a type and is never read as one; older saved months may still carry it, without OwnType.</param>
+/// <param name="OwnType">The type is this leg's own (the CSV's or yours), not an older import's header code.</param>
 public record ScheduleLeg(
     int Seq, string Flight, string Origin, string Destination, TimeOnly Departure, TimeOnly Arrival,
     int BlockMinutes, int CreditMinutes, bool Deadhead, string? Tail = null, int? TurnMinutes = null, string? Aircraft = null, bool OwnType = false)
@@ -149,7 +150,7 @@ public static class CreditRules
 
 /// <summary>
 /// The SkedPlus+ detailed text export (SPEC 5.2): the month, non-flying entries, pairings, duty days and legs, with each
-/// leg's planned tail, turn and the fleet, and each overnight's hotel and layover. Crew names are read from the Crew
+/// leg's planned tail and turn, and each overnight's hotel and layover. Crew names are read from the Crew
 /// Members list (the owner's choice, plan D1, DECISIONS.md 390), without their employee numbers, and without you: the
 /// header's name is used only to leave you out and is never kept, and its number is never read.
 /// </summary>
@@ -173,7 +174,7 @@ public static partial class ScheduleTextParser
         var legs = new List<ScheduleLeg>();
         int[]? columns = null;
         var inCrew = false;
-        string? you = null, fleet = null;
+        string? you = null;
         var crew = new Dictionary<string, List<CrewSeat>>();
         string? lastKey = null;
 
@@ -214,12 +215,9 @@ public static partial class ScheduleTextParser
 
             if (year is null && MonthHeader().Match(line) is { Success: true } mh)
             {
-                // "000000 First Last   DEN CR7 FA   Month Year": the fleet for every leg, and your name only to leave you out of the crew.
-                if (HeaderLine().Match(line) is { Success: true } hh)
-                {
-                    you = CrewNames.Normal(hh.Groups[1].Value);
-                    fleet = hh.Groups[2].Value;
-                }
+                // "000000 First Last   DEN CR7 FA   Month Year": your name, only to leave you out of the crew. The CR7 there is
+                // not the aircraft type (L13), so it isn't read.
+                if (HeaderLine().Match(line) is { Success: true } hh) you = CrewNames.Normal(hh.Groups[1].Value);
                 month = DateTime.ParseExact(mh.Groups[1].Value, "MMMM", CultureInfo.InvariantCulture).Month;
                 year = int.Parse(mh.Groups[2].Value, CultureInfo.InvariantCulture);
                 continue;
@@ -265,7 +263,7 @@ public static partial class ScheduleTextParser
 
             if (dayDate is { } date && LegRow().IsMatch(line) && columns is not null)
             {
-                legs.Add(Leg(line, columns) with { Aircraft = fleet });
+                legs.Add(Leg(line, columns));
                 continue;
             }
 

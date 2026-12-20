@@ -58,6 +58,8 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const hm = (m: number) => `${Math.floor(m / 60)}:${pad(Math.abs(m % 60))}`
 /** The schedule's fleet code as people say it. */
 const aircraftName = typeName
+/** The types you can set a trip to before its planes are known (L13), as the server takes them. */
+const AIRCRAFT_TYPES = ['CRJ200', 'CRJ550', 'CRJ700', 'E175']
 const monthName = (y: number, m: number) => new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const dayRange = (first: string, last: string) => (first === last ? shortDay(first) : `${shortDay(first)} – ${shortDay(last)}`)
 const spotOf = (a: { lat: number | null; lon: number | null }): Spot | null => (a.lat != null && a.lon != null ? { lat: a.lat, lon: a.lon } : null)
@@ -487,7 +489,8 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
  * flights it separates (DECISIONS.md 405); not under the last row, where there's no line.
  */
 function LegRow({ leg, highlight = false, last = false }: { leg: FlightLeg; highlight?: boolean; last?: boolean }) {
-  const type = aircraftName(leg.aircraft)
+  // The plane's type once its tail is known (L13), else the planned one.
+  const type = aircraftName(leg.flown?.aircraft ?? leg.aircraft)
   const f = leg.flown
   const tail = f?.tail ?? leg.tail
   return (
@@ -560,6 +563,17 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   useEffect(() => {
     void load()
   }, [load])
+  const [picking, setPicking] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const pick = (type: string) => {
+    setSaving(true)
+    flightsApi
+      .tripAircraft(year, month, tripKey, type)
+      .then(load)
+      .then(() => setPicking(false))
+      .catch(fail)
+      .finally(() => setSaving(false))
+  }
 
   if (!trip)
     return (
@@ -585,8 +599,14 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   })
   const missing = trip.airports.filter((a) => !spotOf(a)).map((a) => a.code)
   const p = trip.pay
-  // What you're flying (L13): flight data's type where it has followed a leg, else the schedule's; deadheads left out.
-  const equipment = [...new Set(trip.days.flatMap((d) => d.legs.filter((l) => !l.deadhead).map((l) => aircraftName(l.flown?.aircraft ?? l.aircraft)).filter((x): x is string => !!x)))]
+  // What you're flying (L13): each leg's plane where its tail is known, else its planned type; deadheads left out. A trip
+  // with a swapped plane lists both.
+  const working = trip.days.flatMap((d) => d.legs.filter((l) => !l.deadhead))
+  const equipment = [...new Set(working.map((l) => aircraftName(l.flown?.aircraft ?? l.aircraft)).filter((x): x is string => !!x))]
+  // Until a tail is known, you can set the trip's type yourself; after that the planes say what it is.
+  const canPick = !working.some((l) => l.flown?.tail)
+  const planned = [...new Set(working.map((l) => l.aircraft))]
+  const current = planned.length === 1 ? planned[0] : null
 
   return (
     <Page>
@@ -604,8 +624,28 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
         {/* Pay after taxes in place of block (DECISIONS.md 405), when the trip has pay. */}
         {p ? <Tile label="Pay" value={wholeDollars(p.afterTaxCents)} /> : <Tile label="Block" value={hm(trip.blockMinutes)} />}
         <Tile label={t.days === 1 ? 'Day' : 'Days'} value={String(t.days)} />
-        <Tile label="Aircraft" value={equipment.length > 0 ? equipment.join(', ') : '—'} />
+        {canPick ? (
+          <button type="button" aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-center">
+            <Tile label="Aircraft ▾" value={equipment.length > 0 ? equipment.join(', ') : '—'} />
+          </button>
+        ) : (
+          <Tile label="Aircraft" value={equipment.length > 0 ? equipment.join(', ') : '—'} />
+        )}
       </section>
+      {picking && canPick && (
+        // A temporary type for the trip (L13) until its tails are known; then each plane's FAA registry entry decides.
+        <section className="neu mt-2 rounded-2xl px-4 py-3">
+          <p className="text-xs font-semibold">What plane is this trip on?</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {AIRCRAFT_TYPES.map((type) => (
+              <button key={type} type="button" disabled={saving} aria-pressed={current === type} onClick={() => pick(type)} className={current === type ? smallBtnOn : smallBtn}>
+                {aircraftName(type)}
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 text-[11px] text-ink-soft">For now. Once a flight&apos;s tail number is assigned, its plane&apos;s registered type takes over.</p>
+        </section>
+      )}
 
       {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} />}
 

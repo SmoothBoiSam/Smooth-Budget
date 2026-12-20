@@ -53,6 +53,7 @@ public sealed record FlightsHomeDto(
     int Overnights, int Crew, CommutePlanDto? Commute = null);
 public sealed record FlightSettingsRequest(int? LeaveMinutes);
 public sealed record FollowRequest(bool On);
+public sealed record TripAircraftRequest(string? Type);
 /// <param name="Tags">From your latest review of them.</param>
 /// <param name="Rating">Your latest rating of them.</param>
 public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int Trips, DateOnly? Last, DateOnly? Next, IReadOnlyList<string> Tags, int? Rating);
@@ -111,11 +112,25 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         return TimeZoneInfo.ConvertTimeFromUtc(clock.GetUtcNow().UtcDateTime, zone);
     }
 
-    public static TripSummaryDto Summary(FlownTrip t, DateTime now) => new(
+    /// <param name="planes">Each watched leg's plane type from the FAA registry (L13), by day, flight and origin.</param>
+    public static TripSummaryDto Summary(FlownTrip t, DateTime now, IReadOnlyDictionary<(DateOnly, string, string), string>? planes = null) => new(
         t.Year, t.Month, t.Pairing.Key, t.Pairing.Code, t.Pairing.Start, t.End, t.FirstDay, t.LastDay, t.Pairing.Days.Count,
         t.Pairing.Days.Sum(d => d.Legs.Count(l => l.Flight.All(char.IsAsciiDigit))), t.Nights.Select(n => n.Airport).ToList(), t.Pairing.CreditMinutes,
         now < t.Pairing.Start ? "upcoming" : now <= t.End ? "now" : "done", t.Dropped,
-        t.Pairing.Days.SelectMany(d => d.Legs).Where(l => !l.Deadhead && !string.IsNullOrWhiteSpace(l.Aircraft)).Select(l => l.Aircraft!.Trim()).Distinct().ToList());
+        t.Pairing.Days.SelectMany(d => d.Legs.Where(l => !l.Deadhead).Select(l => LegType(d.Date, l, planes))).OfType<string>().Distinct().ToList());
+
+    /// <summary>
+    /// A schedule leg's type (L13, DECISIONS.md 437): its plane's, from the FAA registry once the tail is known; else its own
+    /// planned type (your choice for the trip, or the CSV's); never the text export's fleet code, which means something else.
+    /// </summary>
+    public static string? LegType(DateOnly date, ScheduleLeg l, IReadOnlyDictionary<(DateOnly, string, string), string>? planes) =>
+        planes?.GetValueOrDefault((date, l.Flight, l.Origin.ToUpperInvariant())) ?? (l.OwnType ? ServicePlanner.AircraftName(l.Aircraft) : null);
+
+    /// <summary>Each of your watched legs whose plane the FAA registry has given a type (L13).</summary>
+    public async Task<Dictionary<(DateOnly, string, string), string>> PlanesAsync(Guid householdId, CancellationToken ct) =>
+        (await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && !w.Personal && w.TailType != null)
+            .Select(w => new { w.Date, w.Flight, w.Origin, w.TailType }).ToListAsync(ct))
+        .DistinctBy(w => (w.Date, w.Flight, w.Origin)).ToDictionary(w => (w.Date, w.Flight, w.Origin), w => w.TailType!);
 
     /// <summary>
     /// Friends Trips (L13): everyone who shares their trips with you, by name, each with their trips that haven't ended yet,
@@ -194,7 +209,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         string? leaveBy = plan?.Out?.LeaveBy
             ?? (next is not null && settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", CultureInfo.InvariantCulture) : null);
         var crew = await db.CrewMembers.CountAsync(c => c.HouseholdId == householdId, ct);
-        return new FlightsHomeDto(trips.Count > 0, current is null ? null : Summary(current, now), today, next is null ? null : Summary(next, now), minutes, leaveBy,
+        var planes = await PlanesAsync(householdId, ct);
+        return new FlightsHomeDto(trips.Count > 0, current is null ? null : Summary(current, now, planes), today, next is null ? null : Summary(next, now, planes), minutes, leaveBy,
             settings?.LeaveMinutes, overnights.Count, crew, plan);
     }
 
@@ -214,8 +230,9 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     public async Task<List<TripMonthDto>> MonthsAsync(Guid householdId, CancellationToken ct)
     {
         var now = await NowLocalAsync(householdId, ct);
+        var planes = await PlanesAsync(householdId, ct);
         return (await TripsAsync(householdId, ct)).GroupBy(t => (t.Year, t.Month)).OrderByDescending(g => g.Key.Year * 12 + g.Key.Month)
-            .Select(g => new TripMonthDto(g.Key.Year, g.Key.Month, g.Select(t => Summary(t, now)).ToList())).ToList();
+            .Select(g => new TripMonthDto(g.Key.Year, g.Key.Month, g.Select(t => Summary(t, now, planes)).ToList())).ToList();
     }
 
     public async Task<TripDto?> TripAsync(Guid householdId, int year, int month, string key, CancellationToken ct)
@@ -238,7 +255,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
 
         var airports = t.Pairing.Days.SelectMany(d => d.Legs).SelectMany(l => new[] { l.Origin, l.Destination })
             .Select(a => a.ToUpperInvariant()).Distinct().Select(Where).ToList();
-        return new TripDto(Summary(t, now), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, t, trips, ct),
+        return new TripDto(Summary(t, now, await PlanesAsync(householdId, ct)), t.Pairing.BlockMinutes, t.Pairing.TafbMinutes, days, await CrewOnAsync(householdId, t, trips, ct),
             new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, livePairing.TafbMinutes, c.Rules.PerDiemCentsPerHour,
                 PayEngine.AfterTax(tp, c.Rules.Lines, c.Model, c.Stubs.Select(x => x.Stub).MaxBy(x => x.PayDate), c.Profile.FlatNetPercent),
                 c.Model is null ? c.Profile.FlatNetPercent : null, tp.TotalCents != scheduled.TotalCents, scheduled.TotalCents, tp.HoldingCents, livePairing.CreditMinutes),
@@ -257,14 +274,14 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         return rows.ToDictionary(w => (w.Date, w.Flight, w.Origin), w =>
         {
             var d = FlightLiveService.Dto(w, s, home);
-            return new LegFlownDto(w.Id, d.Tail, d.TailFrom, d.ActualOut, d.ActualIn, d.Ron?.State, w.AircraftType is null && w.TailType is null ? null : d.Aircraft);
+            return new LegFlownDto(w.Id, d.Tail, d.TailFrom, d.ActualOut, d.ActualIn, d.Ron?.State, d.Aircraft);
         });
     }
 
     private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights, Dictionary<(DateOnly, string, string), LegFlownDto> flown)
     {
         var legs = d.Legs.Select(l => new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
-            l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.Aircraft,
+            l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.OwnType ? ServicePlanner.AircraftName(l.Aircraft) : null,
             l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination),
             flown.GetValueOrDefault((d.Date, l.Flight, l.Origin.ToUpperInvariant())))).ToList();
         OvernightRefDto? night = null;
@@ -281,17 +298,31 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     /// you've flown with before by its keyed hash, or added, sealed. Nothing here is logged.
     /// </summary>
     /// <summary>
-    /// The CSV's planned tails, each as its leg's type (L13): the airline's own record, so it replaces what the app had
-    /// learned about that plane.
+    /// Sets the aircraft for every leg you work on a trip (L13), as that leg's own planned type, until its planes are known
+    /// from the FAA registry: saved in the month's schedule, so a new text export keeps it, and a later CSV for the month
+    /// replaces it. Its legs' live rows take the type now.
     /// </summary>
-    public async Task RememberTailsAsync(Guid householdId, ParsedSchedule csv, CancellationToken ct)
+    /// <returns>Null when the trip isn't found; false when the type isn't one you can set.</returns>
+    public async Task<bool?> SetTripAircraftAsync(Guid householdId, int year, int month, string key, string? type, CancellationToken ct)
     {
-        var tails = await db.TailAircraft.Where(x => x.HouseholdId == householdId).ToListAsync(ct);
-        var now = clock.GetUtcNow().UtcDateTime;
-        foreach (var l in csv.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs))
-            if (l.OwnType && !l.Deadhead && l.Tail is { Length: > 0 } tail && ServicePlanner.AircraftName(l.Aircraft) is { } type && ServicePlanner.AircraftTypes.Contains(type))
-                FlightWatchService.Remember(db, tails, householdId, tail.Trim().ToUpperInvariant(), type, now, replace: true);
+        type = ServicePlanner.AircraftName(type);
+        if (type is null || !ServicePlanner.AircraftTypes.Contains(type)) return false;
+        var m = await db.ScheduleMonths.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Year == year && x.Month == month, ct);
+        if (m is null) return null;
+        var parsed = PaydayService.Input(m).Schedule;
+        if (parsed.Pairings.FirstOrDefault(p => p.Key == key) is not { } pairing) return null;
+        var set = pairing with
+        {
+            Days = pairing.Days.Select(d => d with { Legs = d.Legs.Select(l => l.Deadhead ? l : l with { Aircraft = type, OwnType = true }).ToList() }).ToList(),
+        };
+        m.Json = System.Text.Json.JsonSerializer.Serialize(parsed with { Pairings = parsed.Pairings.Select(p => p.Key == key ? set : p).ToList() }, PaydayService.Json);
+        var legs = set.Days.SelectMany(d => d.Legs.Select(l => (d.Date, Leg: l))).ToList();
+        var (first, last) = (set.Days[0].Date, set.Days[^1].Date);
+        foreach (var w in await db.LegWatches.Where(w => w.HouseholdId == householdId && !w.Personal && w.Date >= first && w.Date <= last).ToListAsync(ct))
+            if (legs.Any(x => x.Date == w.Date && !x.Leg.Deadhead && x.Leg.Flight == w.Flight && x.Leg.Origin.Equals(w.Origin, StringComparison.OrdinalIgnoreCase)))
+                w.ScheduleAircraft = type;
         await db.SaveChangesAsync(ct);
+        return true;
     }
 
     public async Task SaveCrewAsync(Guid householdId, ParsedSchedule parsed, CancellationToken ct)

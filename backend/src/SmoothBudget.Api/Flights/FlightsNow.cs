@@ -57,6 +57,7 @@ public sealed partial class FlightsService
     public async Task<NowDto> NowAsync(Guid householdId, CancellationToken ct)
     {
         var trips = (await TripsAsync(householdId, ct)).Where(t => !t.Dropped).ToList();
+        var planes = await PlanesAsync(householdId, ct);
         var now = await NowLocalAsync(householdId, ct);
         var zone = await HomeZoneAsync(householdId, ct);
         var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
@@ -67,14 +68,14 @@ public sealed partial class FlightsService
             var days = current.Pairing.Days;
             var flown = await FlownAsync(householdId, current.FirstDay, current.LastDay, ct);
             if (days.FirstOrDefault(d => Window(d) is var w && w.Report <= now && now <= w.Release) is { } on)
-                return new NowDto("work", Summary(current, now), Day(current, on, overnights, flown), null, null, null, null, null);
+                return new NowDto("work", Summary(current, now, planes), Day(current, on, overnights, flown), null, null, null, null, null);
             var before = days.LastOrDefault(d => Window(d).Release < now);
             var after = days.FirstOrDefault(d => Window(d).Report > now);
             if (before is not null && after is not null)
             {
                 var report = Window(after).Report;
                 var night = await NightAsync(householdId, current, before, report, zone, overnights, ct);
-                return new NowDto("layover", Summary(current, now), Day(current, before, overnights, flown), (int)Math.Ceiling((report - now).TotalMinutes),
+                return new NowDto("layover", Summary(current, now, planes), Day(current, before, overnights, flown), (int)Math.Ceiling((report - now).TotalMinutes),
                     null, null, night, null, Utc(report, zone));
             }
         }
@@ -89,7 +90,7 @@ public sealed partial class FlightsService
             var done = trip is null ? null : new NowDoneDto(
                 last.Pairing.Days.Sum(d => d.Legs.Count(l => !l.Deadhead)), last.Pairing.BlockMinutes, last.Pairing.CreditMinutes, last.Pairing.TafbMinutes,
                 last.Nights.Count(), trip.Pay?.TotalCents, trip.Pay?.AfterTaxCents, trip.Pay?.FlatNetPercent);
-            return new NowDto("done", Summary(last, now), null, null, null, plan?.Home is null ? null : plan, null, done);
+            return new NowDto("done", Summary(last, now, planes), null, null, null, plan?.Home is null ? null : plan, null, done);
         }
         if (next is null) return new NowDto("off", null, null, null, null, null, null, null);
 
@@ -99,9 +100,9 @@ public sealed partial class FlightsService
         var out_ = await commute.PlanAsync(householdId, next.Pairing, ct);
         var leaveBy = out_?.Out?.LeaveBy
                       ?? (settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
-        if (!startsSoon) return new NowDto("off", Summary(next, now), null, minutes, leaveBy, out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
+        if (!startsSoon) return new NowDto("off", Summary(next, now, planes), null, minutes, leaveBy, out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
         var first = next.Pairing.Days[0];
-        return new NowDto("commute", Summary(next, now), Day(next, first, overnights, await FlownAsync(householdId, first.Date, first.Date, ct)), minutes, leaveBy,
+        return new NowDto("commute", Summary(next, now, planes), Day(next, first, overnights, await FlownAsync(householdId, first.Date, first.Date, ct)), minutes, leaveBy,
             out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
     }
 

@@ -426,6 +426,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
             e.Property(x => x.Tail).HasMaxLength(12);
+            e.Property(x => x.Model).HasMaxLength(40);
             e.Property(x => x.Type).HasMaxLength(12);
             e.HasIndex(x => new { x.HouseholdId, x.Tail }).IsUnique();
         });

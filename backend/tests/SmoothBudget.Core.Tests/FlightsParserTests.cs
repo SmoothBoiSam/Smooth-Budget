@@ -13,16 +13,17 @@ public class FlightsParserTests
     private static readonly PayRules Rules = PayRules.Default;
 
     [Fact]
-    public void The_text_export_gives_each_leg_its_tail_turn_and_fleet_and_each_overnight_its_hotel()
+    public void The_text_export_gives_each_leg_its_tail_and_turn_and_each_overnight_its_hotel()
     {
         var s = ScheduleTextParser.Parse(PayFixtures.Text, Rules);
         var day1 = s.Pairings[0].Days[0];
-        Assert.Equal(("N100AA", 40, "CR7"), (day1.Legs[0].Tail, day1.Legs[0].TurnMinutes, day1.Legs[0].Aircraft));
+        Assert.Equal(("N100AA", 40), (day1.Legs[0].Tail, day1.Legs[0].TurnMinutes));
         Assert.Equal(((string?)"N100AA", (int?)null), (day1.Legs[2].Tail, day1.Legs[2].TurnMinutes));
         Assert.Null(s.Pairings[0].Days[1].Legs[0].Tail);
         Assert.Equal(("Test Hotel One", 615), (day1.Hotel, day1.LayoverMinutes));
         Assert.Null(s.Pairings[0].Days[1].Hotel); // none printed
-        Assert.All(s.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.Equal("CR7", l.Aircraft));
+        // The header's CR7 isn't the aircraft type (L13): no leg gets one from the text export.
+        Assert.All(s.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.Equal((null, false), (l.Aircraft, l.OwnType)));
     }
 
     [Fact]
@@ -65,7 +66,7 @@ public class FlightsParserTests
     public void The_csv_gives_the_text_export_each_legs_own_type_and_nothing_else()
     {
         var text = ScheduleTextParser.Parse(PayFixtures.Text, Rules);
-        Assert.All(text.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.False(l.OwnType)); // the month's fleet, CR7
+        Assert.All(text.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.False(l.OwnType)); // no type from the text
         var csv = ScheduleCsvParser.Parse(PayFixtures.Csv.Replace(",CRJ,", ",CR5,"), Rules, ScheduleCsvParser.FindZone);
         Assert.All(csv.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.True(l.OwnType));
 
@@ -76,7 +77,7 @@ public class FlightsParserTests
         Assert.Equal(text.CreditMinutes, filled.CreditMinutes); // the text's times and credit stay
         Assert.Equal(text.Pairings.Select(p => p.Key), filled.Pairings.Select(p => p.Key));
 
-        // A month's fleet is never taken as a leg's own type.
+        // A leg without its own type gives nothing.
         Assert.Equal(0, csv.WithAircraftFrom(text).Matched);
     }
 

@@ -15,7 +15,8 @@ namespace SmoothBudget.Api.Flights;
 /// plane is with you. A tail change and a plane running 15 minutes or more later than before send a push.
 /// </summary>
 public sealed class FlightWatchService(
-    AppDbContext db, TimeProvider clock, FlightsService flights, AeroApiClient api, FlightDataOptions options, NotificationService notes, FlightDataMeter meter)
+    AppDbContext db, TimeProvider clock, FlightsService flights, AeroApiClient api, FlightDataOptions options, NotificationService notes, FlightDataMeter meter,
+    AircraftRegistryClient registry)
 {
     public const int DaysAhead = 3;
     /// <summary>How far ahead the service lists scheduled flights; a leg further out waits.</summary>
@@ -47,23 +48,42 @@ public sealed class FlightWatchService(
         : (w.PlannedTail, "schedule");
 
     /// <summary>
-    /// The leg's type (L13): flight data's, unless it calls a CRJ550 a CRJ700; then what the app knows the plane is, else
-    /// the schedule's.
+    /// The leg's type (L13, DECISIONS.md 437): the plane's, from the FAA registry by its tail; else flight data's, unless it
+    /// says CRJ700 (it can't tell a CRJ550 from one); else your choice for the trip or the CSV's; else not known yet.
     /// </summary>
-    public static string? Aircraft(LegWatch w) => ServicePlanner.LegAircraft(w.AircraftType, w.TailType ?? w.ScheduleAircraft);
+    public static string? Aircraft(LegWatch w) => ServicePlanner.AircraftName(w.TailType) ?? ServicePlanner.LegAircraft(w.AircraftType, w.ScheduleAircraft);
 
-    /// <summary>Remembers a plane's type by tail (L13). Learned from a flight only when nothing is known; the CSV's own tails replace it.</summary>
-    public static void Remember(AppDbContext db, List<TailAircraft> tails, Guid householdId, string tail, string type, DateTime now, bool replace)
+    /// <summary>How many new tails one run looks up in the registry, and how long a failed lookup waits.</summary>
+    public const int RegistryLookupsPerRun = 5;
+    public static readonly TimeSpan RegistryRetry = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// Looks up the planes on your legs that the app doesn't know yet in the FAA registry (L13), a few a run, and gives each
+    /// leg its plane's type.
+    /// </summary>
+    public async Task PlaneTypesAsync(Guid householdId, List<LegWatch> legs, CancellationToken ct)
     {
-        if (tail.Length > 12) return;
-        if (tails.FirstOrDefault(x => x.Tail == tail) is { } known)
+        var now = clock.GetUtcNow().UtcDateTime;
+        var known = await db.TailAircraft.Where(x => x.HouseholdId == householdId).ToListAsync(ct);
+        var wanted = legs.Select(w => Tail(w).Tail).OfType<string>().Where(AircraftRegistryClient.IsUs).Distinct()
+            .Where(t => known.FirstOrDefault(x => x.Tail == t) is not { } k || (k.Model is null && now - k.UpdatedUtc >= RegistryRetry))
+            .Take(RegistryLookupsPerRun).ToList();
+        foreach (var tail in wanted)
         {
-            if (replace && known.Type != type) (known.Type, known.UpdatedUtc) = (type, now);
-            return;
+            string? model;
+            try { model = await registry.ModelAsync(tail, ct); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { model = null; }
+            var row = known.FirstOrDefault(x => x.Tail == tail);
+            if (row is null)
+            {
+                row = new TailAircraft { Id = Guid.NewGuid(), HouseholdId = householdId, Tail = tail };
+                db.TailAircraft.Add(row);
+                known.Add(row);
+            }
+            (row.Model, row.Type, row.UpdatedUtc) = (model, AircraftRegistryClient.TypeOf(model), now);
         }
-        var row = new TailAircraft { Id = Guid.NewGuid(), HouseholdId = householdId, Tail = tail, Type = type, UpdatedUtc = now };
-        db.TailAircraft.Add(row);
-        tails.Add(row);
+        foreach (var w in legs) w.TailType = Tail(w).Tail is { } t ? known.FirstOrDefault(x => x.Tail == t)?.Type : null;
+        await db.SaveChangesAsync(ct);
     }
 
     public static DateTime DepartureUtc(LegWatch w, TimeZoneInfo home) =>
@@ -93,8 +113,6 @@ public sealed class FlightWatchService(
         var today = DateOnly.FromDateTime(Local(now, home));
         DateOnly from = today.AddDays(-1), to = today.AddDays(DaysAhead);
         var wanted = new List<LegWatch>();
-        // Legs whose type is their own, from the CSV (L13): a plane that flies one is remembered as that type.
-        var picked = new Dictionary<(DateOnly, string, string), string>();
         foreach (var t in (await flights.TripsAsync(householdId, ct)).Where(t => !t.Dropped && t.LastDay >= from && t.FirstDay <= to))
         {
             var baseAirport = t.Pairing.Days.SelectMany(d => d.Legs).FirstOrDefault()?.Origin.ToUpperInvariant();
@@ -105,14 +123,12 @@ public sealed class FlightWatchService(
                 for (var i = 0; i < legs.Count; i++)
                 {
                     var l = legs[i];
-                    if (l.OwnType && !l.Deadhead && ServicePlanner.AircraftName(l.Aircraft) is { } own && ServicePlanner.AircraftTypes.Contains(own))
-                        picked[(d.Date, l.Flight, l.Origin.ToUpperInvariant())] = own;
                     wanted.Add(new LegWatch
                     {
                         HouseholdId = householdId, Date = d.Date, Seq = l.Seq, Flight = l.Flight, Origin = l.Origin.ToUpperInvariant(),
                         Destination = l.Destination.ToUpperInvariant(), Departure = l.Departure, Arrival = l.Arrival, Deadhead = l.Deadhead,
                         LastOfDay = i == legs.Count - 1, EndsAtBase = l.Destination.Equals(baseAirport, StringComparison.OrdinalIgnoreCase),
-                        ReportUtc = report, PlannedTail = Norm(l.Tail), ScheduleAircraft = l.Aircraft?.Trim() is { Length: > 0 and <= 12 } ac ? ac : null,
+                        ReportUtc = report, PlannedTail = Norm(l.Tail), ScheduleAircraft = l.OwnType && l.Aircraft?.Trim() is { Length: > 0 and <= 12 } ac ? ac : null,
                         BlockMinutes = l.BlockMinutes > 0 ? l.BlockMinutes : null,
                     });
                 }
@@ -147,14 +163,9 @@ public sealed class FlightWatchService(
             db.LegWatches.Remove(gone);
             have.Remove(gone);
         }
-        var tails = await db.TailAircraft.Where(x => x.HouseholdId == householdId).ToListAsync(ct);
-        foreach (var e in have.Where(e => !e.Personal))
-        {
-            var tail = Tail(e).Tail;
-            if (tail is not null && e.ActualOutUtc is not null && picked.TryGetValue((e.Date, e.Flight, e.Origin), out var pick) && ServicePlanner.Fits(e.AircraftType, pick))
-                Remember(db, tails, householdId, tail, pick, now, replace: false);
-            e.TailType = e.Deadhead || tail is null ? null : tails.FirstOrDefault(x => x.Tail == tail)?.Type;
-        }
+        // Each leg's plane, as the FAA registry has it (L13): a tail's type is looked up by the background run.
+        var tails = await db.TailAircraft.AsNoTracking().Where(x => x.HouseholdId == householdId).ToListAsync(ct);
+        foreach (var e in have) e.TailType = Tail(e).Tail is { } tail ? tails.FirstOrDefault(x => x.Tail == tail)?.Type : null;
         await db.SaveChangesAsync(ct);
         return have.OrderBy(w => w.Date).ThenBy(w => w.Seq).ToList();
     }
@@ -188,6 +199,7 @@ public sealed class FlightWatchService(
             await RonReminderAsync(w, settings, ct);
             await db.SaveChangesAsync(ct);
         }
+        await PlaneTypesAsync(householdId, legs, ct);
         return checkedCount;
     }
 

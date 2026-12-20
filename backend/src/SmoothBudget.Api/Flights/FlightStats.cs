@@ -49,6 +49,8 @@ public sealed class FlightStatsService(FlightsService flights, AppDbContext db)
                 .Where(l => l.Flight.Length > 0 && l.Flight.All(char.IsAsciiDigit) && In(d.Date) && Landed(d.Date, l))
                 .Select(l => (Trip: t, Day: d, Leg: l, Miles: Airports.Miles(l.Origin, l.Destination)))))
             .ToList();
+        // Each leg's plane, by the FAA registry where it was watched; else its own planned type (L13).
+        var planes = await flights.PlanesAsync(householdId, ct);
         // A duty day once it's released.
         var days = trips.SelectMany(t => t.Pairing.Days
             .Where(d => d.Legs.Count > 0 && In(d.Date) && (d.Date < today || now.TimeOfDay >= d.Release.ToTimeSpan()))
@@ -99,7 +101,7 @@ public sealed class FlightStatsService(FlightsService flights, AppDbContext db)
         return new StatsDto(range, from, today, legs.Select(x => (x.Trip.Year, x.Trip.Month, x.Trip.Pairing.Key)).Distinct().Count(),
             legs.Count(x => !x.Leg.Deadhead), legs.Count(x => x.Leg.Deadhead), legs.Where(x => !x.Leg.Deadhead).Sum(x => x.Leg.BlockMinutes), Credit(days),
             days.Count, away.Count, legs.Sum(x => x.Miles ?? 0), months,
-            Top(legs.Select(x => x.Leg.Aircraft).OfType<string>()), Top(legs.Select(x => x.Leg.Tail).OfType<string>()), airports,
+            Top(legs.Select(x => FlightsService.LegType(x.Day.Date, x.Leg, planes)).OfType<string>()), Top(legs.Select(x => x.Leg.Tail).OfType<string>()), airports,
             Top(nights.Select(n => n.Airport)), Top(nights.Where(n => n.Hotel.Length > 0).Select(n => $"{n.Hotel} · {n.Airport}")),
             routes.Take(10).ToList(),
             flown.Count == 0 ? null : Ref(flown.MaxBy(x => x.Miles)), flown.Count == 0 ? null : Ref(flown.MinBy(x => x.Miles)),
