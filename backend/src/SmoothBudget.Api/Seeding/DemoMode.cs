@@ -118,6 +118,8 @@ public static class DemoMode
         await db.FriendFollows.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.PersonalFlights.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.VanTimes.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.TripAircraft.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
+        await db.TailAircraft.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.OvernightPlaces.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.Overnights.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);
         await db.LegWatches.Where(x => x.HouseholdId == id).ExecuteDeleteAsync(ct);

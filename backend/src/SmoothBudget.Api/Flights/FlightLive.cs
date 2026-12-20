@@ -35,7 +35,8 @@ public sealed record NextFlightDto(
     LegLiveDto? Leg, IReadOnlyList<LegLiveDto> Later, AirportDto? From, AirportDto? To, AirportDto? InboundFrom, IReadOnlyList<ConditionsDto> Conditions,
     FlightDataStatusDto Data);
 /// <summary>The brief version on a trip's leg rows: the plane and the times as flown.</summary>
-public sealed record LegFlownDto(Guid Id, string? Tail, string? TailFrom, string? Out, string? In, string? Ron);
+/// <param name="Aircraft">The type flight data says is flying it (a schedule's CRJ550 kept over its CRJ700), when it's known.</param>
+public sealed record LegFlownDto(Guid Id, string? Tail, string? TailFrom, string? Out, string? In, string? Ron, string? Aircraft = null);
 public sealed record LiveSettingsDto(string? OperatorCode, IReadOnlyList<string> RonChecklist, int RonAfterHour, FlightDataStatusDto Data);
 public sealed record LiveSettingsRequest(string? OperatorCode, IReadOnlyList<string>? RonChecklist, int? RonAfterHour);
 public sealed record TailRequest(string? Tail);
@@ -89,7 +90,7 @@ public sealed partial class FlightLiveService(
                 w.RonNextOutUtc is { } n ? FlightWatchService.Local(n, to).ToString("ddd HH:mm", CultureInfo.InvariantCulture) : null,
                 (IReadOnlyList<string>?)s?.RonChecklist ?? FlightWatchService.DefaultChecklist, w.RonChecked);
 
-        var aircraft = SmoothBudget.Core.Flights.ServicePlanner.LegAircraft(w.AircraftType, w.ScheduleAircraft) ?? w.AircraftType ?? w.ScheduleAircraft;
+        var aircraft = FlightWatchService.Aircraft(w) ?? w.AircraftType ?? w.ScheduleAircraft;
         var arr = FlightWatchService.ArrivalUtc(w, home);
         var times = new LegTimesDto(
             w.ActualOutUtc ?? w.EstimatedOutUtc ?? dep, w.ActualOutUtc is not null ? "actual" : w.EstimatedOutUtc is not null ? "expected" : "posted",

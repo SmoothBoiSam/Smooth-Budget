@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using SmoothBudget.Api.Data;
 using SmoothBudget.Api.Notifications;
+using SmoothBudget.Core.Flights;
 using SmoothBudget.Core.Pay;
 
 namespace SmoothBudget.Api.Flights;
@@ -45,6 +46,26 @@ public sealed class FlightWatchService(
         : w.OverrideTail is { } kept ? (kept, "yours")
         : (w.PlannedTail, "schedule");
 
+    /// <summary>
+    /// The leg's type (L13): flight data's, unless it calls a CRJ550 a CRJ700; then what you've told the app the plane is,
+    /// else your pick for the trip, else the schedule's.
+    /// </summary>
+    public static string? Aircraft(LegWatch w) => ServicePlanner.LegAircraft(w.AircraftType, w.TailType ?? w.ScheduleAircraft);
+
+    /// <summary>Remembers a plane's type by tail (L13). Learned on its own only when nothing is known; your own pick replaces it.</summary>
+    public static void Remember(AppDbContext db, List<TailAircraft> tails, Guid householdId, string tail, string type, DateTime now, bool replace)
+    {
+        if (tail.Length > 12) return;
+        if (tails.FirstOrDefault(x => x.Tail == tail) is { } known)
+        {
+            if (replace && known.Type != type) (known.Type, known.UpdatedUtc) = (type, now);
+            return;
+        }
+        var row = new TailAircraft { Id = Guid.NewGuid(), HouseholdId = householdId, Tail = tail, Type = type, UpdatedUtc = now };
+        db.TailAircraft.Add(row);
+        tails.Add(row);
+    }
+
     public static DateTime DepartureUtc(LegWatch w, TimeZoneInfo home) =>
         w.ScheduledOutUtc ?? ToUtc(w.Date.ToDateTime(w.Departure), Zone(w.OriginZone, home));
 
@@ -72,6 +93,8 @@ public sealed class FlightWatchService(
         var today = DateOnly.FromDateTime(Local(now, home));
         DateOnly from = today.AddDays(-1), to = today.AddDays(DaysAhead);
         var wanted = new List<LegWatch>();
+        // The legs of trips you picked a type for (L13): a plane that flies one is remembered as that type.
+        var picked = new Dictionary<(DateOnly, string, string), string>();
         foreach (var t in (await flights.TripsAsync(householdId, ct)).Where(t => !t.Dropped && t.LastDay >= from && t.FirstDay <= to))
         {
             var baseAirport = t.Pairing.Days.SelectMany(d => d.Legs).FirstOrDefault()?.Origin.ToUpperInvariant();
@@ -82,6 +105,7 @@ public sealed class FlightWatchService(
                 for (var i = 0; i < legs.Count; i++)
                 {
                     var l = legs[i];
+                    if (t.AircraftChoice is { } pick && !l.Deadhead) picked[(d.Date, l.Flight, l.Origin.ToUpperInvariant())] = pick;
                     wanted.Add(new LegWatch
                     {
                         HouseholdId = householdId, Date = d.Date, Seq = l.Seq, Flight = l.Flight, Origin = l.Origin.ToUpperInvariant(),
@@ -121,6 +145,14 @@ public sealed class FlightWatchService(
         {
             db.LegWatches.Remove(gone);
             have.Remove(gone);
+        }
+        var tails = await db.TailAircraft.Where(x => x.HouseholdId == householdId).ToListAsync(ct);
+        foreach (var e in have.Where(e => !e.Personal))
+        {
+            var tail = Tail(e).Tail;
+            if (tail is not null && e.ActualOutUtc is not null && picked.TryGetValue((e.Date, e.Flight, e.Origin), out var pick) && ServicePlanner.Fits(e.AircraftType, pick))
+                Remember(db, tails, householdId, tail, pick, now, replace: false);
+            e.TailType = e.Deadhead || tail is null ? null : tails.FirstOrDefault(x => x.Tail == tail)?.Type;
         }
         await db.SaveChangesAsync(ct);
         return have.OrderBy(w => w.Date).ThenBy(w => w.Seq).ToList();

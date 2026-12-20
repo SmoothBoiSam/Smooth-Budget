@@ -2206,7 +2206,7 @@ export type FlightLeg = {
   /** Where live flight data followed this leg (L7): the plane and the times as flown. */
   flown?: LegFlown | null
 }
-export type LegFlown = { id: string; tail: string | null; tailFrom: string | null; out: string | null; in: string | null; ron: RonState | null }
+export type LegFlown = { id: string; tail: string | null; tailFrom: string | null; out: string | null; in: string | null; ron: RonState | null; aircraft?: string | null }
 export type RonState = 'yes' | 'no' | 'likely'
 export type InboundInfo = {
   flight: string | null
@@ -2468,6 +2468,10 @@ export type TripInfo = {
   crew: TripCrewMember[]
   pay: TripPayInfo | null
   airports: AirportInfo[]
+  /** The type you picked for the trip (L13), or null for the schedule's. */
+  aircraftChoice?: string | null
+  /** The schedule's type for the legs you work, for the picker. */
+  scheduleAircraft?: string | null
 }
 export type TripMonth = { year: number; month: number; trips: TripSummary[] }
 /**
@@ -2641,6 +2645,9 @@ export const flightsApi = {
   tripCommute: (year: number, month: number, key: string) =>
     request<CommutePlan | undefined>('GET', `/flights/commute/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
   trip: (year: number, month: number, key: string) => request<TripInfo>('GET', `/flights/trip?year=${year}&month=${month}&key=${encodeURIComponent(key)}`),
+  /** Your pick of the trip's aircraft (L13); null goes back to the schedule's. */
+  tripAircraft: (year: number, month: number, key: string, type: string | null) =>
+    request<void>('PUT', `/flights/trip/aircraft?year=${year}&month=${month}&key=${encodeURIComponent(key)}`, { type }),
   crew: () => request<CrewListItem[]>('GET', '/flights/crew'),
   crewMember: (id: string) => request<CrewDetail>('GET', `/flights/crew/${id}`),
   mergeCrew: (id: string, otherId: string) => request<CrewDetail>('POST', `/flights/crew/${id}/merge`, { otherId }),

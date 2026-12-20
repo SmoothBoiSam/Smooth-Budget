@@ -115,6 +115,16 @@ public static class ServicePlanner
         return live is null || (live == "CRJ700" && planned == "CRJ550") ? planned : live;
     }
 
+    /// <summary>The types you can pick for a trip (L13).</summary>
+    public static readonly string[] AircraftTypes = ["CRJ200", "CRJ550", "CRJ700", "CRJ900", "E175"];
+
+    /// <summary>
+    /// Whether flight data's type agrees with the type you picked (L13): none yet, or the same plane once a CRJ700 that's
+    /// really a CRJ550 is allowed for. A tail is only remembered as your pick when it does.
+    /// </summary>
+    public static bool Fits(string? flightData, string pick) =>
+        AircraftName(flightData) is null || LegAircraft(flightData, pick) == AircraftName(pick);
+
     /// <summary>Wifi isn't expected on the CRJ200 (plan 5.4); the rules file can say otherwise per type. Null when the type isn't known.</summary>
     public static bool? Wifi(string? aircraft, ServicePartner? partner) =>
         aircraft is null ? null : partner?.Aircraft?.FirstOrDefault(a => AircraftName(a.Type) == aircraft)?.Wifi ?? aircraft != "CRJ200";

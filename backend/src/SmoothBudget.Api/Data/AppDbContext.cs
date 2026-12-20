@@ -62,6 +62,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TransitTimetable> TransitTimetables => Set<TransitTimetable>();
     public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
     public DbSet<VanTime> VanTimes => Set<VanTime>();
+    public DbSet<TripAircraft> TripAircraft => Set<TripAircraft>();
+    public DbSet<TailAircraft> TailAircraft => Set<TailAircraft>();
     public DbSet<LegTrackPoint> LegTrackPoints => Set<LegTrackPoint>();
     public DbSet<PersonalFlight> PersonalFlights => Set<PersonalFlight>();
     public DbSet<FriendFollow> FriendFollows => Set<FriendFollow>();
@@ -349,7 +351,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         b.Entity<LegWatch>(e =>
         {
             e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
-            foreach (var p in new[] { "Flight", "PlannedTail", "LiveTail", "TailFrom", "OverrideTail", "AircraftType", "ScheduleAircraft", "InboundIdent", "RonNextFlight", "Ident" })
+            foreach (var p in new[] { "Flight", "PlannedTail", "LiveTail", "TailFrom", "OverrideTail", "AircraftType", "TailType", "ScheduleAircraft", "InboundIdent", "RonNextFlight", "Ident" })
                 e.Property(p).HasMaxLength(12);
             foreach (var p in new[] { "Origin", "Destination", "InboundOrigin" })
                 e.Property(p).HasMaxLength(4);
@@ -420,6 +422,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.HasOne<LegWatch>().WithMany().HasForeignKey(x => x.LegWatchId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.LegWatchId, x.SeenUtc }).IsUnique();
+        });
+        b.Entity<TripAircraft>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.PairingKey).HasMaxLength(40);
+            e.Property(x => x.Type).HasMaxLength(12);
+            e.HasIndex(x => new { x.HouseholdId, x.Year, x.Month, x.PairingKey }).IsUnique();
+        });
+        b.Entity<TailAircraft>(e =>
+        {
+            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Tail).HasMaxLength(12);
+            e.Property(x => x.Type).HasMaxLength(12);
+            e.HasIndex(x => new { x.HouseholdId, x.Tail }).IsUnique();
         });
         b.Entity<VanTime>(e =>
         {

@@ -58,6 +58,8 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const hm = (m: number) => `${Math.floor(m / 60)}:${pad(Math.abs(m % 60))}`
 /** The schedule's fleet code as people say it. */
 const aircraftName = typeName
+/** The types you can pick for a trip (L13), as the server takes them. */
+const AIRCRAFT_TYPES = ['CRJ200', 'CRJ550', 'CRJ700', 'CRJ900', 'E175']
 const monthName = (y: number, m: number) => new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const dayRange = (first: string, last: string) => (first === last ? shortDay(first) : `${shortDay(first)} – ${shortDay(last)}`)
 const spotOf = (a: { lat: number | null; lon: number | null }): Spot | null => (a.lat != null && a.lon != null ? { lat: a.lat, lon: a.lon } : null)
@@ -560,6 +562,17 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   useEffect(() => {
     void load()
   }, [load])
+  const [picking, setPicking] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const pick = (type: string | null) => {
+    setSaving(true)
+    flightsApi
+      .tripAircraft(year, month, tripKey, type)
+      .then(load)
+      .then(() => setPicking(false))
+      .catch(fail)
+      .finally(() => setSaving(false))
+  }
 
   if (!trip)
     return (
@@ -585,6 +598,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   })
   const missing = trip.airports.filter((a) => !spotOf(a)).map((a) => a.code)
   const p = trip.pay
+  // What you're flying (L13): flight data's type where it has followed a leg, else the schedule's; deadheads left out.
+  const equipment = [...new Set(trip.days.flatMap((d) => d.legs.filter((l) => !l.deadhead).map((l) => aircraftName(l.flown?.aircraft ?? l.aircraft)).filter((x): x is string => !!x)))]
 
   return (
     <Page>
@@ -598,12 +613,36 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
       </div>
 
       <section className="mt-5 grid grid-cols-4 gap-2 text-center">
-        <Tile label="Credit" value={hm(t.creditMinutes)} />
+        <Tile label="Credit" value={hm(p?.creditMinutes ?? t.creditMinutes)} />
         {/* Pay after taxes in place of block (DECISIONS.md 405), when the trip has pay. */}
         {p ? <Tile label="Pay" value={wholeDollars(p.afterTaxCents)} /> : <Tile label="Block" value={hm(trip.blockMinutes)} />}
-        <Tile label="Away" value={hm(trip.tafbMinutes)} />
-        <Tile label="Flights" value={String(t.legs)} />
+        <Tile label={t.days === 1 ? 'Day' : 'Days'} value={String(t.days)} />
+        <button type="button" aria-expanded={picking} onClick={() => setPicking((v) => !v)} className="text-center">
+          <Tile label="Aircraft ▾" value={equipment.length > 0 ? equipment.join(', ') : '—'} />
+        </button>
       </section>
+      {picking && (
+        // Your pick for the trip (L13): the schedule prints only the fleet, so a CRJ550 trip reads as a CRJ700.
+        <section className="neu mt-2 rounded-2xl px-4 py-3">
+          <p className="text-xs font-semibold">What plane is this trip on?</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {AIRCRAFT_TYPES.map((type) => {
+              const on = (trip.aircraftChoice ?? aircraftName(trip.scheduleAircraft ?? null)) === type
+              return (
+                <button key={type} type="button" disabled={saving} aria-pressed={on} onClick={() => pick(type)} className={on ? smallBtnOn : smallBtn}>
+                  {type}
+                </button>
+              )
+            })}
+            {trip.aircraftChoice && (
+              <button type="button" disabled={saving} onClick={() => pick(null)} className={smallBtn}>
+                As scheduled{trip.scheduleAircraft ? ` (${aircraftName(trip.scheduleAircraft)})` : ''}
+              </button>
+            )}
+          </div>
+          <p className="mt-2 text-[11px] text-ink-soft">Each plane that flies it is remembered by tail number, so it shows right on later trips too.</p>
+        </section>
+      )}
 
       {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} />}
 

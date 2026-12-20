@@ -139,6 +139,15 @@ public class FlightLiveTests
     public void The_leg_type_comes_from_flight_data_then_the_schedule(string? live, string? schedule, string? want) =>
         Assert.Equal(want, ServicePlanner.LegAircraft(live, schedule));
 
+    [Theory]
+    [InlineData("CRJ7", "CRJ550", true)] // a CRJ550 shows up as a CRJ700 in flight data
+    [InlineData("CRJ7", "CRJ700", true)]
+    [InlineData(null, "CRJ550", true)]
+    [InlineData("E75L", "CRJ550", false)] // swapped: not the plane you picked
+    [InlineData("CRJ9", "CRJ700", false)]
+    public void A_plane_is_remembered_as_your_pick_only_when_flight_data_agrees(string? live, string pick, bool fits) =>
+        Assert.Equal(fits, ServicePlanner.Fits(live, pick));
+
     [Fact]
     public void Short_time_drops_the_least_needed_items_first_and_keeps_the_must_dos()
     {
