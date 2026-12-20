@@ -100,15 +100,6 @@ public static class FlightsEndpoints
         g.MapGet("/trip", async (int year, int month, string key, HttpContext ctx, FlightsService f, CancellationToken ct) =>
             await f.TripAsync(ctx.User.HouseholdId(), year, month, key, ct) is { } t ? Results.Ok(t) : Results.NotFound());
 
-        // Your pick of the trip's aircraft (L13); an empty type goes back to the schedule's.
-        g.MapPut("/trip/aircraft", async (int year, int month, string key, TripAircraftRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
-            await f.SetTripAircraftAsync(ctx.User.HouseholdId(), year, month, key, req.Type, ct) switch
-            {
-                null => Results.NotFound(),
-                false => Results.ValidationProblem(new Dictionary<string, string[]> { ["type"] = [$"Pick one of {string.Join(", ", SmoothBudget.Core.Flights.ServicePlanner.AircraftTypes)}."] }),
-                _ => Results.NoContent(),
-            });
-
         g.MapGet("/crew", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.CrewAsync(ctx.User.HouseholdId(), ct)));
 
         g.MapGet("/crew/{id:guid}", async (Guid id, HttpContext ctx, FlightsService f, CancellationToken ct) =>

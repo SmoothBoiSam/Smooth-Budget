@@ -179,56 +179,68 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         return w.Id;
     }
 
+    /// <summary>Uploads a schedule file for the month, previewing first; the preview's answer.</summary>
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> UploadAsync(HttpClient c, string text, string name, bool confirm)
+    {
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes(text));
+        file.Headers.ContentType = new MediaTypeHeaderValue(name.EndsWith(".csv") ? "text/csv" : "text/plain");
+        form.Add(file, "file", name);
+        form.Add(new StringContent(confirm ? "true" : "false"), "confirm");
+        var r = await c.PostAsync("/api/payday/schedule", form);
+        return (r.StatusCode, await r.Content.ReadFromJsonAsync<JsonElement>(Json));
+    }
+
     [Fact]
-    public async Task A_trip_you_say_is_a_CRJ550_shows_it_and_its_planes_are_remembered_by_tail()
+    public async Task The_csv_gives_each_leg_its_type_and_its_planes_are_remembered_by_tail()
     {
         var c = await UserAsync();
         const string Key = "T1001 02/04";
         var url = $"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}";
-        var put = (string? type) => c.PutAsJsonAsync($"/api/flights/trip/aircraft?year=2027&month=2&key={Uri.EscapeDataString(Key)}", new TripAircraftRequest(type), Json);
-        Assert.Equal(HttpStatusCode.BadRequest, (await put("A320")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,
-            (await c.PutAsJsonAsync("/api/flights/trip/aircraft?year=2027&month=2&key=nope", new TripAircraftRequest("CRJ550"), Json)).StatusCode);
+        // The CSV says the first trip is on a CRJ550 and the second on a CRJ700; the text export only prints CR7 for both.
+        var csv = string.Join("\n", PayFixtures.Csv.Split('\n').Select(l => l.StartsWith("11") ? l.Replace(",CRJ,", ",CR5,") : l.Replace(",CRJ,", ",CR7,")));
 
-        var before = (await c.GetFromJsonAsync<TripDto>(url, Json))!;
-        Assert.Null(before.AircraftChoice);
-        Assert.Equal("CR7", before.ScheduleAircraft);
-        Assert.Equal(HttpStatusCode.NoContent, (await put("crj550")).StatusCode);
-        var picked = (await c.GetFromJsonAsync<TripDto>(url, Json))!;
-        Assert.Equal(("CRJ550", "CR7"), (picked.AircraftChoice, picked.ScheduleAircraft));
-        Assert.All(picked.Days.SelectMany(d => d.Legs).Where(l => !l.Deadhead), l => Assert.Equal("CRJ550", l.Aircraft));
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await UploadAsync(c, string.Join("\n", csv.Split('\n').Select((l, n) => n == 0 ? l : "9" + l[1..])), "schedule.csv", confirm: false)).Status);
+        var preview = await UploadAsync(c, csv, "schedule.csv", confirm: false);
+        Assert.Equal(HttpStatusCode.OK, preview.Status);
+        Assert.True(preview.Body.GetProperty("fills").GetBoolean());
+        Assert.False(preview.Body.GetProperty("replaces").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(c, csv, "schedule.csv", confirm: true)).Status);
+
+        var trip = (await c.GetFromJsonAsync<TripDto>(url, Json))!;
+        Assert.All(trip.Days.SelectMany(d => d.Legs), l => Assert.Equal("CR5", l.Aircraft));
+        Assert.NotEmpty(trip.Crew); // the text export's crew and times stay
+        var months = await c.GetFromJsonAsync<JsonElement>("/api/payday/schedule", Json);
+        Assert.Equal("text", months[0].GetProperty("source").GetString());
         var mine = (await c.GetFromJsonAsync<List<TripMonthDto>>("/api/flights/trips", Json))!.SelectMany(m => m.Trips).ToList();
-        Assert.Equal(["CRJ550"], mine.Single(t => t.Code == "T1001").Aircraft);
-        Assert.Equal(["CR7"], mine.First(t => t.Code == "T1002").Aircraft);
+        Assert.Equal(["CR5"], mine.Single(t => t.Code == "T1001").Aircraft);
+        Assert.Equal(["CR7"], mine.Single(t => t.Code == "T1002").Aircraft);
 
-        // Two legs fly: one on a plane flight data calls a CRJ700, which is remembered as the CRJ550; one swapped to an E175, which isn't.
-        var day = picked.Days[0];
-        var (first, second) = (day.Legs[0], day.Legs[1]);
+        // The CSV's own tails are remembered as their legs' type.
         var household = await HouseholdAsync(c);
+        List<SmoothBudget.Api.Data.TailAircraft> Tails()
+        {
+            using var scope = app.Services.CreateScope();
+            return scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>().TailAircraft.Where(x => x.HouseholdId == household).OrderBy(x => x.Tail).ToList();
+        }
+        Assert.Equal([("N100AA", "CRJ550")], Tails().Select(x => (x.Tail, x.Type)));
+
+        // Two legs fly: one on a plane flight data calls a CRJ700, which is learned as the CSV's CRJ550; one swapped to an E175, which isn't.
+        var day = trip.Days[1];
+        var (first, second) = (day.Legs[0], day.Legs[1]);
         DateTime Out(LegDto l) => TimeZoneInfo.ConvertTimeToUtc(day.Date.ToDateTime(TimeOnly.Parse(l.Departure)), Denver);
         await FlewAsync(household, day.Date, first, Out(first), Out(first).AddMinutes(first.BlockMinutes), tail: "N501TS", type: "CRJ7");
         await FlewAsync(household, day.Date, second, Out(second), Out(second).AddMinutes(second.BlockMinutes), tail: "N801TS", type: "E75L");
         At(day.Date.Day, 23);
         await c.GetAsync("/api/flights/next"); // the leg sync learns the planes
-        using (var scope = app.Services.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
-            var tails = db.TailAircraft.Where(x => x.HouseholdId == household).ToList();
-            Assert.Equal(("N501TS", "CRJ550"), (Assert.Single(tails).Tail, tails[0].Type));
-        }
-        var flown = (await c.GetFromJsonAsync<TripDto>(url, Json))!.Days[0].Legs;
+        Assert.Equal([("N100AA", "CRJ550"), ("N501TS", "CRJ550")], Tails().Select(x => (x.Tail, x.Type)));
+        var flown = (await c.GetFromJsonAsync<TripDto>(url, Json))!.Days[1].Legs;
         Assert.Equal(("CRJ550", "E175"), (flown[0].Flown!.Aircraft, flown[1].Flown!.Aircraft));
 
-        // Back to the schedule's: the trip reads CR7 again, but the plane that flew it is still the CRJ550 it is.
-        Assert.Equal(HttpStatusCode.NoContent, (await put(null)).StatusCode);
-        var cleared = (await c.GetFromJsonAsync<TripDto>(url, Json))!;
-        Assert.Null(cleared.AircraftChoice);
-        Assert.Equal("CR7", cleared.Days[0].Legs[0].Aircraft);
-        Assert.Equal("CRJ550", cleared.Days[0].Legs[0].Flown!.Aircraft);
-
-        // Your pick replaces what was known: the same trip set to a CRJ700 makes that plane a CRJ700.
-        Assert.Equal(HttpStatusCode.NoContent, (await put("CRJ700")).StatusCode);
-        Assert.Equal("CRJ700", (await c.GetFromJsonAsync<TripDto>(url, Json))!.Days[0].Legs[0].Flown!.Aircraft);
+        // A new text export for the month keeps the CSV's types on the legs that are still there.
+        Assert.Equal(HttpStatusCode.OK, (await UploadAsync(c, PayFixtures.Text, "schedule.txt", confirm: true)).Status);
+        Assert.All((await c.GetFromJsonAsync<TripDto>(url, Json))!.Days.SelectMany(d => d.Legs), l => Assert.Equal("CR5", l.Aircraft));
     }
 
     [Fact]
@@ -308,11 +320,12 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         var trip = (await alex.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString("T1001 02/04")}", Json))!;
         var leg = trip.Days[0].Legs[0];
         var outUtc = TimeZoneInfo.ConvertTimeToUtc(trip.Days[0].Date.ToDateTime(TimeOnly.Parse(leg.Departure)), Denver);
-        await FlewAsync(await HouseholdAsync(alex), trip.Days[0].Date, leg, outUtc, outUtc.AddMinutes(leg.BlockMinutes));
+        var alexHousehold = await HouseholdAsync(alex);
+        await FlewAsync(alexHousehold, trip.Days[0].Date, leg, outUtc, outUtc.AddMinutes(leg.BlockMinutes));
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
-            var w = db.LegWatches.Single(x => x.Flight == leg.Flight && x.Date == trip.Days[0].Date);
+            var w = db.LegWatches.Single(x => x.HouseholdId == alexHousehold && x.Flight == leg.Flight && x.Date == trip.Days[0].Date);
             (w.ActualOnUtc, w.ActualInUtc) = (null, null);
             await db.SaveChangesAsync();
         }

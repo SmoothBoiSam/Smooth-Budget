@@ -2789,42 +2789,6 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("TransitTimetables");
                 });
 
-            modelBuilder.Entity("SmoothBudget.Api.Data.TripAircraft", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("HouseholdId")
-                        .HasColumnType("uuid");
-
-                    b.Property<int>("Month")
-                        .HasColumnType("integer");
-
-                    b.Property<string>("PairingKey")
-                        .IsRequired()
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
-
-                    b.Property<string>("Type")
-                        .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)");
-
-                    b.Property<DateTime>("UpdatedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<int>("Year")
-                        .HasColumnType("integer");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("HouseholdId", "Year", "Month", "PairingKey")
-                        .IsUnique();
-
-                    b.ToTable("TripAircraft");
-                });
-
             modelBuilder.Entity("SmoothBudget.Api.Data.TripCrewSeat", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3562,15 +3526,6 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Navigation("Friend");
 
                     b.Navigation("TransferAccount");
-                });
-
-            modelBuilder.Entity("SmoothBudget.Api.Data.TripAircraft", b =>
-                {
-                    b.HasOne("SmoothBudget.Api.Data.Household", null)
-                        .WithMany()
-                        .HasForeignKey("HouseholdId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.TripCrewSeat", b =>

@@ -62,6 +62,25 @@ public class FlightsParserTests
     }
 
     [Fact]
+    public void The_csv_gives_the_text_export_each_legs_own_type_and_nothing_else()
+    {
+        var text = ScheduleTextParser.Parse(PayFixtures.Text, Rules);
+        Assert.All(text.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.False(l.OwnType)); // the month's fleet, CR7
+        var csv = ScheduleCsvParser.Parse(PayFixtures.Csv.Replace(",CRJ,", ",CR5,"), Rules, ScheduleCsvParser.FindZone);
+        Assert.All(csv.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs), l => Assert.True(l.OwnType));
+
+        var (filled, matched) = text.WithAircraftFrom(csv);
+        Assert.Equal(14, matched); // every row of the CSV
+        var legs = filled.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs).Where(l => l.Flight.All(char.IsAsciiDigit)).ToList();
+        Assert.All(legs, l => Assert.Equal(("CR5", true), (l.Aircraft, l.OwnType)));
+        Assert.Equal(text.CreditMinutes, filled.CreditMinutes); // the text's times and credit stay
+        Assert.Equal(text.Pairings.Select(p => p.Key), filled.Pairings.Select(p => p.Key));
+
+        // A month's fleet is never taken as a leg's own type.
+        Assert.Equal(0, csv.WithAircraftFrom(text).Matched);
+    }
+
+    [Fact]
     public void The_csv_gives_tails_types_and_crew_leaving_out_the_attendant_on_every_leg()
     {
         var s = ScheduleCsvParser.Parse(PayFixtures.Csv, Rules, ScheduleCsvParser.FindZone);

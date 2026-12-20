@@ -9,9 +9,10 @@ namespace SmoothBudget.Core.Pay;
 /// <param name="Tail">The planned tail from the schedule (it can change on the day).</param>
 /// <param name="TurnMinutes">The time on the ground before the next leg, as printed.</param>
 /// <param name="Aircraft">The aircraft type: the CSV's A/C Type, or the fleet in the text export's header (CR7).</param>
+/// <param name="OwnType">The type is this leg's own, from the CSV (L13), not the month's fleet: only then can it tell a CRJ550 from a CRJ700.</param>
 public record ScheduleLeg(
     int Seq, string Flight, string Origin, string Destination, TimeOnly Departure, TimeOnly Arrival,
-    int BlockMinutes, int CreditMinutes, bool Deadhead, string? Tail = null, int? TurnMinutes = null, string? Aircraft = null)
+    int BlockMinutes, int CreditMinutes, bool Deadhead, string? Tail = null, int? TurnMinutes = null, string? Aircraft = null, bool OwnType = false)
 {
     /// <summary>A real flight number (not a code like CDT) that isn't a deadhead: it earns boarding pay (SPEC 5.2).</summary>
     public bool IsRevenue => !Deadhead && Flight.Length > 0 && Flight.All(char.IsAsciiDigit);
@@ -55,6 +56,32 @@ public record ParsedSchedule(
     /// </summary>
     [JsonIgnore]
     public IReadOnlyList<TripCrew> Crew { get; init; } = [];
+
+    /// <summary>
+    /// This schedule with each leg's aircraft type (and planned tail, where this has none) taken from another export of the
+    /// same month (L13): the CSV, for its A/C Type per leg. A leg is matched by flight number and origin on its day, or the
+    /// day either side (a leg after midnight). Only a leg's own type is taken (OwnType), never a month's fleet. Everything
+    /// else, the times, credit and crew, stays this one's.
+    /// </summary>
+    /// <returns>The schedule, and how many of its legs matched.</returns>
+    public (ParsedSchedule Schedule, int Matched) WithAircraftFrom(ParsedSchedule other)
+    {
+        var byLeg = new Dictionary<(DateOnly, string, string), ScheduleLeg>();
+        foreach (var d in other.Pairings.SelectMany(p => p.Days))
+            foreach (var l in d.Legs.Where(l => l.OwnType && !string.IsNullOrWhiteSpace(l.Aircraft)))
+                byLeg.TryAdd((d.Date, l.Flight, l.Origin.ToUpperInvariant()), l);
+        var matched = 0;
+        ScheduleLeg Fill(DateOnly date, ScheduleLeg l)
+        {
+            var key = l.Origin.ToUpperInvariant();
+            if (!byLeg.TryGetValue((date, l.Flight, key), out var o) && !byLeg.TryGetValue((date.AddDays(1), l.Flight, key), out o)
+                && !byLeg.TryGetValue((date.AddDays(-1), l.Flight, key), out o)) return l;
+            matched++;
+            return l with { Aircraft = o.Aircraft!.Trim(), OwnType = true, Tail = l.Tail ?? o.Tail };
+        }
+        var pairings = Pairings.Select(p => p with { Days = p.Days.Select(d => d with { Legs = d.Legs.Select(l => Fill(d.Date, l)).ToList() }).ToList() }).ToList();
+        return (this with { Pairings = pairings }, matched);
+    }
 }
 
 /// <param name="Position">As printed: CA, FO, FA, FF.</param>
@@ -396,7 +423,7 @@ public static class ScheduleCsvParser
             var seats = crewCols.Select(c => (c.Item1, CrewNames.Clean(F(c.Item2)))).Where(c => c.Item2.Length >= 2).ToArray();
             legs.Add((d, new ScheduleLeg(0, F(flight), F(org).ToUpperInvariant(), F(dest).ToUpperInvariant(), dt, at,
                 (int)Math.Round(blockHours * 60), (int)Math.Round(creditHours * 60), false,
-                Tail: tail.Length > 0 ? tail.ToUpperInvariant() : null, Aircraft: type.Length > 0 ? type : null), depUtc, arrUtc, creditHours, seats));
+                Tail: tail.Length > 0 ? tail.ToUpperInvariant() : null, Aircraft: type.Length > 0 ? type : null, OwnType: type.Length > 0), depUtc, arrUtc, creditHours, seats));
         }
         if (legs.Count == 0) throw new ScheduleParseException("No legs found in this file.");
         legs = legs.OrderBy(l => l.DepUtc).ToList();

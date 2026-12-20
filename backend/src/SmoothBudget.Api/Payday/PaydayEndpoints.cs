@@ -193,11 +193,24 @@ public static class PaydayEndpoints
                 return Results.Problem(ex is ScheduleParseException ? ex.Message : "Some times or durations in the file couldn't be read.", statusCode: 400);
             }
             var existing = await db.ScheduleMonths.SingleOrDefaultAsync(m => m.HouseholdId == householdId && m.Year == parsed.Year && m.Month == parsed.Month, ct);
+            var before = existing is null ? null : PaydayService.Input(existing).Schedule;
+            // The CSV for a month you imported the text export for adds each leg's aircraft type to it (L13): the text keeps its
+            // exact times, credit and crew. A new text export keeps the types the CSV gave the legs that are still there.
+            var csv = parsed.Source == "csv" ? parsed : null;
+            var fills = csv is not null && before?.Source == "text";
+            if (fills)
+            {
+                var (filled, matched) = before!.WithAircraftFrom(csv!);
+                if (matched == 0)
+                    return Results.Problem($"None of this CSV's flights are in the text schedule you imported for {parsed.Month}/{parsed.Year}. To replace the month, upload its text export.", statusCode: 400);
+                parsed = filled;
+            }
+            else if (parsed.Source == "text" && before is not null) parsed = parsed.WithAircraftFrom(before).Schedule;
             if (confirm != true)
             {
                 var keep = existing is null ? null : PaydayService.Input(existing);
                 var preview = new ScheduleMonthInput(parsed, existing?.Reserve ?? false, keep?.OvertimeKeys ?? new HashSet<string>(), keep?.PaidEntryKeys ?? new HashSet<string>(), keep?.DroppedKeys);
-                return Results.Ok(new { month = MonthDto(preview, null, c), replaces = existing is not null });
+                return Results.Ok(new { month = MonthDto(preview, null, c), replaces = existing is not null && !fills, fills });
             }
             if (existing is null)
             {
@@ -211,8 +224,10 @@ public static class PaydayEndpoints
             (existing.Source, existing.Json, existing.ImportedUtc) = (parsed.Source, JsonSerializer.Serialize(parsed, PaydayService.Json), clock.GetUtcNow().UtcDateTime);
             await db.SaveChangesAsync(ct);
             // Crew names go to their own encrypted, owner-only table, never into the month's JSON (plan D1, DECISIONS.md 390).
-            await flights.SaveCrewAsync(householdId, parsed, ct);
-            return Results.Ok(new { month = MonthDto(PaydayService.Input(existing), existing.ImportedUtc, c), replaces = false });
+            // Adding the CSV's types leaves the text export's crew as they are.
+            if (!fills) await flights.SaveCrewAsync(householdId, parsed, ct);
+            if (csv is not null) await flights.RememberTailsAsync(householdId, csv, ct);
+            return Results.Ok(new { month = MonthDto(PaydayService.Input(existing), existing.ImportedUtc, c), replaces = false, fills });
         }).DisableAntiforgery();
 
         g.MapGet("/schedule", async (HttpContext ctx, PaydayService svc, AppDbContext db, CancellationToken ct) =>

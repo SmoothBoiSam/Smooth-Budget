@@ -44,18 +44,15 @@ public sealed record FriendLegDto(DateOnly Date, string Flight, string Origin, s
     string? Phase, int? DelayMinutes, string? ExpectedIn, bool Cancelled);
 /// <summary>Someone who shares their trips with you, and their trips from today on. Flights: they share those too; Following: you get a push when each lands.</summary>
 public sealed record FriendTripsDto(Guid FriendId, string Name, IReadOnlyList<FriendTripDto> Trips, bool Flights = false, bool Following = false);
-/// <param name="AircraftChoice">The type you picked for the trip (L13), or null for the schedule's.</param>
-/// <param name="ScheduleAircraft">The type the schedule gives the trip's legs you work, for the picker.</param>
 public sealed record TripDto(
     TripSummaryDto Trip, int BlockMinutes, int TafbMinutes, IReadOnlyList<TripDayDto> Days, IReadOnlyList<TripCrewDto> Crew, TripPayDto? Pay,
-    IReadOnlyList<AirportDto> Airports, string? AircraftChoice = null, string? ScheduleAircraft = null);
+    IReadOnlyList<AirportDto> Airports);
 public sealed record TripMonthDto(int Year, int Month, IReadOnlyList<TripSummaryDto> Trips);
 public sealed record FlightsHomeDto(
     bool HasSchedule, TripSummaryDto? Now, TripDayDto? Today, TripSummaryDto? Next, int? MinutesToReport, string? LeaveBy, int? LeaveMinutes,
     int Overnights, int Crew, CommutePlanDto? Commute = null);
 public sealed record FlightSettingsRequest(int? LeaveMinutes);
 public sealed record FollowRequest(bool On);
-public sealed record TripAircraftRequest(string? Type);
 /// <param name="Tags">From your latest review of them.</param>
 /// <param name="Rating">Your latest rating of them.</param>
 public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int Trips, DateOnly? Last, DateOnly? Next, IReadOnlyList<string> Tags, int? Rating);
@@ -72,8 +69,7 @@ public sealed record OvernightRequest(IReadOnlyList<string>? Amenities, string? 
 public sealed record PlaceRequest(string? Name, string? Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
 
 /// <summary>A trip from an imported month, with whether you dropped it.</summary>
-/// <param name="AircraftChoice">The type you picked for it (L13), already on its legs (deadheads keep theirs).</param>
-public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Dropped, string? AircraftChoice = null)
+public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Dropped)
 {
     public DateOnly FirstDay => Pairing.Days[0].Date;
     public DateOnly LastDay => Pairing.Days[^1].Date;
@@ -100,56 +96,12 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     public async Task<List<FlownTrip>> TripsAsync(Guid householdId, CancellationToken ct)
     {
         var months = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct);
-        var picks = (await db.TripAircraft.AsNoTracking().Where(x => x.HouseholdId == householdId).ToListAsync(ct))
-            .ToDictionary(x => (x.Year, x.Month, x.PairingKey), x => x.Type);
         return months.SelectMany(m =>
         {
             var input = PaydayService.Input(m);
             return input.Schedule.Pairings.Where(p => p.Days.Count > 0)
-                .Select(p => picks.TryGetValue((m.Year, m.Month, p.Key), out var pick)
-                    ? new FlownTrip(m.Year, m.Month, WithAircraft(p, pick), input.DroppedKeys?.Contains(p.Key) == true, pick)
-                    : new FlownTrip(m.Year, m.Month, p, input.DroppedKeys?.Contains(p.Key) == true));
+                .Select(p => new FlownTrip(m.Year, m.Month, p, input.DroppedKeys?.Contains(p.Key) == true));
         }).OrderBy(t => t.Pairing.Start).ToList();
-    }
-
-    /// <summary>Your pick in place of the schedule's type on every leg you work (L13); a deadhead keeps its own.</summary>
-    public static Pairing WithAircraft(Pairing p, string type) => p with
-    {
-        Days = p.Days.Select(d => d with { Legs = d.Legs.Select(l => l.Deadhead ? l : l with { Aircraft = type }).ToList() }).ToList(),
-    };
-
-    /// <summary>
-    /// Sets the trip's aircraft, or clears it back to the schedule's (L13). Its legs' live rows take the type now, and any
-    /// plane that has already flown one of them is remembered as that type, replacing what was known about it.
-    /// </summary>
-    /// <returns>Null when the trip isn't found; false when the type isn't one you can pick.</returns>
-    public async Task<bool?> SetTripAircraftAsync(Guid householdId, int year, int month, string key, string? type, CancellationToken ct)
-    {
-        type = string.IsNullOrWhiteSpace(type) ? null : type.Trim().ToUpperInvariant();
-        if (type is not null && !ServicePlanner.AircraftTypes.Contains(type)) return false;
-        var trips = await TripsAsync(householdId, ct);
-        if (!trips.Any(x => x.Year == year && x.Month == month && x.Pairing.Key == key)) return null;
-        var now = clock.GetUtcNow().UtcDateTime;
-        var row = await db.TripAircraft.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Year == year && x.Month == month && x.PairingKey == key, ct);
-        if (type is null) { if (row is not null) db.TripAircraft.Remove(row); }
-        else if (row is null) db.TripAircraft.Add(new TripAircraft { Id = Guid.NewGuid(), HouseholdId = householdId, Year = year, Month = month, PairingKey = key, Type = type, UpdatedUtc = now });
-        else (row.Type, row.UpdatedUtc) = (type, now);
-        await db.SaveChangesAsync(ct);
-
-        var t = (await TripsAsync(householdId, ct)).First(x => x.Year == year && x.Month == month && x.Pairing.Key == key);
-        var legs = t.Pairing.Days.SelectMany(d => d.Legs.Select(l => (d.Date, Leg: l))).ToList();
-        var watches = await db.LegWatches.Where(w => w.HouseholdId == householdId && !w.Personal && w.Date >= t.FirstDay && w.Date <= t.LastDay).ToListAsync(ct);
-        var tails = await db.TailAircraft.Where(x => x.HouseholdId == householdId).ToListAsync(ct);
-        foreach (var w in watches)
-        {
-            if (legs.FirstOrDefault(x => x.Date == w.Date && x.Leg.Flight == w.Flight && x.Leg.Origin.Equals(w.Origin, StringComparison.OrdinalIgnoreCase)) is not { Leg: { } leg }) continue;
-            w.ScheduleAircraft = leg.Aircraft?.Trim() is { Length: > 0 and <= 12 } ac ? ac : null;
-            if (type is not null && !w.Deadhead && w.ActualOutUtc is not null && FlightWatchService.Tail(w).Tail is { } tail && ServicePlanner.Fits(w.AircraftType, type))
-                FlightWatchService.Remember(db, tails, householdId, tail, type, now, replace: true);
-            w.TailType = FlightWatchService.Tail(w).Tail is { } tl ? tails.FirstOrDefault(x => x.Tail == tl)?.Type : null;
-        }
-        await db.SaveChangesAsync(ct);
-        return true;
     }
 
     public async Task<DateTime> NowLocalAsync(Guid householdId, CancellationToken ct)
@@ -290,9 +242,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
             new TripPayDto(tp.CreditCents, tp.OvertimeCents, tp.BoardingCents, tp.PerDiemCents, tp.TotalCents, livePairing.TafbMinutes, c.Rules.PerDiemCentsPerHour,
                 PayEngine.AfterTax(tp, c.Rules.Lines, c.Model, c.Stubs.Select(x => x.Stub).MaxBy(x => x.PayDate), c.Profile.FlatNetPercent),
                 c.Model is null ? c.Profile.FlatNetPercent : null, tp.TotalCents != scheduled.TotalCents, scheduled.TotalCents, tp.HoldingCents, livePairing.CreditMinutes),
-            airports, t.AircraftChoice,
-            (m?.Schedule.Pairings.FirstOrDefault(p => p.Key == key) ?? (t.AircraftChoice is null ? t.Pairing : null))?.Days.SelectMany(d => d.Legs)
-                .FirstOrDefault(l => !l.Deadhead && !string.IsNullOrWhiteSpace(l.Aircraft))?.Aircraft?.Trim());
+            airports);
     }
 
     public static AirportDto Where(string code) => Airports.Find(code) is { } a ? new(a.Code, a.Lat, a.Lon, a.City) : new(code.ToUpperInvariant(), null, null, null);
@@ -330,6 +280,20 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     /// Saves a month's crew from its import (plan D1): the month's seats are replaced, and each name is matched to someone
     /// you've flown with before by its keyed hash, or added, sealed. Nothing here is logged.
     /// </summary>
+    /// <summary>
+    /// The CSV's planned tails, each as its leg's type (L13): the airline's own record, so it replaces what the app had
+    /// learned about that plane.
+    /// </summary>
+    public async Task RememberTailsAsync(Guid householdId, ParsedSchedule csv, CancellationToken ct)
+    {
+        var tails = await db.TailAircraft.Where(x => x.HouseholdId == householdId).ToListAsync(ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        foreach (var l in csv.Pairings.SelectMany(p => p.Days).SelectMany(d => d.Legs))
+            if (l.OwnType && !l.Deadhead && l.Tail is { Length: > 0 } tail && ServicePlanner.AircraftName(l.Aircraft) is { } type && ServicePlanner.AircraftTypes.Contains(type))
+                FlightWatchService.Remember(db, tails, householdId, tail.Trim().ToUpperInvariant(), type, now, replace: true);
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task SaveCrewAsync(Guid householdId, ParsedSchedule parsed, CancellationToken ct)
     {
         await db.TripCrewSeats.Where(s => s.HouseholdId == householdId && s.Year == parsed.Year && s.Month == parsed.Month).ExecuteDeleteAsync(ct);

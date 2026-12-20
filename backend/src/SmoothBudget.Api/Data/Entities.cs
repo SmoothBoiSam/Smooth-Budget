@@ -1203,7 +1203,7 @@ public class LegWatch
     /// <summary>Yours: it wins until the flight leaves.</summary>
     public string? OverrideTail { get; set; }
     public string? AircraftType { get; set; }
-    /// <summary>What you've told the app this plane is (L13), by its tail: kept from a trip you set the type for.</summary>
+    /// <summary>What this plane is (L13), by its tail, as the app has learned it from your CSV schedules.</summary>
     public string? TailType { get; set; }
     /// <summary>From the schedule (L8): its fleet code and block time, before any flight data.</summary>
     public string? ScheduleAircraft { get; set; }
@@ -1347,22 +1347,7 @@ public class LegTrackPoint
 /// When the hotel van leaves on one night away (L13): you find out at check-in, so it's typed after you land. Kept with how
 /// long before the next report it was, so the next stay at that hotel is prefilled with the same gap.
 /// </summary>
-/// <summary>
-/// The aircraft you picked for a trip (L13). The text export prints only the fleet, so a CRJ550 trip reads as a CRJ700;
-/// your pick replaces the schedule's type on the trip's legs.
-/// </summary>
-public class TripAircraft
-{
-    public Guid Id { get; set; }
-    public Guid HouseholdId { get; set; }
-    public int Year { get; set; }
-    public int Month { get; set; }
-    public required string PairingKey { get; set; }
-    public required string Type { get; set; }
-    public DateTime UpdatedUtc { get; set; }
-}
-
-/// <summary>What a plane is, by tail (L13): learned from the trips you set the type for, once a leg on it leaves.</summary>
+/// <summary>What a plane is, by tail (L13): from the CSV's tails and types, and learned once a leg with the CSV's type leaves.</summary>
 public class TailAircraft
 {
     public Guid Id { get; set; }

@@ -62,7 +62,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<TransitTimetable> TransitTimetables => Set<TransitTimetable>();
     public DbSet<OvernightPlace> OvernightPlaces => Set<OvernightPlace>();
     public DbSet<VanTime> VanTimes => Set<VanTime>();
-    public DbSet<TripAircraft> TripAircraft => Set<TripAircraft>();
     public DbSet<TailAircraft> TailAircraft => Set<TailAircraft>();
     public DbSet<LegTrackPoint> LegTrackPoints => Set<LegTrackPoint>();
     public DbSet<PersonalFlight> PersonalFlights => Set<PersonalFlight>();
@@ -422,13 +421,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.HasOne<LegWatch>().WithMany().HasForeignKey(x => x.LegWatchId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.LegWatchId, x.SeenUtc }).IsUnique();
-        });
-        b.Entity<TripAircraft>(e =>
-        {
-            e.HasOne<Household>().WithMany().HasForeignKey(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
-            e.Property(x => x.PairingKey).HasMaxLength(40);
-            e.Property(x => x.Type).HasMaxLength(12);
-            e.HasIndex(x => new { x.HouseholdId, x.Year, x.Month, x.PairingKey }).IsUnique();
         });
         b.Entity<TailAircraft>(e =>
         {

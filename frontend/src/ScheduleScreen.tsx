@@ -17,7 +17,7 @@ type Act = (action: () => Promise<unknown>, message: string) => Promise<void>
  */
 export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [months, setMonths] = useState<ScheduleMonth[] | null>(null)
-  const [preview, setPreview] = useState<{ file: File; month: ScheduleMonth; replaces: boolean } | null>(null)
+  const [preview, setPreview] = useState<{ file: File; month: ScheduleMonth; replaces: boolean; fills: boolean } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -55,7 +55,7 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
     setError(null)
     try {
       const r = await paydayApi.previewSchedule(file)
-      setPreview({ file, month: r.month, replaces: r.replaces })
+      setPreview({ file, month: r.month, replaces: r.replaces, fills: r.fills === true })
       setTimeout(() => document.getElementById('schedule-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
     } catch (err) {
       fail(err)
@@ -76,7 +76,9 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
 
       <section className="mt-6">
         <h2 className="px-1 text-sm font-semibold text-ink-soft">Import a schedule</h2>
-        <p className="px-1 text-xs text-ink-faint">SkedPlus+ text export (.txt) or CSV. Re-importing a month replaces it.</p>
+        <p className="px-1 text-xs text-ink-faint">
+          SkedPlus+ text export (.txt) or CSV. Re-importing a month replaces it. The CSV for a month you imported as text adds each flight&apos;s aircraft type to it.
+        </p>
         <label className="mt-2 block cursor-pointer rounded-2xl neu py-3 text-center text-sm font-medium focus-within:ring-2 focus-within:ring-accent">
           Import a schedule
           <input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => void pickSchedule(e)} className="sr-only" />
@@ -87,7 +89,11 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
               {monthLabel(preview.month.year, preview.month.month)}: {preview.month.trips.length} trips, {hm(preview.month.creditMinutes)} credit
               {preview.replaces ? ' (replaces the month you imported before)' : ''}
             </p>
-            <p className="text-xs text-ink-soft">Check the trips, then confirm.</p>
+            <p className="text-xs text-ink-soft">
+              {preview.fills
+                ? 'This adds each flight\'s aircraft type from the CSV to the text schedule you imported. Its times, credit and crew stay as they are.'
+                : 'Check the trips, then confirm.'}
+            </p>
             <MonthBody m={preview.month} />
             <div className="mt-3 flex gap-3">
               <button type="button" onClick={() => setPreview(null)} className="flex-1 rounded-2xl neu py-3 text-sm font-semibold text-danger">
@@ -100,11 +106,13 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
                   void act(async () => {
                     await paydayApi.importSchedule(preview.file)
                     setPreview(null)
-                  }, `Imported ${monthLabel(preview.month.year, preview.month.month)}. Your trips and pay forecast are updated.`)
+                  }, preview.fills
+                    ? `Added the aircraft types to ${monthLabel(preview.month.year, preview.month.month)}.`
+                    : `Imported ${monthLabel(preview.month.year, preview.month.month)}. Your trips and pay forecast are updated.`)
                 }
                 className="flex-1 rounded-2xl bg-primary shadow-neu-sm py-3 text-sm font-semibold text-primary-ink disabled:opacity-50"
               >
-                Confirm import
+                {preview.fills ? 'Add the aircraft types' : 'Confirm import'}
               </button>
             </div>
           </div>

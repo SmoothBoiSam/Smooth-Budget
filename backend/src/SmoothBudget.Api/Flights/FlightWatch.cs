@@ -47,12 +47,12 @@ public sealed class FlightWatchService(
         : (w.PlannedTail, "schedule");
 
     /// <summary>
-    /// The leg's type (L13): flight data's, unless it calls a CRJ550 a CRJ700; then what you've told the app the plane is,
-    /// else your pick for the trip, else the schedule's.
+    /// The leg's type (L13): flight data's, unless it calls a CRJ550 a CRJ700; then what the app knows the plane is, else
+    /// the schedule's.
     /// </summary>
     public static string? Aircraft(LegWatch w) => ServicePlanner.LegAircraft(w.AircraftType, w.TailType ?? w.ScheduleAircraft);
 
-    /// <summary>Remembers a plane's type by tail (L13). Learned on its own only when nothing is known; your own pick replaces it.</summary>
+    /// <summary>Remembers a plane's type by tail (L13). Learned from a flight only when nothing is known; the CSV's own tails replace it.</summary>
     public static void Remember(AppDbContext db, List<TailAircraft> tails, Guid householdId, string tail, string type, DateTime now, bool replace)
     {
         if (tail.Length > 12) return;
@@ -93,7 +93,7 @@ public sealed class FlightWatchService(
         var today = DateOnly.FromDateTime(Local(now, home));
         DateOnly from = today.AddDays(-1), to = today.AddDays(DaysAhead);
         var wanted = new List<LegWatch>();
-        // The legs of trips you picked a type for (L13): a plane that flies one is remembered as that type.
+        // Legs whose type is their own, from the CSV (L13): a plane that flies one is remembered as that type.
         var picked = new Dictionary<(DateOnly, string, string), string>();
         foreach (var t in (await flights.TripsAsync(householdId, ct)).Where(t => !t.Dropped && t.LastDay >= from && t.FirstDay <= to))
         {
@@ -105,7 +105,8 @@ public sealed class FlightWatchService(
                 for (var i = 0; i < legs.Count; i++)
                 {
                     var l = legs[i];
-                    if (t.AircraftChoice is { } pick && !l.Deadhead) picked[(d.Date, l.Flight, l.Origin.ToUpperInvariant())] = pick;
+                    if (l.OwnType && !l.Deadhead && ServicePlanner.AircraftName(l.Aircraft) is { } own && ServicePlanner.AircraftTypes.Contains(own))
+                        picked[(d.Date, l.Flight, l.Origin.ToUpperInvariant())] = own;
                     wanted.Add(new LegWatch
                     {
                         HouseholdId = householdId, Date = d.Date, Seq = l.Seq, Flight = l.Flight, Origin = l.Origin.ToUpperInvariant(),

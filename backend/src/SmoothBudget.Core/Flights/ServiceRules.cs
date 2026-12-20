@@ -115,12 +115,12 @@ public static class ServicePlanner
         return live is null || (live == "CRJ700" && planned == "CRJ550") ? planned : live;
     }
 
-    /// <summary>The types you can pick for a trip (L13).</summary>
+    /// <summary>The types a plane can be remembered as, by tail (L13).</summary>
     public static readonly string[] AircraftTypes = ["CRJ200", "CRJ550", "CRJ700", "CRJ900", "E175"];
 
     /// <summary>
-    /// Whether flight data's type agrees with the type you picked (L13): none yet, or the same plane once a CRJ700 that's
-    /// really a CRJ550 is allowed for. A tail is only remembered as your pick when it does.
+    /// Whether flight data's type agrees with the schedule's own type for the leg (L13): none yet, or the same plane once a
+    /// CRJ700 that's really a CRJ550 is allowed for. A tail that flies it is only remembered as that type when it does.
     /// </summary>
     public static bool Fits(string? flightData, string pick) =>
         AircraftName(flightData) is null || LegAircraft(flightData, pick) == AircraftName(pick);

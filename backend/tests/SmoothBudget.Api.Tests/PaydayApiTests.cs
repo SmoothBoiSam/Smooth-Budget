@@ -91,8 +91,12 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.True((await c.GetFromJsonAsync<List<ScheduleMonthDto>>("/api/payday/schedule", Json))![0].Trips[0].Dropped);
         await c.PutAsJsonAsync("/api/payday/schedule/2027/2", new ScheduleChoicesRequest(false, ["T1001 02/04"], []), Json);
 
-        // The CSV export is the fallback; a file that's neither is refused.
-        var csv = await Schedule(c, PayFixtures.Csv, "schedule.csv", confirm: false);
+        // The CSV for a month imported as text adds each leg's aircraft type to it (L13); the month stays the text export.
+        var fill = await (await Schedule(c, PayFixtures.Csv, "schedule.csv", confirm: false)).Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(("text", true, false), (fill.GetProperty("month").GetProperty("source").GetString(), fill.GetProperty("fills").GetBoolean(), fill.GetProperty("replaces").GetBoolean()));
+        // Without one, the CSV export is the fallback; a file that's neither is refused.
+        var other = await NewUserAsync(app.Clock.GetUtcNow());
+        var csv = await Schedule(other, PayFixtures.Csv, "schedule.csv", confirm: false);
         Assert.Equal("csv", (await csv.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("month").GetProperty("source").GetString());
         Assert.Equal(HttpStatusCode.BadRequest, (await Schedule(c, "hello", "notes.txt", confirm: false)).StatusCode);
     }
