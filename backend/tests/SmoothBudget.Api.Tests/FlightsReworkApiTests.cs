@@ -61,6 +61,10 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         // A day off: the next trip, a few days out.
         var off = await NowAsync(c);
         Assert.Equal(("off", "T1001"), (off.State, off.Trip!.Code));
+        Assert.Null(off.LeaveBy);
+        // With your minutes before report set, a day off says when to leave for the next trip too.
+        await c.PutAsJsonAsync("/api/flights/settings", new FlightSettingsRequest(90), Json);
+        Assert.Equal("10:45", (await NowAsync(c)).LeaveBy);
 
         // The morning of the trip, before report (12:15): the first flight and how long until report.
         At(4, 10);

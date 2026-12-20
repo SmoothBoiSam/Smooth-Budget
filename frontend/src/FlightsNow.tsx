@@ -384,6 +384,11 @@ function OffCard({ now: n }: { now: NowInfo }) {
             Report {t.report.slice(11, 16)}
             {n.minutesToReport != null && <span className="text-ink-soft"> · {inText(n.minutesToReport)}</span>}
           </span>
+          {n.commute?.out ? (
+            <CommuteLine plan={n.commute} className="mt-0.5" />
+          ) : n.leaveBy ? (
+            <span className="mt-0.5 block text-sm font-semibold text-gold-ink">Leave by {n.leaveBy}</span>
+          ) : null}
           {aircraft && <span className="mt-0.5 block text-xs text-ink-soft">{aircraft}</span>}
           {t.overnights.length > 0 && <span className="mt-0.5 block truncate text-xs text-ink-soft">Overnights: {t.overnights.join(' · ')}</span>}
         </span>

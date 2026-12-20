@@ -94,11 +94,12 @@ public sealed partial class FlightsService
         if (next is null) return new NowDto("off", null, null, null, null, null, null, null);
 
         var minutes = (int)Math.Ceiling((next.Pairing.Start - now).TotalMinutes);
-        if (!startsSoon) return new NowDto("off", Summary(next, now), null, minutes, null, null, null, null, Utc(next.Pairing.Start, zone));
+        // When to leave for it, on a day off too: the train (L10), or your minutes before report.
         var settings = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(s => s.HouseholdId == householdId, ct);
         var out_ = await commute.PlanAsync(householdId, next.Pairing, ct);
         var leaveBy = out_?.Out?.LeaveBy
                       ?? (settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
+        if (!startsSoon) return new NowDto("off", Summary(next, now), null, minutes, leaveBy, out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
         var first = next.Pairing.Days[0];
         return new NowDto("commute", Summary(next, now), Day(next, first, overnights, await FlownAsync(householdId, first.Date, first.Date, ct)), minutes, leaveBy,
             out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
