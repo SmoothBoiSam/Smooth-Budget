@@ -30,24 +30,22 @@
   --color-neu-light: #ffffff;
 }
 
-/* Raised: cards, buttons, rows you tap. */
+/* Raised: the big things you tap: widgets, menus, main buttons (DECISIONS.md 444). Information sits in plain sections. */
 @utility neu {
   background-color: var(--color-surface);
   box-shadow: 4px 4px 9px var(--color-neu-dark), -4px -4px 9px var(--color-neu-light);
 }
-/* Raised, smaller: chips and round icon buttons. */
+/* Small things: chips, round icon buttons, small buttons. Flat, a touch darker than the page, no shadow (DECISIONS.md 444). */
 @utility neu-sm {
-  background-color: var(--color-surface);
-  box-shadow: 2px 2px 5px var(--color-neu-dark), -2px -2px 5px var(--color-neu-light);
+  background-color: color-mix(in srgb, var(--color-ink) 7%, var(--color-surface));
 }
 /* The raised shadow alone, for colored buttons (bg-primary shadow-neu-sm). */
 @utility shadow-neu-sm {
   box-shadow: 2px 2px 5px var(--color-neu-dark), -2px -2px 5px var(--color-neu-light);
 }
-/* Pressed in: inputs, tracks, the ring's well, a pressed button. */
+/* Inputs, tracks and the ring's well: flat and filled, like small things (DECISIONS.md 444). */
 @utility neu-inset {
-  background-color: var(--color-surface);
-  box-shadow: inset 4px 4px 9px var(--color-neu-dark), inset -4px -4px 9px var(--color-neu-light);
+  background-color: color-mix(in srgb, var(--color-ink) 7%, var(--color-surface));
 }
 
 /*
@@ -285,7 +283,7 @@ body {
   :where(li) > :where(a[href], button):not(:disabled):active {
     transform: scale(0.985); /* whole rows: a gentler press */
   }
-  :where(button, a[href]):where(.neu, .neu-sm, .shadow-neu-sm):not(:disabled):active {
+  :where(button, a[href]):where(.neu, .shadow-neu-sm):not(:disabled):active {
     box-shadow: inset 2px 2px 5px var(--color-neu-dark), inset -2px -2px 5px var(--color-neu-light);
   }
 }

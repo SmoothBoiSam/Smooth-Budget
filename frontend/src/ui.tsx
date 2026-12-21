@@ -1,5 +1,6 @@
-// The app's building blocks (DECISIONS.md 187). Every screen is made of these, so cards, rows, notices and buttons look
-// and behave the same everywhere. Neumorphic: everything is the page's own color, raised (neu) or pressed in (neu-inset).
+// The app's building blocks (DECISIONS.md 187, 444). Every screen is made of these, so sections, menus, notices and buttons
+// look and behave the same everywhere. Information sits in plain Sections with a title; only the big things you tap (menus,
+// widgets, main buttons) are raised (neu). Small things are flat. Titles are in Title Case.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { confirmStore } from './confirm'
 import { bubbleStyle, bubbleText } from './theme'
@@ -77,16 +78,31 @@ export const headerActionCls = 'neu-sm shrink-0 rounded-full px-3.5 py-1.5 text-
 /** The bottom sheet's panel (sheets slide up over a dim backdrop). */
 export const sheetCls = 'max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-surface p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]'
 
-/** A raised card. With a title, a small heading sits above it. */
-export function Card({ title, action, children, className = '' }: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
+/** A section's title (DECISIONS.md 444): Title Case, bold, with an optional action on the right. */
+export function SectionTitle({ title, action }: { title: ReactNode; action?: ReactNode }) {
   return (
-    <section className={`mt-6 ${className}`}>
-      {title && (
-        <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
-          <h2 className="px-1 text-sm font-semibold text-ink-soft">{title}</h2>
-          {action}
-        </div>
-      )}
+    <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+      <h2 className="text-base font-bold">{title}</h2>
+      {action}
+    </div>
+  )
+}
+
+/** Information under a title, with no border (DECISIONS.md 444). For a menu or anything you tap, use Card. */
+export function Section({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`mt-8 ${className}`}>
+      {title && <SectionTitle title={title} action={action} />}
+      <div className="px-1">{children}</div>
+    </section>
+  )
+}
+
+/** A raised card, for things you tap: a menu of rows, a widget (DECISIONS.md 444). With a title, it sits above. */
+export function Card({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`mt-8 ${className}`}>
+      {title && <SectionTitle title={title} action={action} />}
       <div className="neu rounded-3xl">{children}</div>
     </section>
   )
@@ -181,7 +197,7 @@ export function Notice({ tone, href, children }: { tone: keyof typeof noticeDot;
       {href && <Chevron />}
     </>
   )
-  const cls = 'neu flex items-start gap-3 rounded-2xl px-4 py-3 text-sm'
+  const cls = `${href ? 'neu' : 'neu-sm'} flex items-start gap-3 rounded-2xl px-4 py-3 text-sm`
   // The pressed look comes from the shared button styles (index.css); a status notice that appears slides in there too.
   return href ? (
     <a href={href} className={cls}>
@@ -321,7 +337,7 @@ export function Loading({ label = 'Loading', shape = 'cards', id }: { label?: st
     <div role="status" aria-live="polite" data-loading className="flow-root" style={{ height: height || undefined }}>
       <span className="sr-only">{label}…</span>
       <div
-        className={`neu mt-6 flex items-center justify-center rounded-3xl ${height ? '' : shape === 'list' ? 'h-44' : 'h-64'}`}
+        className={`mt-6 flex items-center justify-center rounded-3xl ${height ? '' : shape === 'list' ? 'h-44' : 'h-64'}`}
         style={height ? { height: 'calc(100% - 1.5rem)' } : undefined}
       >
         <Dots />
@@ -369,15 +385,15 @@ export function Sections<T>({ sections, open = 1, note, children }: { sections: 
       {sections.map((g, n) => {
         const isOpen = shown[g.key] ?? n < open
         return (
-          <section key={g.key} className="mt-6">
+          <section key={g.key} className="mt-8">
             <button
               type="button"
               onClick={() => setShown((s) => ({ ...s, [g.key]: !isOpen }))}
               aria-expanded={isOpen}
-              className="mb-2 flex w-full items-center justify-between gap-3 px-2 text-left text-sm font-semibold text-ink-soft"
+              className="mb-2 flex w-full items-center justify-between gap-3 px-1 text-left text-base font-bold"
             >
               <span>{g.label}</span>
-              <span className="flex items-center gap-1.5 text-xs font-medium tabular-nums">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-ink-soft tabular-nums">
                 {note ? note(g.items) : g.items.length}
                 <Caret open={isOpen} />
               </span>
@@ -393,11 +409,11 @@ export function Sections<T>({ sections, open = 1, note, children }: { sections: 
 /** A failed load, said plainly, with a way to try again. */
 export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="neu mt-4 rounded-2xl px-4 py-3 text-sm">
+    <div role="alert" className="neu-sm mt-4 rounded-2xl px-4 py-3 text-sm">
       <p className="text-danger">{message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} className="mt-2 font-semibold text-accent">
-          Try again
+          Try Again
         </button>
       )}
     </div>

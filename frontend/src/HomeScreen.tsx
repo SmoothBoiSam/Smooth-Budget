@@ -155,7 +155,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
           <CountBubble n={budgetCount} small />
         </span>
         <span className="mt-3 block">
-          {home ? <MiniRing s={home} /> : <span className="block py-10 text-center text-xs text-ink-soft">Your money, month by month</span>}
+          {home ? <MiniRing s={home} /> : <span className="block py-10" />}
         </span>
       </a>
     ),
@@ -181,7 +181,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
               </span>
             </>
           ) : (
-            <span className="block py-4 text-center text-xs text-ink-soft">{pets && pets.pets.length ? 'Add their care' : 'Your pets and their care'}</span>
+            <span className="block py-4 text-center text-xs text-ink-soft">{pets && pets.pets.length ? 'Add Their Care' : 'Add Your Pets'}</span>
           )}
         </span>
       </a>
@@ -208,7 +208,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
               {upcoming.length > 1 && <span className="mt-1 block text-xs font-semibold text-ink-soft">{upcoming.length - 1} more today and tomorrow</span>}
             </>
           ) : (
-            <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing today or tomorrow' : 'Your calendar, with everything in it'}</span>
+            <span className="block py-4 text-center text-xs text-ink-soft">{soon ? 'Nothing Today or Tomorrow' : ''}</span>
           )}
         </span>
       </a>
@@ -229,7 +229,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
               {flightLine.extra && <span className="mt-1 block truncate text-xs font-semibold text-gold-ink">{flightLine.extra}</span>}
             </>
           ) : (
-            <span className="block py-4 text-center text-xs text-ink-soft">{flights && !flights.hasSchedule ? 'Upload a schedule' : 'Your trips and overnights'}</span>
+            <span className="block py-4 text-center text-xs text-ink-soft">{flights && !flights.hasSchedule ? 'Upload a Schedule' : flights ? 'No Trips Coming Up' : ''}</span>
           )}
         </span>
       </a>
@@ -244,7 +244,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       {/* Quests, as wide as the screen (DECISIONS.md 398, 420): the top tasks from every app that need you (plan 4.3),
           then the quests in progress with how far along each is. Only what's waiting; done things drop off. Its title row
           shows straight away and opens Quests, while what's in it loads (DECISIONS.md 426). */}
-      <section aria-labelledby="quests-h" className="neu mt-6 rounded-3xl">
+      <section aria-labelledby="quests-h" className="neu mt-8 rounded-3xl">
         <a href="#/quests" className="flex items-center gap-3 px-5 pt-4 pb-2" aria-label={`Quests${todo.length ? `, ${todo.length} need attention` : ''}`}>
           <span className="w-7 shrink-0">{icons.quests}</span>
           <h2 id="quests-h" className="min-w-0 flex-1 truncate text-sm font-semibold">
@@ -258,13 +258,13 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
             <h3 className="px-5 pt-1 text-xs font-semibold text-ink-soft">Needs Attention</h3>
             <Rows>
               {preview.length === 0 ? (
-                <Row icon={icons.tasks} label={<span className="font-semibold">All caught up</span>} hint="Nothing needs you right now" />
+                <Row icon={icons.tasks} label={<span className="font-semibold">All Caught Up</span>} />
               ) : (
                 preview.map((t) => (
                   <Row key={t.key} icon={taskIcon(t)} label={<span className="font-semibold">{t.title}</span>} hint={t.detail ?? undefined} badge={t.count} href={t.link} />
                 ))
               )}
-              {more > 0 && <Row icon={icons.tasks} label={<span className="font-semibold">{more} more</span>} hint="In Quests" href="#/quests" />}
+              {more > 0 && <Row icon={icons.tasks} label={<span className="font-semibold">{more} More</span>} href="#/quests" />}
             </Rows>
             {quests.length > 0 && (
               <div className="border-t border-ink/[0.07] pb-1">
@@ -281,7 +281,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
           </Remember>
         ) : error ? (
           <div className="px-5 pb-4">
-            {online ? <ErrorNotice message={error} onRetry={() => setAgain((n) => n + 1)} /> : <p className="text-sm text-ink-soft">You’re offline. Tasks show once you’re back online.</p>}
+            {online ? <ErrorNotice message={error} onRetry={() => setAgain((n) => n + 1)} /> : <p className="text-sm text-ink-soft">You’re offline.</p>}
           </div>
         ) : (
           <div role="status" aria-live="polite" className="flex h-28 items-center justify-center">
@@ -292,8 +292,8 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
       </section>
 
       {/* A widget per app, two to a row, all the same size (DECISIONS.md 337, 373). Each shows the app's main thing and opens it. */}
-      <section aria-labelledby="apps-h" className="mt-6">
-        <h2 id="apps-h" className="mb-2 px-2 text-sm font-semibold text-ink-soft">
+      <section aria-labelledby="apps-h" className="mt-8">
+        <h2 id="apps-h" className="mb-2 px-1 text-base font-bold">
           Apps
         </h2>
         <ul className="grid auto-rows-fr grid-cols-2 gap-4">
