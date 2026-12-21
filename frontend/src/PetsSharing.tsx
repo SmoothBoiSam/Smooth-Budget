@@ -13,7 +13,7 @@ const levelWord: Record<ShareLevel, string> = { see: 'Can see', care: 'Can care'
 export function ShareRequests({ o, run, busy }: { o: PetsOverview; run: PetsProps['run']; busy: boolean }) {
   if (o.requests.length === 0) return null
   return (
-    <Card title="Shared with you">
+    <Card title="Shared With You">
       <ul className="divide-y divide-ink/[0.07]">
         {o.requests.map((r) => (
           <li key={r.shareId} className="flex items-center gap-3 px-5 py-3.5 text-sm">
@@ -51,7 +51,7 @@ const span = (a: AwayItem) => (a.from === a.to ? day(a.from) : `${day(a.from)} �
 export function AwayCard({ o, run, busy }: { o: PetsOverview; run: PetsProps['run']; busy: boolean }) {
   if (o.away.length === 0) return null
   return (
-    <Card title="Before your trips">
+    <Card title="Before Your Trips">
       <ul className="divide-y divide-ink/[0.07]">
         {o.away.map((a) => {
           const pets = o.pets.filter((p) => !p.owner && a.petNames.includes(p.name))
@@ -121,8 +121,7 @@ export function SharingCard({ pet, o, run, busy }: { pet: PetInfo; o: PetsOvervi
           </p>
         ) : (
           <>
-            <p className="text-ink-soft">Can see: {pet.name}’s care, log and growth. Can care: they can also log care, and take it on while you’re away.</p>
-            <ul className="mt-3 space-y-4">
+            <ul className="space-y-4">
               {o.connections.map((c) => {
                 const share = pet.shares?.find((s) => s.friendId === c.friendId)
                 const note = share ? statusWord[share.status] : null
@@ -164,15 +163,15 @@ export function SharedByCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps[
     }
   }
   return (
-    <Card title="Shared with you">
+    <Card title="Shared With You">
       <div className="p-5 pt-3 text-sm">
         <p>
           {owner.name}’s pet · {levelWord[owner.level]}
         </p>
         <p className="mt-0.5 text-ink-soft">
           {owner.level === 'care'
-            ? `You can log ${pet.name}’s care, and ${owner.name} can hand you care that falls on their trips.`
-            : `You see ${pet.name}’s care, log and growth.`}
+            ? 'You can log its care.'
+            : 'You can see its care.'}
         </p>
         {pet.notes && <p className="mt-3 whitespace-pre-line">{pet.notes}</p>}
         <button type="button" disabled={busy} onClick={() => void stop()} className={`${smallBtn} mt-4 text-danger`}>

@@ -67,14 +67,14 @@ Its notifications: paydays, bills due tomorrow, a category maxed, Left to Spend 
 ## Pets
 
 Smooth Pets, with its own pages under `#/pets`:
-- **Up next:** care that's due (including missed care, moved to your next day home) or coming in the next few days, with a **Done** button on what's due. Pets people share with you wait here to be accepted.
-- **Before your trips:** care in the next two weeks that falls on days you're away and can't be moved to a day you're home, with **Assign to <name>** for someone who can care for those pets. Assigned care goes on their tasks and timeline for that stretch of days.
+- **Up Next:** care that's due (including missed care, moved to your next day home) or coming in the next few days, with a **Done** button on what's due. Pets people share with you wait here to be accepted.
+- **Before Your Trips:** care in the next two weeks that falls on days you're away and can't be moved to a day you're home, with **Assign to <name>** for someone who can care for those pets. Assigned care goes on their tasks and timeline for that stretch of days.
 - **Pets:** each pet's kind (cat, dog, snake or other), birthday and age, notes, latest weight (pounds for cats and dogs, grams otherwise) and, for a snake, the last shed. Log a weight or a shed from its page.
   - **Don't handle until Thu:** after a feed, for 2 days for a snake by default (change it per pet). It shows on the pet's page, the pet list and the shared timeline.
-  - **Feeding guide:** rows by age, length or weight, each with a prey size and how often. The row that fits sets the feed routine's window (or pick one by hand), and it asks "Time to move up to …?" when he's fed a smaller size. Type rows in or import a guide CSV.
+  - **Feeding Guide:** rows by age, length or weight, each with a prey size and how often. The row that fits sets the feed routine's window (or pick one by hand), and it asks "Time to move up to …?" when he's fed a smaller size. Type rows in or import a guide CSV.
   - **Growth:** charts of length (from sheds) and weight over time, and the days between sheds.
   - **Sharing:** share a pet with a linked person as **Can see** (its care, log and growth) or **Can care** (they can also log its care). They accept first, then it shows in their own Pets app with your name on it. What they log lands in your log with their name.
-  - **Import history:** CSV files exported from Numbers (one per table: feeding tables named by prey size, plus sheds or weights) or a zip of them, or the app's own CSV with Date and Type. Dates without a year are worked out from the birthday. A preview shows every row, what's already logged and what to check before anything is saved.
+  - **Import History:** CSV files exported from Numbers (one per table: feeding tables named by prey size, plus sheds or weights) or a zip of them, or the app's own CSV with Date and Type. Dates without a year are worked out from the birthday. A preview shows every row, what's already logged and what to check before anything is saved.
 - **Care:** routines started from a template (scoop the litter, change the litter, clip nails, feed, vet checkup, monthly meds, or your own), each on a fixed schedule (every N days, weekly, monthly, yearly) or counted from the last time it was done, with leeway early and late.
   - Each is planned on a day you're home, worked out from the trips on your imported schedule: a trip's middle days are away, and its first and last days count as home when you report late enough or are released early enough. When nothing in its window works, it goes to the closest home day and says how late or early that is. Care that wasn't done on its day moves to the next day you're home and says which day it missed.
   - Log it **done**, **skipped**, or for a feed **refused** (with what was offered). A refusal doesn't restart the count: the next try is planned a few days on.
@@ -89,7 +89,7 @@ Smooth Days, with its own pages under `#/days`:
 - **Day, Week and Month:** sized to fill the screen, so the page doesn't scroll (the hours scroll inside the grid). A day or a week to scale on a time grid, with each trip as one bar from report to its last arrival and its flights inside at their own times (deadheads lighter, marked DH). Month shades your duty days and shows each trip's legs per day; tap a day to open it. Days remembers the view you picked.
 - **Filters:** show or hide Events, Trips, Money, Pets, Quests (tasks, milestones and quest target days) and People. Kept on this device.
 - **Events:** **Add** one, or tap Add on a day. A name, a time or whole days, a place (with Directions), notes, and a repeat (daily, weekly, every 2 weeks, monthly, yearly, with an optional last day). A change or delete is to every repeat.
-  - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before your trips".
+  - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before Your Trips".
   - **Private:** never shared, even with people who see your calendar.
 - **Settings** (the gear): **Subscribe in your calendar** makes a private link for Apple or Google Calendar with your trips and their flights, events, paydays, bills, card due dates and pet care, a month back to six months ahead. It's shown once; make a new one to stop the old, or turn it off. What others share with you stays out of it.
 - Its notification: **Event reminder**, about 30 minutes before an event with a time.

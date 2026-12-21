@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type FormEvent, type PointerEvent } from 'r
 import { petsApi, type GuideRowInfo, type GuideRowInput, type ImportPreview, type PetInfo, type PetPoint } from './api'
 import { ask } from './confirm'
 import { day, fieldCls, handlingText, labelCls, toGrams, usesPounds, weightText, type PetsProps } from './pets'
-import { Button, Card, ErrorNotice, Loading, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Section, smallBtn, smallBtnOn } from './ui'
 
 // Smooth Pets' growth charts, feeding guide, handling window and history import (DECISIONS.md 363-366).
 
@@ -173,8 +173,8 @@ export function GrowthCard({ pet }: { pet: PetInfo }) {
   if (!showLength && !showWeight && !showGaps) return null
   const grams = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)} kg` : `${Math.round(v)} g`)
   return (
-    <Card title="Growth">
-      <div className="p-5 pt-3">
+    <Section title="Growth">
+      <div>
         {showLength && <LineChart title="Length" points={pet.lengths} format={(v) => `${v} in`} axis={(v) => `${Math.round(v)}″`} />}
         {showWeight && (
           <LineChart
@@ -186,7 +186,7 @@ export function GrowthCard({ pet }: { pet: PetInfo }) {
         )}
         {showGaps && <ShedGapChart sheds={pet.sheds} />}
       </div>
-    </Card>
+    </Section>
   )
 }
 
@@ -226,7 +226,7 @@ export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['ru
   }
 
   return (
-    <Card title="Feeding guide">
+    <Card title="Feeding Guide">
       <div className="p-5 pt-3 text-sm">
         {f ? (
           <>
@@ -235,7 +235,7 @@ export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['ru
               {f.preyWeight ? ` (${f.preyWeight})` : ''} · {every(f.everyFrom, f.everyTo)}
             </p>
             <p className="mt-0.5 text-xs text-ink-soft">
-              {f.byHand ? 'Picked by hand' : `The row ${pet.name}’s age and size fit`}
+              {f.byHand ? 'Picked by hand' : 'Fits now'}
               {pet.lastPrey ? ` · last fed ${pet.lastPrey}` : ''}
             </p>
             {f.moveUp && <p className="mt-3 rounded-xl bg-gold/20 px-3 py-2 font-semibold">Time to move up to {f.moveUp}?</p>}
@@ -243,8 +243,8 @@ export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['ru
         ) : (
           <p className="text-ink-soft">
             {pet.guide.length
-              ? `No row fits what’s known about ${pet.name} yet. Set a birthday, log a weight or a shed length, or pick a row.`
-              : `Add rows by age, length or weight, each with a prey size and how often. The row that fits ${pet.name} sets the feeding window.`}
+              ? 'No row fits yet.'
+              : 'No rows yet.'}
           </p>
         )}
         {pet.guide.length > 0 && (
@@ -307,10 +307,10 @@ export function GuideCard({ pet, run, busy }: { pet: PetInfo; run: PetsProps['ru
           mine && (
             <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" onClick={() => setEditing('new')} className={smallBtn}>
-                Add a row
+                Add a Row
               </button>
               <label className={`${smallBtn} cursor-pointer`}>
-                Import a guide CSV
+                Import a Guide CSV
                 <input type="file" accept=".csv,text/csv" className="sr-only" disabled={busy} onChange={(e) => void importCsv(e)} />
               </label>
             </div>
@@ -385,7 +385,6 @@ function GuideForm({
 
   return (
     <form onSubmit={save} className="mt-4 rounded-2xl neu-inset p-4">
-      <p className="text-xs text-ink-soft">Leave any range open. The row whose ranges fit sets the prey and the feeding window.</p>
       <div className="mt-1 flex gap-3">
         <label className="min-w-0 flex-1">
           <span className={labelCls}>Prey size</span>
@@ -485,14 +484,14 @@ export function ImportScreen({ id, data, error, busy, run, load }: PetsProps & {
   if (!data)
     return (
       <Page>
-        <PageHeader title="Import history" back={back} />
+        <PageHeader title="Import History" back={back} />
         {error ? <div className="mt-6">{<ErrorNotice message={error} onRetry={load} />}</div> : <Loading shape="list" />}
       </Page>
     )
   if (!pet)
     return (
       <Page>
-        <PageHeader title="Import history" back={{ href: '#/pets/list', label: 'Your pets' }} />
+        <PageHeader title="Import History" back={{ href: '#/pets/list', label: 'Your Pets' }} />
         <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">That pet isn’t on your list anymore.</p>
       </Page>
     )
@@ -501,7 +500,7 @@ export function ImportScreen({ id, data, error, busy, run, load }: PetsProps & {
   const flagged = rows.filter((r) => r.status === 'problem' || r.note)
   return (
     <Page>
-      <PageHeader title="Import history" sub={pet.name} back={back} />
+      <PageHeader title="Import History" sub={pet.name} back={back} />
       {error && (
         <div className="mt-6">
           <ErrorNotice message={error} />
@@ -546,7 +545,7 @@ export function ImportScreen({ id, data, error, busy, run, load }: PetsProps & {
       )}
       {preview && !preview.saved && (
         <>
-          <Card title="What’s in the files">
+          <Card title="What’s in the Files">
             <ul className="divide-y divide-ink/[0.07]">
               {preview.tables.map((t) => (
                 <li key={t.name} className="px-5 py-2.5 text-sm">
@@ -574,7 +573,7 @@ export function ImportScreen({ id, data, error, busy, run, load }: PetsProps & {
             </div>
           </Card>
           {flagged.length > 0 && (
-            <Card title="Check these">
+            <Card title="Check These">
               <ul className="divide-y divide-ink/[0.07]">
                 {flagged.map((r) => (
                   <ImportLine key={`${r.table}:${r.line}`} r={r} pet={pet} />
@@ -582,7 +581,7 @@ export function ImportScreen({ id, data, error, busy, run, load }: PetsProps & {
               </ul>
             </Card>
           )}
-          <Card title="Every row">
+          <Card title="Every Row">
             {showAll ? (
               <ul className="divide-y divide-ink/[0.07]">
                 {rows.map((r) => (

@@ -3,7 +3,7 @@ import { petsApi, type PetInfo, type PetsOverview, type Species } from './api'
 import { ask } from './confirm'
 import { icons } from './icons'
 import { HOME_BACK } from './nav'
-import { age, canCare, day, entryText, fieldCls, go, handlingText, labelCls, myCare, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
+import { age, canCare, day, fieldCls, go, handlingText, labelCls, myCare, PETS_BACK, speciesIcon, speciesName, toGrams, usePets, usesPounds, weightText, type PetsProps } from './pets'
 import { CareItem, Chips, Field, LogRow } from './PetsParts'
 import { RoutineScreen } from './PetsRoutine'
 import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Page, PageHeader, Row, Rows, Sections, smallBtn, smallBtnOn } from './ui'
@@ -47,12 +47,9 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
   // Yours to do: your own care (less what a connection's covering) and care assigned to you (DECISIONS.md 369).
   const mine = data ? myCare(data) : []
   const due = mine.filter((r) => r.next.daysUntil <= 0)
-  const overdue = due.filter((r) => r.next.daysUntil < 0).length
   // What's due, then anything in the next three days; at least the next one.
   const soon = mine.filter((r) => r.next.daysUntil <= 3)
   const upNext = soon.length > 0 ? soon.slice(0, 6) : mine.slice(0, 1)
-  const ownRoutines = data?.routines.filter((r) => !r.owner).length ?? 0
-  const last = data?.log[0]
   return (
     <Page>
       <PageHeader
@@ -61,24 +58,19 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
         action={
           <span className="flex items-center gap-3">
             <AppTasks source="pets" name="Pets" />
-            <GearLink href="#/pets/settings" label="Pets settings" />
+            <GearLink href="#/pets/settings" label="Pets Settings" />
           </span>
         }
       />
       <Status error={error} data={data} onRetry={load} />
       {data && data.pets.length === 0 && (
-        <Card>
-          <div className="p-5 text-sm">
-            <p>Add your pets, then the care they need. Pets plans each thing on a day you’re home, around the trips on your schedule.</p>
-            <a href="#/pets/pet/new" className="mt-4 block">
-              <Button>Add a pet</Button>
-            </a>
-          </div>
-        </Card>
+        <a href="#/pets/pet/new" className="mt-6 block">
+          <Button>Add a Pet</Button>
+        </a>
       )}
       {data && <ShareRequests o={data} run={run} busy={busy} />}
       {data && upNext.length > 0 && (
-        <Card title="Up next">
+        <Card title="Up Next">
           <ul className="divide-y divide-ink/[0.07]">
             {upNext.map((r) => (
               <CareItem key={r.id} r={r} o={data} run={run} busy={busy} />
@@ -90,19 +82,9 @@ function PetsHome({ data, error, busy, run, load }: PetsProps) {
       {data && (
         <Card>
           <Rows>
-            <Row icon={icons.pets} label={<span className="font-semibold">Pets</span>} hint={data.pets.map((p) => p.name).join(', ') || 'Add your pets'} href="#/pets/list" />
-            <Row
-              icon={icons.care}
-              badge={due.length}
-              label={<span className="font-semibold">Care</span>}
-              hint={
-                ownRoutines === 0 && data.routines.length === 0
-                  ? 'Litter, nails, feeding, the vet'
-                  : `${ownRoutines} ${ownRoutines === 1 ? 'routine' : 'routines'}${overdue ? ` · ${overdue} overdue` : ''}`
-              }
-              href="#/pets/care"
-            />
-            <Row icon={icons.log} label={<span className="font-semibold">Log</span>} hint={last ? `${entryText(last, data)} · ${day(last.on)}` : 'Everything done, refused or noted'} href="#/pets/log" />
+            <Row icon={icons.pets} label={<span className="font-semibold">Pets</span>} href="#/pets/list" />
+            <Row icon={icons.care} badge={due.length} label={<span className="font-semibold">Care</span>} href="#/pets/care" />
+            <Row icon={icons.log} label={<span className="font-semibold">Log</span>} href="#/pets/log" />
           </Rows>
         </Card>
       )}
@@ -139,7 +121,7 @@ function PetList({ data, error, load }: PetsProps) {
   const shared = data?.pets.filter((p) => p.owner) ?? []
   return (
     <Page>
-      <PageHeader title="Your pets" back={PETS_BACK} />
+      <PageHeader title="Your Pets" back={PETS_BACK} />
       <Status error={error} data={data} onRetry={load} />
       {data && (
         <>
@@ -149,7 +131,7 @@ function PetList({ data, error, load }: PetsProps) {
             </Card>
           )}
           {shared.length > 0 && (
-            <Card title="Shared with you">
+            <Card title="Shared With You">
               <PetRows pets={shared} today={data.today} />
             </Card>
           )}
@@ -184,7 +166,7 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
   if (data && !isNew && !pet)
     return (
       <Page>
-        <PageHeader title="Pet" back={{ href: '#/pets/list', label: 'Your pets' }} />
+        <PageHeader title="Pet" back={{ href: '#/pets/list', label: 'Your Pets' }} />
         <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">That pet isn’t on your list anymore.</p>
       </Page>
     )
@@ -212,7 +194,7 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
       <PageHeader
         title={isNew ? 'Add a pet' : (pet?.name ?? 'Pet')}
         sub={[pet?.owner ? `${pet.owner.name}’s` : null, pet?.birthday && data ? age(pet.birthday, data.today) : null].filter(Boolean).join(' · ') || undefined}
-        back={{ href: '#/pets/list', label: 'Your pets' }}
+        back={{ href: '#/pets/list', label: 'Your Pets' }}
       />
       <Status error={error} data={data} onRetry={load} />
       {data && pet && (
@@ -259,13 +241,13 @@ function PetScreen({ id, data, error, busy, run, load }: PetsProps & { id: strin
               />
             </div>
             <div className="mt-4">
-              <span className={labelCls}>Birthday (or about when)</span>
+              <span className={labelCls}>Birthday</span>
               <div className="mt-1 flex">
                 <DateField label="Birthday" placeholder="Not set" value={birthday} max={data?.today} onChange={setBirthday} />
               </div>
             </div>
             {species === 'snake' && (
-              <Field label="Don’t handle for this many days after a feed">
+              <Field label="Days not to handle after a feed">
                 <input
                   value={noHandle}
                   onChange={(e) => setNoHandle(e.target.value.replace(/D/g, '').slice(0, 2))}
@@ -336,7 +318,7 @@ function QuickLog({ pet, today, run, busy }: { pet: PetInfo; today: string; run:
           )}
           {!pet.owner && (
             <a href={`#/pets/import/${pet.id}`} className={smallBtn}>
-              Import history
+              Import History
             </a>
           )}
         </div>
@@ -375,7 +357,7 @@ function CareList({ data, error, busy, run, load }: PetsProps) {
   const shared = data?.routines.filter((r) => r.owner) ?? []
   return (
     <Page>
-      <PageHeader title="Care" sub="Planned on days you’re home" back={PETS_BACK} />
+      <PageHeader title="Care" back={PETS_BACK} />
       <Status error={error} data={data} onRetry={load} />
       {data && (
         <>
@@ -389,7 +371,7 @@ function CareList({ data, error, busy, run, load }: PetsProps) {
             </Card>
           )}
           {shared.length > 0 && (
-            <Card title="Shared with you">
+            <Card title="Shared With You">
               <ul className="divide-y divide-ink/[0.07]">
                 {shared.map((r) => (
                   <CareItem key={r.id} r={r} o={data} run={run} busy={busy} />
@@ -398,7 +380,7 @@ function CareList({ data, error, busy, run, load }: PetsProps) {
             </Card>
           )}
           <a href="#/pets/routine/new" className="mt-6 block">
-            <Button kind={own.length ? 'secondary' : 'primary'}>Add a routine</Button>
+            <Button kind={own.length ? 'secondary' : 'primary'}>Add a Routine</Button>
           </a>
         </>
       )}
@@ -409,11 +391,11 @@ function CareList({ data, error, busy, run, load }: PetsProps) {
 function LogScreen({ data, error, run, load }: PetsProps) {
   return (
     <Page>
-      <PageHeader title="Log" sub="Tap an entry to remove it" back={PETS_BACK} />
+      <PageHeader title="Log" back={PETS_BACK} />
       <Status error={error} data={data} onRetry={load} />
       {data &&
         (data.log.length === 0 ? (
-          <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">Nothing logged yet. Mark care done from Care, or log a weight from a pet.</p>
+          <p className="mt-6 px-1 text-sm text-ink-soft">Nothing logged yet.</p>
         ) : (
           <Sections sections={byMonth(data.log, (e) => e.on)}>
             {(list) => (
@@ -446,23 +428,22 @@ function PetsSettings({ data, error, busy, run, load }: PetsProps) {
   }
   return (
     <Page>
-      <PageHeader title="Pets settings" back={PETS_BACK} />
+      <PageHeader title="Pets Settings" back={PETS_BACK} />
       <Status error={error} data={data} onRetry={load} />
       {data && (
-        <Card title="Home days">
+        <Card title="Home Days">
           <form onSubmit={(e) => void save(e)} className="p-5 pt-3 text-sm">
-            <p className="text-ink-soft">Care is planned on days you’re home. A trip’s first and last days still count as home when there’s time before you leave or after you’re back.</p>
-            <Field label="A trip’s first day is home if you report at or after">
+            <Field label="First day is home if you report after">
               <input type="time" value={report} onChange={(e) => (setReport(e.target.value), setSaved(false))} required className={fieldCls} />
             </Field>
-            <Field label="A trip’s last day is home if you’re released by">
+            <Field label="Last day is home if released by">
               <input type="time" value={release} onChange={(e) => (setRelease(e.target.value), setSaved(false))} required className={fieldCls} />
             </Field>
             <Button type="submit" disabled={busy} className="mt-5">
               {saved ? 'Saved' : 'Save'}
             </Button>
             <button type="button" disabled={busy} onClick={() => void run(() => petsApi.settings('12:00', '18:00')).then(() => (setReport('12:00'), setRelease('18:00')))} className={`${smallBtn} mt-4`}>
-              Back to noon and 6 PM
+              Reset
             </button>
           </form>
         </Card>

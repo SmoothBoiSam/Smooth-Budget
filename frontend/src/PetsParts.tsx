@@ -51,11 +51,15 @@ export function CareItem({ r, o, run, busy }: { r: CareRoutineInfo; o: PetsOverv
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{r.name}</span>
           <span className="mt-0.5 block truncate text-xs text-ink-soft">{[whose, r.next.retry ? 'Trying again' : null, note].filter(Boolean).join(' · ')}</span>
+          {/* Due: the status on its own line, so a long one never squeezes the name. */}
+          {due && <span className={`mt-0.5 block text-xs font-semibold ${r.next.daysUntil < 0 ? 'text-danger' : 'text-gold-ink'}`}>{r.next.label}</span>}
         </span>
-        <span className={`shrink-0 text-right text-xs font-semibold ${r.next.daysUntil < 0 ? 'text-danger' : due ? 'text-gold-ink' : 'text-ink-soft'}`}>
-          <span className="block">{r.next.label}</span>
-          {!due && <span className="block font-normal">{when}</span>}
-        </span>
+        {!due && (
+          <span className="shrink-0 text-right text-xs font-semibold text-ink-soft">
+            <span className="block">{r.next.label}</span>
+            <span className="block font-normal">{when}</span>
+          </span>
+        )}
       </a>
       {due && canCare(r) && (
         <button

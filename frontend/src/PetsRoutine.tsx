@@ -4,7 +4,7 @@ import { ask } from './confirm'
 import { icons } from './icons'
 import { aroundTrips, canCare, day, fieldCls, go, labelCls, petNames, speciesIcon, type PetsProps } from './pets'
 import { Chips, Field, LogRow } from './PetsParts'
-import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, DateField, ErrorNotice, Loading, Page, PageHeader, Row, Rows, Section, smallBtn, smallBtnOn } from './ui'
 
 const CARE_BACK = { href: '#/pets/care', label: 'Care' }
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -88,14 +88,14 @@ function NewRoutine({ o, error, busy, run }: { o: PetsOverview; error: string | 
   const templates = [...o.templates].sort((a, b) => Number(!kinds.has(a.for)) - Number(!kinds.has(b.for)))
   return (
     <Page>
-      <PageHeader title="Add a routine" back={CARE_BACK} />
+      <PageHeader title="Add a Routine" back={CARE_BACK} />
       {error && (
         <div className="mt-6">
           <ErrorNotice message={error} />
         </div>
       )}
       {!form ? (
-        <Card title="Start from">
+        <Card title="Start From">
           <Rows>
             {templates.map((t) => (
               <Row
@@ -154,22 +154,22 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
         </div>
       )}
 
-      <Card title="Next">
-        <div className="flex items-center gap-3 px-5 py-4 text-sm">
+      <Section title="Next">
+        <div className="flex items-center gap-3 text-sm">
           <span className="w-7 shrink-0">{firstPet ? speciesIcon(firstPet.species) : icons.care}</span>
           <span className="min-w-0 flex-1">
             <span className="block text-base font-semibold">{r.next.planned ? day(r.next.planned) : 'No home day nearby'}</span>
             <span className={`block text-xs font-semibold ${r.next.daysUntil < 0 ? 'text-danger' : r.next.daysUntil === 0 ? 'text-gold-ink' : 'text-ink-soft'}`}>
               {r.next.label}
-              {r.next.retry ? ' · trying again after a refusal' : ''}
+              {r.next.retry ? ' · trying again' : ''}
             </span>
             {note && <span className="mt-0.5 block text-xs text-ink-soft">{note}</span>}
           </span>
         </div>
-      </Card>
+      </Section>
 
       {canCare(r) && (
-        <Card title="Log it">
+        <Card title="Log It">
           <div className="p-5 pt-3 text-sm">
             <div className="flex gap-3">
               <div className="min-w-0 flex-1">
@@ -200,7 +200,6 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
               Skipped
             </button>
           </div>
-          {isFeed && <p className="mt-3 text-xs text-ink-soft">A refusal doesn’t restart the count: the next try is planned a few days on.</p>}
         </div>
       </Card>
       )}
@@ -215,8 +214,9 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
         </Card>
       )}
 
-      <Card title="Schedule">
+      <Section title="Schedule">
         {editing ? (
+          <div className="neu -mx-1 rounded-3xl">
           <RoutineForm
             o={o}
             initial={{ name: r.name, template: r.template, repeat: r.repeat, every: r.every, anchor: r.anchor, weekdays: r.weekdays, day: r.day, month: r.month, flexEarly: r.flexEarly, flexLate: r.flexLate, petIds: r.petIds }}
@@ -226,11 +226,12 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
             }}
             onCancel={() => setEditing(false)}
           />
+          </div>
         ) : (
-          <div className="p-5 pt-3 text-sm">
+          <div className="text-sm">
             {r.fromGuide && (
               <p className="mb-3 rounded-xl bg-ink/[0.05] px-3 py-2 text-xs">
-                {r.fromGuide} This schedule is used when the guide has no row for {petNames(o, r.petIds)}.
+                {r.fromGuide}
               </p>
             )}
             <p>{scheduleText(r)}</p>
@@ -250,7 +251,7 @@ function Routine({ r, o, error, busy, run }: { r: CareRoutineInfo; o: PetsOvervi
             )}
           </div>
         )}
-      </Card>
+      </Section>
     </Page>
   )
 }
@@ -377,7 +378,6 @@ function RoutineForm({
         <Num label="Days early is fine" value={f.flexEarly} onChange={(flexEarly) => set({ flexEarly })} min={0} max={30} />
         <Num label="Days late is fine" value={f.flexLate} onChange={(flexLate) => set({ flexLate })} min={0} max={30} />
       </div>
-      <p className="mt-1.5 text-xs text-ink-soft">The leeway lets it move to a day you’re home instead of during a trip.</p>
 
       {isNew && (
         <div className="mt-4">
