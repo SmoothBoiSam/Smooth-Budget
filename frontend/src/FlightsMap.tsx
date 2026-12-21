@@ -94,6 +94,53 @@ function darken(m: MapLibreMap) {
     }
   }
 }
+/**
+ * Midnight Navy (DECISIONS.md 453): the dark map's own palette, set on top of the darkened style. Deep navy water, charcoal
+ * land, roads a step lighter, soft gray borders, muted labels. The low-zoom relief raster is hidden, so the land stays flat.
+ */
+const MIDNIGHT = {
+  land: '#14171d',
+  cover: '#171b22',
+  water: '#0c1c33',
+  waterway: '#123056',
+  building: '#1d2129',
+  road: '#2a313c',
+  major: '#3b4555',
+  casing: '#14171d',
+  border: '#5d6677',
+  aeroway: '#262b34',
+  text: '#aeb7c4',
+  waterText: '#5d7fae',
+  halo: '#0e1116',
+}
+function midnight(m: MapLibreMap) {
+  const set = (id: string, prop: string, value: string) => m.setPaintProperty(id, prop as 'fill-color', value, { validate: false })
+  for (const layer of m.getStyle().layers ?? []) {
+    const id = layer.id
+    try {
+      if (layer.type === 'raster') {
+        if (id !== 'radar') m.setLayoutProperty(id, 'visibility', 'none')
+      } else if (layer.type === 'background') set(id, 'background-color', MIDNIGHT.land)
+      else if (layer.type === 'fill') {
+        if (/water/.test(id)) set(id, 'fill-color', MIDNIGHT.water)
+        else if (/building/.test(id)) set(id, 'fill-color', MIDNIGHT.building)
+        else if (/aeroway/.test(id)) set(id, 'fill-color', MIDNIGHT.aeroway)
+        else if (/land|park|natural/.test(id)) set(id, 'fill-color', MIDNIGHT.cover)
+      } else if (layer.type === 'line') {
+        if (/waterway|water/.test(id)) set(id, 'line-color', MIDNIGHT.waterway)
+        else if (/boundary/.test(id)) set(id, 'line-color', MIDNIGHT.border)
+        else if (/aeroway/.test(id)) set(id, 'line-color', MIDNIGHT.aeroway)
+        else if (/casing/.test(id)) set(id, 'line-color', MIDNIGHT.casing)
+        else if (/road|bridge|tunnel|highway/.test(id)) set(id, 'line-color', /motorway|trunk|primary/.test(id) ? MIDNIGHT.major : MIDNIGHT.road)
+      } else if (layer.type === 'symbol') {
+        set(id, 'text-color', /water|ocean|sea|lake/.test(id) ? MIDNIGHT.waterText : MIDNIGHT.text)
+        set(id, 'text-halo-color', MIDNIGHT.halo)
+      }
+    } catch {
+      // a layer without that paint
+    }
+  }
+}
 const isDark = () => document.documentElement.classList.contains('dark')
 
 function lineData(lines: MapLine[]) {
@@ -243,7 +290,10 @@ export default function FlightsMap({
         })
         created.on('style.load', () => {
           // Again after a theme change, which swaps the style and its layers.
-          if (dark) darken(created)
+          if (dark) {
+            darken(created)
+            midnight(created)
+          }
           // State and province borders at every zoom (DECISIONS.md 452): the style only draws them from zoom 5, dotted.
           if (created.getLayer('boundary_3'))
             try {

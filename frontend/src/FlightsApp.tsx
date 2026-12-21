@@ -41,7 +41,9 @@ import { CommuteCard, CommuteSettingsCard } from './Commute'
 import { PhaseSettingsCard } from './FlightLive'
 import { LegScreen, LiveSettingsCard } from './NextFlight'
 import { NowSection } from './FlightsNow'
-import { useSaveBriefings } from './legPhases'
+import { useNow, useSaveBriefings } from './legPhases'
+import { Foldable, TripRail } from './TripProgress'
+import { legTimes, releaseOf, step, when } from './tripSteps'
 import { useResume } from './offline'
 import { fieldCls } from './pets'
 import { Chips, Field } from './PetsParts'
@@ -318,8 +320,8 @@ function TripsScreen({ past = false, onSignedOut }: { past?: boolean; onSignedOu
       {months && (
         <Card>
           <Rows>
-            <Row icon={icons.days} label="Past trips" hint="The trips you've flown, by month" href="#/flights/past" />
-            <Row icon={icons.upload} label="Upload a schedule" hint="Import a month and edit past schedules" href="#/flights/schedule" />
+            <Row icon={icons.days} label="Past Trips" href="#/flights/past" />
+            <Row icon={icons.upload} label="Upload a Schedule" href="#/flights/schedule" />
           </Rows>
         </Card>
       )}
@@ -479,7 +481,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
 /** The tail a leg flies: the live one once it's known, else the schedule's. */
 const tailOf = (l: FlightLeg) => l.flown?.tail ?? l.tail
 
-function LegRow({ leg, next, after = false }: { leg: FlightLeg; next: FlightLeg | null; after?: boolean }) {
+function LegRow({ leg, next, after = false, done = false, wait = false }: { leg: FlightLeg; next: FlightLeg | null; after?: boolean; done?: boolean; wait?: boolean }) {
   // The plane's type once its tail is known (L13), else the planned one.
   const type = aircraftName(leg.flown?.aircraft ?? leg.aircraft)
   const f = leg.flown
@@ -488,7 +490,7 @@ function LegRow({ leg, next, after = false }: { leg: FlightLeg; next: FlightLeg 
   const turn = next && leg.turnMinutes != null ? leg.turnMinutes : null
   const swap = turn != null && !!tail && !!tailOf(next!) && tail !== tailOf(next!)
   return (
-    <li className={`relative flex items-start gap-3 px-5 text-sm ${after ? 'pt-6' : 'pt-3.5'} ${turn != null ? 'pb-6' : 'pb-3.5'}`}>
+    <li className={`relative flex items-start gap-3 px-5 text-sm ${after ? 'pt-6' : 'pt-3.5'} ${turn != null ? 'pb-6' : 'pb-3.5'} ${done ? 'opacity-50' : ''}`} {...step(done, wait)}>
       {f && <a href={`#/flights/leg/${f.id}`} className="absolute inset-0" aria-label={`Flight ${leg.flight}: live details`} />}
       <span className="w-12 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-soft">{leg.flight}</span>
       <span className="min-w-0 flex-1">
@@ -583,6 +585,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   }, [load])
   const [picking, setPicking] = useState(false)
   const [saving, setSaving] = useState(false)
+  const now = useNow(30_000)
   const pick = (type: string) => {
     setSaving(true)
     flightsApi
@@ -668,16 +671,42 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
 
       {/* In the order it happens (L13, DECISIONS.md 441): the commute, each day and its overnight, the commute home. A day at
           the hotel on a 24+ hour overnight is part of that overnight. */}
-      {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="out" />}
+      {/* The progress line down the right (DECISIONS.md 453): done steps fade, done sections fold. */}
+      <TripRail now={now}>
+        {t.status !== 'done' && !t.dropped && worked[0] && (
+          <Foldable done={now >= when(worked[0].date, worked[0].report)} title="Commute">
+            <div {...step(now >= when(worked[0].date, worked[0].report))}>
+              <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="out" />
+            </div>
+          </Foldable>
+        )}
 
-      {worked.map((d, i) => (
-        <Fragment key={d.date}>
-          <TripDayCard day={d} isToday={d.date === today} />
-          {d.overnight && <OvernightCard night={d.overnight} until={worked[i + 1] ?? null} />}
-        </Fragment>
-      ))}
+        {worked.map((d, i) => {
+          const until = worked[i + 1] ?? null
+          const dayDone = now >= releaseOf(d)
+          const nightDone = until ? now >= when(until.date, until.report) : dayDone
+          return (
+            <Fragment key={d.date}>
+              <Foldable done={dayDone} title={dayTitle(d, d.date === today)}>
+                <TripDayCard day={d} isToday={d.date === today} now={now} />
+              </Foldable>
+              {d.overnight && (
+                <Foldable done={nightDone} title={`Overnight · ${d.overnight.city ?? d.overnight.airport}`}>
+                  <div {...step(nightDone)}>
+                    <OvernightCard night={d.overnight} until={until} />
+                  </div>
+                </Foldable>
+              )}
+            </Fragment>
+          )
+        })}
 
-      {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="home" />}
+        {t.status !== 'done' && !t.dropped && worked.length > 0 && (
+          <div {...step(now >= releaseOf(worked[worked.length - 1]) + 90 * 60_000)}>
+            <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="home" />
+          </div>
+        )}
+      </TripRail>
 
       {trip.crew.length > 0 && (
         <Card
@@ -685,7 +714,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
           action={
             t.status !== 'upcoming' ? (
               <a href={reviewHref(t)} className="text-xs font-semibold text-accent">
-                {trip.crew.every((c) => c.review) ? 'Your reviews' : 'Review your crew'}
+                {trip.crew.every((c) => c.review) ? 'Your Reviews' : 'Review Your Crew'}
               </a>
             ) : undefined
           }
@@ -771,15 +800,26 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 /** A day of the trip (L13): report first, the flights, then release, duty and credit after the last one. */
-function TripDayCard({ day, isToday }: { day: TripDay; isToday: boolean }) {
+const dayTitle = (day: TripDay, isToday: boolean) =>
+  `${isToday ? 'Today · ' : ''}${new Date(day.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}`
+
+function TripDayCard({ day, isToday, now }: { day: TripDay; isToday: boolean; now: number }) {
   return (
-    <Card title={`${isToday ? 'Today · ' : ''}${new Date(day.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}`}>
+    <Card title={dayTitle(day, isToday)}>
       <p className="px-5 pt-4 pb-1 text-sm">
         Report <span className="font-semibold tabular-nums">{day.report}</span>
       </p>
       <Rows>
         {day.legs.map((l, i, all) => (
-          <LegRow key={l.seq} leg={l} next={all[i + 1] ?? null} after={i > 0 && all[i - 1].turnMinutes != null} />
+          <LegRow
+            key={l.seq}
+            leg={l}
+            next={all[i + 1] ?? null}
+            after={i > 0 && all[i - 1].turnMinutes != null}
+            done={now >= legTimes(day.date, l).end}
+            // On a turn: the flight before it is done and this one hasn't left.
+            wait={i > 0 && now >= legTimes(day.date, all[i - 1]).end && now < legTimes(day.date, l).start}
+          />
         ))}
       </Rows>
       <p className="border-t border-ink/[0.07] px-5 py-3.5 text-xs text-ink-soft">

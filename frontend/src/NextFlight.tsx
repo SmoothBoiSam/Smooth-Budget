@@ -75,7 +75,7 @@ export function NextFlightCard({ next, commute }: { next: NextFlight; commute?: 
   if (!l) return null
   const p = phaseText(l)
   return (
-    <Card title={l.phase === 'before' ? 'Next Flight' : 'This Flight'}>
+    <Card className="mt-0!">
       <a href={`#/flights/leg/${l.id}`} className="flex items-start gap-3 p-5">
         <span className="w-7 shrink-0">{icons.plane}</span>
         <span className="min-w-0 flex-1">

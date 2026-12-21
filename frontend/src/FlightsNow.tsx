@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { flightsApi, tripHref, type LegLive, type NextFlight, type NowInfo, type NowNight, type Timing } from './api'
+import { flightsApi, tripHref, type LegLive, type NextFlight, type NowInfo, type NowNight, type OvernightRef, type Timing } from './api'
 import { typeName } from './aircraft'
 import { RideCard } from './AltitudeGraph'
 import { CommuteLine } from './Commute'
@@ -11,7 +11,7 @@ import { clock, liveFlight, STEP, untilText, useNow, usePlanePosition } from './
 import { NextFlightCard } from './NextFlight'
 import { saved } from './offline'
 import { fieldCls } from './pets'
-import { Button, Card, Pill, SectionTitle } from './ui'
+import { Button, Card, Chevron, Pill, SectionTitle } from './ui'
 
 // The Now section at the top of Flights (L13, DECISIONS.md 430): what's going on right now, from the server's state and
 // the live flight. A day off shows the next trip; before report, the train and the first flight; at the airport, the
@@ -101,7 +101,7 @@ function AirportCard({ next, l, now }: { next: NextFlight; l: LegLive; now: numb
   const i = l.inbound
   const late = i && !i.landed && i.lands && ((i.spareMinutes ?? 99) < 20 || (i.lateMinutes ?? 0) >= 10)
   return (
-    <Card title={l.personal ? 'Your Own Flight' : l.deadhead ? 'Deadheading' : 'Your Flight'}>
+    <Card className="mt-0!">
       <a href={`#/flights/leg/${l.id}`} className="block p-5">
         <span className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-semibold">
@@ -164,8 +164,7 @@ function FlyingCard({ next, l, now, onPhase }: { next: NextFlight; l: LegLive; n
   if (plane && trail.length > 0 && f.airborne) trail.push(plane.at)
   const lands = Date.parse(l.times.on ?? l.times.in)
   return (
-    <section className="mt-8">
-      <SectionTitle title={l.personal ? 'Your Own Flight' : l.deadhead ? 'Deadheading' : f.airborne || l.phase === 'air' ? 'In the Air' : 'Your Flight'} />
+    <section>
       <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar bleed height={260} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
       <a href={`#/flights/leg/${l.id}`} className="neu mt-3 block rounded-3xl p-5">
         <span className="flex flex-wrap items-center justify-between gap-2">
@@ -258,9 +257,9 @@ function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now:
   const pins: MapPin[] = hotel ? [{ at: hotel, label: night.hotel ?? 'Hotel', kind: 'hotel' }] : airport ? [{ at: airport, label: night.airport, kind: 'airport' }] : []
   const van = night.vanUtc ? Date.parse(night.vanUtc) : null
   return (
-    <section className="mt-8">
-      <SectionTitle title={`Overnight · ${night.city ?? night.airport}`} />
-      <div className="px-1">
+    <section>
+      <p className="px-1 text-lg font-bold">Overnight · {night.city ?? night.airport}</p>
+      <div className="mt-1 px-1">
         {editing ? (
           <form onSubmit={(e) => void save(e)}>
             <label className="block text-sm font-semibold" htmlFor="van-time">
@@ -347,8 +346,9 @@ function DoneCard({ now: n }: { now: NowInfo }) {
   const d = n.done
   const h = n.commute?.home
   return (
-    <Card title={`Trip ${t.code} Done`}>
+    <Card className="mt-0!">
       <div className="p-5">
+        <p className="mb-3 text-lg font-bold">Trip {t.code} Done</p>
         {h && n.commute && (
           <p className="mb-3 text-sm">
             Take the <b>{h.train.departs}</b> {h.train.route} home from {n.commute.airport}
@@ -365,9 +365,9 @@ function DoneCard({ now: n }: { now: NowInfo }) {
             <Tile label="Nights" value={d.nights} />
           </span>
         )}
-        {d?.flatNetPercent != null && <p className="mt-2 text-xs text-ink-soft">After taxes is about {d.flatNetPercent}% until your pay stubs teach it more.</p>}
+        {d?.flatNetPercent != null && <p className="mt-2 text-xs text-ink-soft">About {d.flatNetPercent}% after taxes until you add pay stubs.</p>}
         <a href={tripHref(t)} className="mt-3 inline-block text-sm font-semibold text-accent">
-          See the trip
+          See the Trip
         </a>
       </div>
     </Card>
@@ -379,13 +379,11 @@ function OffCard({ now: n }: { now: NowInfo }) {
   const t = n.trip
   if (!t)
     return (
-      <Card>
-        <p className="p-5 text-sm text-ink-soft">No trips coming up.</p>
-      </Card>
+      <p className="px-1 text-sm text-ink-soft">No trips coming up.</p>
     )
   const aircraft = (t.aircraft ?? []).map((a) => typeName(a) ?? a).join(', ')
   return (
-    <Card title="Next Trip">
+    <Card className="mt-0!">
       <a href={tripHref(t)} className="flex items-start gap-3 p-5">
         <span className="w-7 shrink-0">{icons.plane}</span>
         <span className="min-w-0 flex-1">
@@ -409,12 +407,12 @@ function OffCard({ now: n }: { now: NowInfo }) {
   )
 }
 
-/** Before report on a trip day (L13): when to leave and which train, then the first flight. */
-function CommuteCardNow({ now: n, next }: { now: NowInfo; next: NextFlight | null }) {
+/** Before report on a trip day (L13): when to leave and which train. The first flight is Up Next. */
+function CommuteCardNow({ now: n }: { now: NowInfo }) {
   const t = n.trip!
   return (
     <>
-      <Card title="Today">
+      <Card className="mt-0!">
         <a href={tripHref(t)} className="block p-5">
           <span className="block font-semibold">
             Trip {t.code} · report {t.report.slice(11, 16)}
@@ -423,7 +421,6 @@ function CommuteCardNow({ now: n, next }: { now: NowInfo; next: NextFlight | nul
           {n.commute?.out ? <CommuteLine plan={n.commute} className="mt-1" /> : n.leaveBy ? <span className="mt-1 block text-sm font-semibold text-gold-ink">Leave by {n.leaveBy}</span> : null}
         </a>
       </Card>
-      {next?.leg && <NextFlightCard next={next} />}
     </>
   )
 }
@@ -433,8 +430,9 @@ function WorkCard({ now: n, next, nowMs, onChanged }: { now: NowInfo; next: Next
   const l = next?.leg
   if (!next || !l || l.date > (n.day?.date ?? l.date))
     return (
-      <Card title="Done Flying Today">
+      <Card className="mt-0!">
         <p className="p-5 text-sm">
+          <span className="block font-semibold">Done flying today</span>
           Release {n.day?.release}
           {n.day?.overnight ? ` · overnight in ${n.day.overnight.city ?? n.day.overnight.airport}` : ''}
         </p>
@@ -450,25 +448,112 @@ function WorkCard({ now: n, next, nowMs, onChanged }: { now: NowInfo; next: Next
 
 export function NowSection({ now, next, onChanged, onError }: { now: NowInfo; next: NextFlight | null; onChanged: () => void; onError: (e: unknown) => void }) {
   const nowMs = useNow(5_000)
+  const l = next?.leg ?? null
+  // Now (DECISIONS.md 453): what you're in right now. Up Next: the step after it. Each opens the same page as My Trips would.
+  let current: ReactNode = null
+  let upNext: ReactNode = null
   switch (now.state) {
     case 'commute':
-      return <CommuteCardNow now={now} next={next} />
-    case 'work':
-      return <WorkCard now={now} next={next} nowMs={nowMs} onChanged={onChanged} />
+      current = <CommuteCardNow now={now} />
+      upNext = next && l ? <NextFlightCard next={next} /> : null
+      break
+    case 'work': {
+      current = <WorkCard now={now} next={next} nowMs={nowMs} onChanged={onChanged} />
+      // The flight after this one today, else tonight's overnight, else the way home.
+      const flyingToday = !!l && l.date <= (now.day?.date ?? l.date)
+      const after = flyingToday && next ? next.later.find((x) => x.date === l!.date && !x.cancelled) : undefined
+      upNext = after ? <UpNextFlight l={after} /> : now.day?.overnight ? <UpNextNight night={now.day.overnight} /> : <UpNextHome now={now} />
+      break
+    }
     case 'layover':
-      return now.night ? <LayoverCard key={now.night.night} night={now.night} now={nowMs} onChanged={onChanged} onError={onError} /> : <OffCard now={now} />
+      current = now.night ? <LayoverCard key={now.night.night} night={now.night} now={nowMs} onChanged={onChanged} onError={onError} /> : null
+      upNext = next && l ? <NextFlightCard next={next} /> : null
+      break
     case 'done':
-      return <DoneCard now={now} />
+      current = <DoneCard now={now} />
+      break
     default: {
       // A personal flight today on a day off (L13): passenger mode, like a deadhead.
-      const l = next?.leg
       const soon = l?.personal && !l.cancelled && l.phase !== 'in' && Date.parse(l.departureUtc) - nowMs < 16 * 60 * MIN
-      return (
-        <>
-          {soon && next && l && (l.phase === 'before' ? <AirportCard next={next} l={l} now={nowMs} /> : <FlyingCard next={next} l={l} now={nowMs} onPhase={onChanged} />)}
-          <OffCard now={now} />
-        </>
-      )
+      if (soon && next && l) current = l.phase === 'before' ? <AirportCard next={next} l={l} now={nowMs} /> : <FlyingCard next={next} l={l} now={nowMs} onPhase={onChanged} />
+      upNext = <OffCard now={now} />
     }
   }
+  return (
+    <>
+      {current && (
+        <section className="mt-8" aria-label="Now">
+          <SectionTitle title="Now" />
+          {current}
+        </section>
+      )}
+      {upNext && (
+        <section className="mt-8" aria-label="Up Next">
+          <SectionTitle title="Up Next" />
+          {upNext}
+        </section>
+      )}
+    </>
+  )
+}
+
+/** Up Next: the flight after this one today, a tap from its page. */
+function UpNextFlight({ l }: { l: LegLive }) {
+  return (
+    <Card className="mt-0!">
+      <a href={`#/flights/leg/${l.id}`} className="flex items-start gap-3 p-5">
+        <span className="w-7 shrink-0">{icons.plane}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">
+            {l.flight} · {l.origin} → {l.destination}
+          </span>
+          <span className="mt-0.5 block text-sm text-ink-soft">
+            Departs {l.expectedOut ?? l.departure}
+            {l.gate ? ` · Gate ${l.gate}` : ''}
+            {l.tail ? ` · ${l.tail}` : ''}
+          </span>
+        </span>
+        <Chevron />
+      </a>
+    </Card>
+  )
+}
+
+/** Up Next after the day's last flight: tonight's overnight, a tap from its page. */
+function UpNextNight({ night }: { night: OvernightRef }) {
+  return (
+    <Card className="mt-0!">
+      <a href={`#/flights/overnight/${night.id}`} className="flex items-start gap-3 p-5">
+        <span className="w-7 shrink-0">{icons.hotel}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Overnight · {night.city ?? night.airport}</span>
+          <span className="mt-0.5 block text-sm text-ink-soft">
+            {night.hotel ?? 'Hotel not listed yet'}
+            {night.layoverMinutes ? ` · ${hm(night.layoverMinutes)} layover` : ''}
+          </span>
+        </span>
+        <Chevron />
+      </a>
+    </Card>
+  )
+}
+
+/** Up Next on the trip's last day: the way home. */
+function UpNextHome({ now: n }: { now: NowInfo }) {
+  const h = n.commute?.home
+  return (
+    <Card className="mt-0!">
+      <a href={n.trip ? tripHref(n.trip) : '#/flights/trips'} className="flex items-start gap-3 p-5">
+        <span className="w-7 shrink-0">{icons.days}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">{h ? `Train home at ${h.train.departs}` : 'Home'}</span>
+          <span className="mt-0.5 block text-sm text-ink-soft">
+            Release {n.day?.release}
+            {h?.home ? ` · home about ${h.home}` : ''}
+          </span>
+        </span>
+        <Chevron />
+      </a>
+    </Card>
+  )
 }
