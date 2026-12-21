@@ -57,7 +57,7 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
     return (
       <Page>
         <PageHeader title="Person" back={{ href: '#/friends', label: 'People' }} />
-        <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">{id === 'transfers' ? 'No one’s transfers are tracked yet. Open a person and add the name on their transfers.' : 'That person isn’t on your list anymore.'}</p>
+        <p className="mt-6 px-1 text-sm text-ink-soft">{id === 'transfers' ? 'No one’s transfers are tracked yet.' : 'That person isn’t on your list anymore.'}</p>
       </Page>
     )
 

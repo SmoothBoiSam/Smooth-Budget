@@ -54,7 +54,7 @@ export default function PartnerSetting({
   return (
     <div className="rounded-3xl neu px-5 py-4">
       <p className="text-sm font-semibold">Name on {friendName}’s transfers</p>
-      <p className="text-xs text-ink-soft">As your bank shows it, like “Zelle payment from …”. Money from that name is theirs, not your income.</p>
+      <p className="text-xs text-ink-soft">As your bank shows it, like “Zelle payment from …”.</p>
       <form onSubmit={submit} className="mt-3 flex gap-3">
         <input
           value={name}

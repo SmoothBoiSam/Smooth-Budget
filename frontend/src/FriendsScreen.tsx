@@ -82,7 +82,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
 
   return (
     <Page>
-      <PageHeader title="People" sub="Who you split costs and share with" back={SETTINGS_BACK} />
+      <PageHeader title="People" back={SETTINGS_BACK} />
       {error && <ErrorNotice message={error} />}
       {!o && !error && <Loading shape="list" />}
 
@@ -118,10 +118,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
       {o && (
         <>
           {o.friends.length === 0 ? (
-            <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">
-              Add someone you split costs with: a partner, a roommate, a friend. They don’t need an account. If they make one, you can link it so you can send
-              each other requests.
-            </p>
+            <p className="mt-6 px-1 text-sm text-ink-soft">No one yet.</p>
           ) : (
             <Card>
               <Rows>
@@ -144,8 +141,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
 
           <form onSubmit={saveName} className="mt-6 rounded-3xl neu p-4">
             <label className="block">
-              <span className="text-sm font-semibold">Your name</span>
-              <span className="block text-xs text-ink-soft">What linked people see, like “Alex asks for $60”.</span>
+              <span className="text-sm font-semibold">Your Name</span>
               <div className="mt-2 flex gap-3">
                 <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Alex" className={friendField} />
                 <button type="submit" disabled={busy || !name.trim() || name.trim() === (o.yourName ?? '')} className={friendSaveBtn}>
@@ -155,9 +151,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
             </label>
           </form>
 
-          <p className="mt-4 px-1 text-xs text-ink-faint">
-            With a linked person, only what you send each other is shared (a name, a date, an amount and a note) and anything you turn on for them, like your trips. Never your balances, accounts or spending.
-          </p>
+          <p className="mt-4 px-1 text-xs text-ink-soft">Never your balances, accounts or spending.</p>
         </>
       )}
     </Page>

@@ -9,7 +9,7 @@ import HomeAppsSetting from './HomeAppsSetting'
 import Mystery from './Mystery'
 import BankConnections from './BankConnections'
 import { formatCents, formatTime } from './format'
-import { Card, Chevron, ErrorNotice, headerActionCls, Page, PageHeader, Row, Rows, smallBtn } from './ui'
+import { Card, Chevron, ErrorNotice, headerActionCls, Page, PageHeader, Row, Rows, Section, smallBtn } from './ui'
 import { HOME_BACK, SETTINGS_BACK } from './nav'
 
 const accountTypeLabel: Record<Account['type'], string> = { Checking: 'Checking', Savings: 'Savings', CreditCard: 'Credit card' }
@@ -78,7 +78,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
   if (sub === 'banks')
     return (
       <Page>
-        <PageHeader title="Bank connections" back={toAccounts} />
+        <PageHeader title="Bank Connections" back={toAccounts} />
         <BankConnections onChanged={changed} />
       </Page>
     )
@@ -96,7 +96,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
   if (sub === 'home-apps')
     return (
       <Page>
-        <PageHeader title="Home screen" back={SETTINGS_BACK} />
+        <PageHeader title="Home Screen" back={SETTINGS_BACK} />
         <Card>
           <HomeAppsSetting />
         </Card>
@@ -131,7 +131,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
           <li>
             <AppearanceSetting />
           </li>
-          <Row label="Home screen" hint="Order and hide apps" href="#/more/home" />
+          <Row label="Home Screen" href="#/more/home" />
           <Row label="Notifications" href="#/more/notifications" />
         </Rows>
       </Card>
@@ -141,7 +141,7 @@ export default function MoreScreen({ me, onChanged, onSignedOut }: { me: Me; onC
           <li className="flex items-center gap-3 px-5 py-3.5 text-sm">
             <span className="min-w-0 flex-1 truncate text-ink-soft">{me.email}</span>
             <button type="button" onClick={signOut} className={headerActionCls + ' text-danger!'}>
-              Sign out
+              Sign Out
             </button>
           </li>
         </Rows>
@@ -161,9 +161,9 @@ const files = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 function ImportedFiles({ batches, onUndo }: { batches: ImportBatch[]; onUndo: (b: ImportBatch) => void }) {
   if (batches.length === 0)
     return (
-      <Card title="Imported files">
-        <p className="px-5 py-4 text-sm text-ink-soft">Nothing imported yet.</p>
-      </Card>
+      <Section title="Imported Files">
+        <p className="text-sm text-ink-soft">Nothing imported yet.</p>
+      </Section>
     )
   const months: { key: string; label: string; items: ImportBatch[] }[] = []
   for (const b of [...batches].sort((x, y) => y.importedUtc.localeCompare(x.importedUtc))) {
@@ -177,7 +177,7 @@ function ImportedFiles({ batches, onUndo }: { batches: ImportBatch[]; onUndo: (b
     <Card>
       <details className="group/all">
         <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 text-sm">
-          <span className="min-w-0 flex-1 font-semibold">Imported files</span>
+          <span className="min-w-0 flex-1 font-semibold">Imported Files</span>
           <span className="shrink-0 text-xs text-ink-soft">{files(batches.length)}</span>
           <span className="transition-transform group-open/all:rotate-90">
             <Chevron />

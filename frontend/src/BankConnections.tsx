@@ -214,7 +214,7 @@ export default function BankConnections({ onChanged }: { onChanged: () => void }
   return (
     <section aria-label="Bank connections" className="mt-6">
       {!config.enabled ? (
-        <p className="neu rounded-3xl px-5 py-4 text-sm text-ink-soft">Bank sync isn’t set up here. Use Import a CSV instead.</p>
+        <p className="px-1 text-sm text-ink-soft">Bank sync isn’t set up here.</p>
       ) : (
         <>
           {items.length > 0 && (
@@ -416,7 +416,7 @@ function AccountSetup({ setup, onDone }: { setup: LinkResult; onDone: (r: SyncRe
           {setup.institutionName ?? 'Your bank'} is connected
         </h2>
         <p className="mt-1 text-sm text-ink-soft">
-          Choose what to import. If you already imported CSVs for an account, link it to that account so nothing is counted twice.
+          Choose what to import. Link an account you already import CSVs for.
         </p>
         <ul className="mt-4 space-y-3">
           {setup.accounts.map((a) => {

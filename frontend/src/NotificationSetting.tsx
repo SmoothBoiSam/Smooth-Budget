@@ -105,8 +105,8 @@ export default function NotificationSetting() {
           </p>
           <p className="text-xs text-ink-soft">
             {state.kind === 'ready' && state.on
-              ? 'On for this phone. Alerts come any time, reminders only in the daytime, and while you’re on duty only Flights’.'
-              : 'Paydays, bills, pet care, your flights and more.'}
+              ? 'On for this phone.'
+              : 'Off.'}
           </p>
         </div>
         {state.kind === 'ready' && <Switch on={state.on} disabled={busy} onClick={toggle} labelledBy="notify-label" />}

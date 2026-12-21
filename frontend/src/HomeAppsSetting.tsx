@@ -59,7 +59,6 @@ export default function HomeAppsSetting() {
   if (!apps) return <p className="px-5 py-4 text-sm text-ink-soft">{error ?? 'Loading…'}</p>
   return (
     <div>
-      <p className="px-5 pt-3.5 text-xs text-ink-soft">Home shows Quests first, then these apps, two to a row. Hide one you don’t use, and show it again here any time.</p>
       <ul className="mt-2 divide-y divide-ink/[0.07]" aria-label="Home’s apps">
         {apps.order.map((id, i) => {
           const info = APP_INFO[id]
