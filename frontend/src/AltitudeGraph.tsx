@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import type { Rating, RideProfile } from './api'
-import { Card } from './ui'
+import { Section } from './ui'
 
 // The altitude graph (L13, DECISIONS.md 431, 443): the planned climb, cruise and descent, the turbulence forecasts and pilot
 // reports along the route at their levels, and the live line while the flight is in the air. One axis (altitude) over the
@@ -185,8 +185,8 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
 /** The altitude graph with the cruise level, for the flight's page and the Now section. */
 export function RideCard({ profile, live = null }: { profile: RideProfile; live?: GraphLive }) {
   return (
-    <Card title="Ride">
-      <div className="p-5">
+    <Section title="Ride">
+      <div>
         <p className="text-sm text-ink-soft">
           Cruise <span className="font-semibold text-ink">{fl(profile.cruiseFeet)}</span>
           {profile.cruiseFiled ? '' : ', estimated'}
@@ -195,6 +195,6 @@ export function RideCard({ profile, live = null }: { profile: RideProfile; live?
           <AltitudeGraph profile={profile} live={live} />
         </div>
       </div>
-    </Card>
+    </Section>
   )
 }

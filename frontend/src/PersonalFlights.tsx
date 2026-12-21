@@ -50,7 +50,7 @@ export function PersonalFlightsCard({ onError }: { onError: (e: unknown) => void
   }
 
   return (
-    <Card title="Personal flights">
+    <Card title="Personal Flights">
       {trips && trips.length > 0 && (
         <ul className="divide-y divide-ink/[0.07]">
           {trips.map((t) => (
@@ -91,7 +91,7 @@ export function PersonalFlightsCard({ onError }: { onError: (e: unknown) => void
         </ul>
       )}
       <Rows>
-        <Row icon={icons.plane} label="+ Add a personal flight" hint="A flight of your own, followed live as a passenger" href="#/flights/personal/new" />
+        <Row icon={icons.plane} label="+ Add a Personal Flight" href="#/flights/personal/new" />
       </Rows>
     </Card>
   )
@@ -151,12 +151,12 @@ export function PersonalFlightScreen({ onSignedOut }: { onSignedOut: () => void 
 
   return (
     <Page>
-      <PageHeader title={tripId ? 'Standby option' : 'Personal flight'} back={{ href: '#/flights/trips', label: 'My Trips' }} />
+      <PageHeader title={tripId ? 'Standby Option' : 'Personal Flight'} back={{ href: '#/flights/trips', label: 'My Trips' }} />
       {error && <ErrorNotice message={error} />}
       <Card>
         <form onSubmit={(e) => void save(e)} className="space-y-4 p-5">
           <p className="text-xs text-ink-soft">
-            {tripId ? 'Another flight you might get on. Mark the one you got on afterward.' : "Followed live as a passenger, and shown in Days. Never in your pay or work stats."}
+            {tripId ? 'Another flight you might get on.' : 'Followed live, never in your pay.'}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Flight">
@@ -169,7 +169,7 @@ export function PersonalFlightScreen({ onSignedOut }: { onSignedOut: () => void 
           <button type="button" disabled={busy || !ident} onClick={() => void lookup()} className="text-sm font-semibold text-accent disabled:opacity-50">
             Look it up
           </button>
-          {found && found.length === 0 && <p className="text-xs text-ink-soft">Not found, or flight data is off. Type the airports and times below.</p>}
+          {found && found.length === 0 && <p className="text-xs text-ink-soft">Not found. Type the airports and times below.</p>}
           {found && found.length > 1 && (
             <div className="flex flex-wrap gap-2">
               {found.map((f) => (

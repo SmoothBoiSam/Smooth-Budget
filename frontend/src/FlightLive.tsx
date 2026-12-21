@@ -3,7 +3,7 @@ import { flightsApi, type LegLive, type PhaseSettings, type PlanePosition, type 
 import { clock, countdown, liveFlight, STEP } from './legPhases'
 import { fieldCls } from './pets'
 import { Field } from './PetsParts'
-import { Button, Card, ErrorNotice, Loading, smallBtn } from './ui'
+import { Button, ErrorNotice, Loading, Section, smallBtn } from './ui'
 
 // The live flight's cards (Smooth Life plan 5.4, L8; DECISIONS.md 413, 440, 443): the Live / Offline badge and the phase of
 // flight with a countdown to the next. The app plans no service.
@@ -39,8 +39,8 @@ export function PhaseCard({ leg, timing, now, pos, cruiseFeet }: { leg: LegLive;
   const cur = f.step
   const title = cur === 'before' ? 'Before boarding' : cur === 'done' ? 'At the gate' : STEP[cur].title
   return (
-    <Card title="Flight phase">
-      <div className="flex items-start justify-between gap-4 p-5">
+    <Section title="Flight Phase">
+      <div className="flex items-start justify-between gap-4">
         <span className="min-w-0">
           <span className="block text-xs text-ink-soft">Now</span>
           <span className="block text-2xl font-bold leading-tight">{title}</span>
@@ -52,7 +52,7 @@ export function PhaseCard({ leg, timing, now, pos, cruiseFeet }: { leg: LegLive;
           </span>
         )}
       </div>
-    </Card>
+    </Section>
   )
 }
 
@@ -109,8 +109,7 @@ export function PhaseSettingsCard({ onError }: { onError: (e: unknown) => void }
   )
   return (
     <section className="neu mt-6 rounded-3xl p-5">
-      <h2 className="text-base font-bold">Phase timers</h2>
-      <p className="mt-1 text-xs text-ink-soft">Used for a flight's phases until live data has the real times. United Express boards 25 minutes out.</p>
+      <h2 className="text-base font-bold">Phase Timers</h2>
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault()
@@ -125,13 +124,13 @@ export function PhaseSettingsCard({ onError }: { onError: (e: unknown) => void }
           {num('taxiIn', 'Taxi in (min)')}
         </div>
         <Button type="submit" disabled={busy} className="mt-4 w-full">
-          {busy ? 'Saving…' : 'Save timers'}
+          {busy ? 'Saving…' : 'Save Timers'}
         </Button>
       </form>
 
       <div className="mt-5">
         <h3 className="text-sm font-bold">Carriers</h3>
-        <p className="mt-1 text-xs text-ink-soft">Every flight is United Express unless you add its number here. Remembered for next month's schedule too.</p>
+        <p className="mt-1 text-xs text-ink-soft">Every other flight is United Express.</p>
         {s.carriers.length > 0 && (
           <ul className="mt-2 space-y-2">
             {s.carriers.map((c) => (

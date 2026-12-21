@@ -45,7 +45,7 @@ import { useSaveBriefings } from './legPhases'
 import { useResume } from './offline'
 import { fieldCls } from './pets'
 import { Chips, Field } from './PetsParts'
-import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, sheetCls, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, SectionTitle, sheetCls, smallBtn, smallBtnOn } from './ui'
 import ScheduleScreen from './ScheduleScreen'
 import { PersonalFlightScreen, PersonalFlightsCard } from './PersonalFlights'
 
@@ -147,15 +147,9 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!home && !error && <Loading label="Loading Flights" />}
       {home && !home.hasSchedule && (
-        <Card>
-          <div className="p-5 text-sm">
-            <p className="font-semibold">Your trips show here once you upload a schedule.</p>
-            <p className="mt-1 text-ink-soft">The detailed text export gives the most: tails, hotels and who you're flying with.</p>
-            <a href="#/flights/schedule" className="mt-3 inline-block text-sm font-semibold text-accent">
-              Upload a schedule
-            </a>
-          </div>
-        </Card>
+        <a href="#/flights/schedule" className="mt-6 block">
+          <Button>Upload a Schedule</Button>
+        </a>
       )}
       {home?.hasSchedule && now && <NowSection now={now} next={next} onChanged={() => void load()} onError={fail} />}
       {home?.hasSchedule && now?.state === 'off' && home.leaveMinutes == null && !home.commute && (
@@ -169,9 +163,9 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {home && (
         <Card>
           <Rows>
-            <Row icon={icons.plane} label="My Trips" hint={home.next ? `Next: ${home.next.code} · ${dayRange(home.next.firstDay, home.next.lastDay)}` : 'Your trips coming up'} href="#/flights/trips" />
-            <Row icon={icons.people} label="Friends Trips" hint="Trips your friends share with you" href="#/flights/friends" />
-            <Row icon={icons.stats} label="Stats" hint="Flight stats, crew and hotels" href="#/flights/stats" />
+            <Row icon={icons.plane} label={<span className="font-semibold">My Trips</span>} href="#/flights/trips" />
+            <Row icon={icons.people} label={<span className="font-semibold">Friends Trips</span>} href="#/flights/friends" />
+            <Row icon={icons.stats} label={<span className="font-semibold">Stats</span>} href="#/flights/stats" />
           </Rows>
         </Card>
       )}
@@ -209,7 +203,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <Page>
-      <PageHeader title="Flights settings" back={FLIGHTS_BACK} />
+      <PageHeader title="Flights Settings" back={FLIGHTS_BACK} />
       {error && <ErrorNotice message={error} />}
       {minutes == null && !error ? (
         <Loading label="Loading settings" />
@@ -225,9 +219,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
               aria-describedby="leave-help"
             />
           </Field>
-          <p id="leave-help" className="mt-2 text-xs text-ink-soft">
-            Your next trip shows "Leave by", that long before report. Leave it empty to hide it. With a train station picked below, the train decides instead.
-          </p>
+          <p id="leave-help" className="mt-2 text-xs text-ink-soft">Empty hides it. A train station below takes over.</p>
           <Button type="submit" disabled={busy} className="mt-4 w-full">
             {busy ? 'Saving…' : 'Save'}
           </Button>
@@ -289,7 +281,7 @@ function TripsScreen({ past = false, onSignedOut }: { past?: boolean; onSignedOu
   if (past)
     return (
       <Page>
-        <PageHeader title="Past trips" back={{ href: '#/flights/trips', label: 'My Trips' }} />
+        <PageHeader title="Past Trips" back={{ href: '#/flights/trips', label: 'My Trips' }} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
         {!months && !error && <Loading label="Loading trips" shape="list" />}
         {months && flown.length === 0 && (
@@ -406,12 +398,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!friends && !error && <Loading label="Loading your friends' trips" shape="list" />}
       {friends?.length === 0 && (
-        <Card>
-          <div className="p-5 text-sm">
-            <p className="font-semibold">Nobody shares their trips with you yet.</p>
-            <p className="mt-1 text-ink-soft">When a friend shares "Your trips" with you from People, their trips show here and in Days.</p>
-          </div>
-        </Card>
+        <p className="mt-6 px-1 text-sm text-ink-soft">Nobody shares their trips with you yet.</p>
       )}
       {friends && friends.length > 1 && (
         <Chips
@@ -436,7 +423,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
         )
       })}
       {friends && friends.some((f) => f.flights) && (
-        <Card title="Follow live">
+        <Card title="Follow Live">
           <Rows>
             {friends
               .filter((f) => f.flights)
@@ -463,7 +450,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
         </Card>
       )}
       {friends && friends.length > 0 && (
-        <Card title="Coming up">
+        <Card title="Coming Up">
           {coming.length === 0 ? (
             <p className="p-5 text-sm text-ink-soft">No trips coming up{only === 'all' ? '' : ` for ${shown[0]?.name}`}.</p>
           ) : (
@@ -645,10 +632,10 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
     <Page>
       <PageHeader title={`Trip ${t.code}`} sub={dayRange(t.firstDay, t.lastDay)} back={{ href: '#/flights/trips', label: 'My Trips' }} />
       {t.dropped && (
-        <p className="mt-3 rounded-2xl bg-ink/[0.06] px-4 py-3 text-xs text-ink-soft">You dropped this trip, so it's left out of your pay and everywhere else.</p>
+        <p className="mt-3 rounded-2xl bg-ink/[0.06] px-4 py-3 text-xs text-ink-soft">You dropped this trip.</p>
       )}
       <div className="mt-5">
-        <FlightsMap lines={lines} pins={pins} height={220} label={`Map of trip ${t.code}`} />
+        <FlightsMap lines={lines} pins={pins} bleed height={240} label={`Map of trip ${t.code}`} />
         {missing.length > 0 && <p className="mt-1.5 px-2 text-[11px] text-ink-soft">Not on the map: {missing.join(', ')}</p>}
       </div>
 
@@ -676,7 +663,6 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
               </button>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-ink-soft">For now. Once a flight&apos;s tail number is assigned, its plane&apos;s registered type takes over.</p>
         </section>
       )}
 
@@ -695,7 +681,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
 
       {trip.crew.length > 0 && (
         <Card
-          title={t.status === 'upcoming' ? "Who you're flying with" : 'Who you flew with'}
+          title={t.status === 'upcoming' ? "Who You're Flying With" : 'Who You Flew With'}
           action={
             t.status !== 'upcoming' ? (
               <a href={reviewHref(t)} className="text-xs font-semibold text-accent">
@@ -725,27 +711,28 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
               </li>
             ))}
           </ul>
-          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only you can see these names and your notes. They're never shared.</p>
+          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only you can see these.</p>
         </Card>
       )}
 
       {p && (
-        <Card title="Pay for this trip">
+        <Section title="Pay for This Trip">
           {p.live && p.scheduledTotalCents != null && (
-            <p className="mx-5 mt-4 mb-1 rounded-2xl bg-good/10 px-3 py-2 text-xs font-semibold text-good">
-              Updated from your flights' real times: {p.totalCents >= p.scheduledTotalCents ? '+' : '−'}
-              {formatCents(Math.abs(p.totalCents - p.scheduledTotalCents))} before taxes. Your payday forecast follows.
+            <p className="mb-1 rounded-2xl bg-good/10 px-3 py-2 text-xs font-semibold text-good">
+              Updated from real times: {p.totalCents >= p.scheduledTotalCents ? '+' : '−'}
+              {formatCents(Math.abs(p.totalCents - p.scheduledTotalCents))}
             </p>
           )}
+          <div className="-mx-5">
           <Rows>
             <Row label="Credit" hint={hm(p.creditMinutes ?? t.creditMinutes)} value={formatCents(p.creditCents)} />
             {p.overtimeCents > 0 && <Row label="Overtime" value={formatCents(p.overtimeCents)} />}
-            <Row label="Boarding pay" value={formatCents(p.boardingCents)} />
+            <Row label="Boarding Pay" value={formatCents(p.boardingCents)} />
             {!!p.holdingCents && <Row label="Holding" value={formatCents(p.holdingCents)} />}
-            <Row label="Per diem" hint={`${hm(p.tafbMinutes)} away at ${formatCents(p.perDiemCentsPerHour)} an hour`} value={formatCents(p.perDiemCents)} />
-            <Row label={<span className="font-semibold">Total, before taxes</span>} value={formatCents(p.totalCents)} />
+            <Row label="Per Diem" hint={`${hm(p.tafbMinutes)} away at ${formatCents(p.perDiemCentsPerHour)} an hour`} value={formatCents(p.perDiemCents)} />
+            <Row label={<span className="font-semibold">Before Taxes</span>} value={formatCents(p.totalCents)} />
             <Row
-              label={<span className="font-semibold">After taxes</span>}
+              label={<span className="font-semibold">After Taxes</span>}
               hint={
                 p.flatNetPercent != null
                   ? `A flat ${p.flatNetPercent}% until you add pay stubs`
@@ -754,7 +741,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
               value={formatCents(p.afterTaxCents)}
             />
           </Rows>
-        </Card>
+          </div>
+        </Section>
       )}
     </Page>
   )
@@ -774,7 +762,7 @@ const wholeDollars = (cents: number) => '$' + Math.round(cents / 100).toLocaleSt
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="neu rounded-2xl px-2 py-3">
+    <div className="neu-sm rounded-2xl px-2 py-3">
       <span className="block text-[11px] text-ink-soft">{label}</span>
       <span className="block text-base font-bold tabular-nums">{value}</span>
       {sub && <span className="block text-[10px] text-ink-soft">{sub}</span>}
@@ -843,12 +831,12 @@ function CrewListScreen({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <Page>
-      <PageHeader title="Crew" sub="Who you've flown with" back={{ href: '#/flights/stats', label: 'Stats' }} />
+      <PageHeader title="Crew" back={{ href: '#/flights/stats', label: 'Stats' }} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!crew && !error && <Loading label="Loading crew" shape="list" />}
       {crew?.length === 0 && (
         <Card>
-          <p className="p-5 text-sm text-ink-soft">Names show here from your schedule's crew list. The detailed text export has it.</p>
+          <p className="p-5 text-sm text-ink-soft">No crew yet.</p>
         </Card>
       )}
       {crew && crew.length > 0 && (
@@ -876,7 +864,7 @@ function CrewListScreen({ onSignedOut }: { onSignedOut: () => void }) {
               />
             ))}
           </Rows>
-          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only names, never employee numbers. Only you can see them, and your notes.</p>
+          <p className="px-5 pb-4 text-[11px] text-ink-soft">Only you can see these.</p>
         </Card>
       )}
     </Page>
@@ -903,7 +891,7 @@ function CrewScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!person && !error && <Loading label="Loading" shape="list" />}
       {person && (
-        <Card title="Trips together">
+        <Card title="Trips Together">
           <ul className="divide-y divide-ink/[0.06]">
             {person.trips.map((t) => {
               const r = t.review
@@ -940,7 +928,6 @@ function CrewScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }
           <button type="button" className="text-sm font-semibold text-accent" onClick={() => setMerging(true)}>
             Same person as someone else?
           </button>
-          <p className="mt-1 text-xs text-ink-soft">If a name is spelled two ways, merge them: their trips and notes come here, and later schedules match both.</p>
         </div>
       )}
       {person && merging && (
@@ -1038,7 +1025,7 @@ function ReviewScreen({ year, month, tripKey, onSignedOut }: { year: number; mon
   return (
     <Page>
       <PageHeader
-        title="Review your crew"
+        title="Review Your Crew"
         sub={page ? `Trip ${page.trip.code} · ${dayRange(page.trip.firstDay, page.trip.lastDay)}` : undefined}
         back={{ href: tripHref(trip), label: page ? `Trip ${page.trip.code}` : 'Trip' }}
       />
@@ -1046,7 +1033,7 @@ function ReviewScreen({ year, month, tripKey, onSignedOut }: { year: number; mon
       {!page && !error && <Loading label="Loading the crew" />}
       {page && page.people.length === 0 && (
         <Card>
-          <p className="p-5 text-sm text-ink-soft">This trip has no crew list. The detailed text export has it.</p>
+          <p className="p-5 text-sm text-ink-soft">No crew list for this trip.</p>
         </Card>
       )}
       {page && page.people.length > 0 && (
@@ -1281,11 +1268,11 @@ function OvernightsScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {!list && !error && <Loading label="Loading overnights" shape="list" />}
       {list?.length === 0 && (
         <Card>
-          <p className="p-5 text-sm text-ink-soft">Each city and hotel you stay at gets a page here, kept from trip to trip, once your schedule has overnights.</p>
+          <p className="p-5 text-sm text-ink-soft">No hotels yet.</p>
         </Card>
       )}
-      {coming.length > 0 && <Card title="Coming up">{rows(coming)}</Card>}
-      {past.length > 0 && <Card title="Where you've stayed">{rows(past)}</Card>}
+      {coming.length > 0 && <Card title="Coming Up">{rows(coming)}</Card>}
+      {past.length > 0 && <Card title="Where You've Stayed">{rows(past)}</Card>}
     </Page>
   )
 }
@@ -1348,11 +1335,12 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
 
   return (
     <Page>
-      <PageHeader title={o.city ? `${o.city}` : o.airport} sub={`${o.airport} · ${o.hotel ?? 'Hotel not listed yet'}`} back={{ href: '#/flights/overnights', label: 'Hotels' }} />
+      <PageHeader title={o.city ? `${o.city}` : o.airport} sub={`${o.airport} · ${o.hotel ?? 'Hotel not listed'}`} back={{ href: '#/flights/overnights', label: 'Hotels' }} />
       {error && <ErrorNotice message={error} />}
 
       <div className="mt-5">
         <FlightsMap
+          bleed
           pins={pins}
           center={pins.length === 0 && center ? center : undefined}
           zoom={pins.length === 0 && center ? (hotelSpot ? 14 : 12) : pins.length === 1 ? 14 : undefined}
@@ -1369,7 +1357,7 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
         />
         <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
           <button type="button" className={pinning ? smallBtnOn : smallBtn} onClick={() => setPinning((v) => !v)} disabled={busy}>
-            {pinning ? 'Tap the map where the hotel is' : hotelSpot ? 'Move the hotel pin' : 'Pin the hotel'}
+            {pinning ? 'Tap the map where the hotel is' : hotelSpot ? 'Move the Hotel Pin' : 'Pin the Hotel'}
           </button>
           {o.hotel && (
             <a className={smallBtn} href={mapsLink(o.hotel, hotelSpot, near)} target="_blank" rel="noreferrer">
@@ -1434,7 +1422,7 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
               )}
               {o.notes ? <p className="mt-1 whitespace-pre-line">{o.notes}</p> : !o.shuttlePhone && <p className="text-ink-soft">No notes yet.</p>}
               <button type="button" className="mt-2 text-sm font-semibold text-accent" onClick={() => setNotes({ phone: o.shuttlePhone ?? '', notes: o.notes ?? '' })}>
-                {o.notes || o.shuttlePhone ? 'Edit notes' : 'Add the shuttle phone or notes'}
+                {o.notes || o.shuttlePhone ? 'Edit Notes' : 'Add Notes'}
               </button>
             </div>
           )}
@@ -1445,12 +1433,12 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
         title="Places"
         action={
           <button type="button" className="text-xs font-semibold text-accent" onClick={() => setEditing('new')}>
-            Add a place
+            Add a Place
           </button>
         }
       >
         {o.places.length === 0 ? (
-          <p className="p-5 text-sm text-ink-soft">Food, coffee, a gym, a walk: save what you liked, and it's here next time.</p>
+          <p className="p-5 text-sm text-ink-soft">No places saved yet.</p>
         ) : (
           <Rows>
             {o.places.map((p) => (
@@ -1472,7 +1460,7 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
       </Card>
 
       {o.stays.length > 0 && (
-        <Card title="Your nights here">
+        <Card title="Your Nights Here">
           <Rows>
             {o.stays.map((s) => (
               <Row key={`${s.night}-${s.key}`} label={shortDay(s.night)} hint={`Trip ${s.code}${s.layoverMinutes ? ` · ${hm(s.layoverMinutes)} layover` : ''}`} href={tripHref(s)} />
@@ -1482,7 +1470,7 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
       )}
 
       {o.otherHotels.length > 0 && (
-        <Card title={`Other hotels in ${near}`}>
+        <Card title={`Other Hotels in ${near}`}>
           <Rows>
             {o.otherHotels.map((x) => (
               <Row key={x.id} icon={icons.hotel} label={x.hotel ?? 'Hotel not listed'} hint={x.places ? `${x.places} places saved` : undefined} href={`#/flights/overnight/${x.id}`} />
@@ -1561,8 +1549,8 @@ function PlaceSheet({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
-      <form className={sheetCls} onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={place ? 'Edit place' : 'Add a place'}>
-        <h2 className="text-lg font-bold">{place ? 'Edit place' : 'Add a place'}</h2>
+      <form className={sheetCls} onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-label={place ? 'Edit Place' : 'Add a Place'}>
+        <h2 className="text-lg font-bold">{place ? 'Edit Place' : 'Add a Place'}</h2>
         <Field label="Name">
           <input className={fieldCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="The taco place" />
         </Field>
@@ -1579,6 +1567,7 @@ function PlaceSheet({
           <span className="block text-xs font-semibold text-ink-soft">Where it is: tap the map{spot ? ' to move the pin' : ''}</span>
           <div className="mt-1.5">
             <FlightsMap
+              bleed
               pins={spot ? [{ at: spot, label: name.trim() || 'Here', kind: 'place' }] : []}
               center={spot ? undefined : (around ?? undefined)}
               zoom={spot ? 15 : 14}
@@ -1616,10 +1605,10 @@ function PlaceSheet({
 // ---------------------------------------------------------------- stats
 
 const RANGES: { value: StatsRange; label: string }[] = [
-  { value: 'month', label: 'This month' },
-  { value: 'year', label: 'This year' },
-  { value: '12m', label: '12 months' },
-  { value: 'all', label: 'All time' },
+  { value: 'month', label: 'This Month' },
+  { value: 'year', label: 'This Year' },
+  { value: '12m', label: '12 Months' },
+  { value: 'all', label: 'All Time' },
 ]
 const RANGE_KEY = 'flights.stats.range'
 const loadRange = (): StatsRange => {
@@ -1662,8 +1651,8 @@ function StatsScreen({ onSignedOut }: { onSignedOut: () => void }) {
       <PageHeader title="Stats" back={FLIGHTS_BACK} />
       <Card>
         <Rows>
-          <Row icon={icons.people} label="Crew" hint="Who you've flown with, and your reviews" href="#/flights/crew" />
-          <Row icon={icons.hotel} label="Hotels" hint="Where you stay, with amenities, notes and places nearby" href="#/flights/overnights" />
+          <Row icon={icons.people} label={<span className="font-semibold">Crew</span>} href="#/flights/crew" />
+          <Row icon={icons.hotel} label={<span className="font-semibold">Hotels</span>} href="#/flights/overnights" />
         </Rows>
       </Card>
       <div className="mt-4">
@@ -1672,55 +1661,53 @@ function StatsScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!s && !error && <Loading label="Working out your stats" />}
       {s && s.flights + s.deadheads === 0 && (
-        <Card>
-          <p className="p-5 text-sm text-ink-soft">Nothing flown in this range yet. Stats count flights once they've landed. Upload older schedule months to fill in your history.</p>
-        </Card>
+        <p className="mt-6 px-1 text-sm text-ink-soft">Nothing flown in this range yet.</p>
       )}
       {s && s.flights + s.deadheads > 0 && (
         <>
           <section className="mt-5 grid grid-cols-3 gap-2 text-center" aria-label="Totals">
             <Tile label="Flights" value={String(s.flights)} sub={s.deadheads ? `+ ${s.deadheads} deadhead` : undefined} />
-            <Tile label="Block hours" value={hm(s.blockMinutes)} />
+            <Tile label="Block Hours" value={hm(s.blockMinutes)} />
             <Tile label="Credit" value={hm(s.creditMinutes)} />
-            <Tile label="Duty days" value={String(s.dutyDays)} />
-            <Tile label="Days away" value={String(s.daysAway)} />
+            <Tile label="Duty Days" value={String(s.dutyDays)} />
+            <Tile label="Days Away" value={String(s.daysAway)} />
             <Tile label="Miles" value={s.miles.toLocaleString()} />
           </section>
 
-          <Card title="Everywhere you've been">
-            <div className="p-2">
-              <FlightsMap pins={pins} lines={lines} height={260} label="Map of the airports you've flown to, sized by visits, with your routes" />
-            </div>
-          </Card>
+          <section className="mt-8">
+            <SectionTitle title="Everywhere You've Been" />
+            <FlightsMap pins={pins} lines={lines} bleed height={300} label="Map of the airports you've flown to, sized by visits, with your routes" />
+          </section>
 
-          <Card title="Records">
+          <Section title="Records">
+            <div className="-mx-5">
             <Rows>
-              {s.longest && <Row label="Longest flight" hint={`${s.longest.flight} · ${shortDay(s.longest.date)}`} value={`${s.longest.origin}–${s.longest.destination} · ${s.longest.miles} mi`} />}
-              {s.shortest && <Row label="Shortest flight" hint={`${s.shortest.flight} · ${shortDay(s.shortest.date)}`} value={`${s.shortest.origin}–${s.shortest.destination} · ${s.shortest.miles} mi`} />}
-              {s.longestDuty && <Row label="Longest duty day" hint={`Trip ${s.longestDuty.code} · ${shortDay(s.longestDuty.date)}`} value={hm(s.longestDuty.dutyMinutes)} />}
+              {s.longest && <Row label="Longest Flight" hint={`${s.longest.flight} · ${shortDay(s.longest.date)}`} value={`${s.longest.origin}–${s.longest.destination} · ${s.longest.miles} mi`} />}
+              {s.shortest && <Row label="Shortest Flight" hint={`${s.shortest.flight} · ${shortDay(s.shortest.date)}`} value={`${s.shortest.origin}–${s.shortest.destination} · ${s.shortest.miles} mi`} />}
+              {s.longestDuty && <Row label="Longest Duty Day" hint={`Trip ${s.longestDuty.code} · ${shortDay(s.longestDuty.date)}`} value={hm(s.longestDuty.dutyMinutes)} />}
             </Rows>
-          </Card>
+            </div>
+          </Section>
 
           <StatList title="Airports" items={s.airports.slice(0, 10).map((a) => ({ label: `${a.code}${a.city ? ` · ${a.city}` : ''}`, hint: a.first === a.last ? shortDay(a.first) : `${shortDay(a.first)} to ${shortDay(a.last)}`, value: `${a.visits}×` }))} />
-          <StatList title="Where you overnight" items={s.overnightCities.map((c) => ({ label: c.label, value: `${c.count} ${c.count === 1 ? 'night' : 'nights'}` }))} />
+          <StatList title="Where You Overnight" items={s.overnightCities.map((c) => ({ label: c.label, value: `${c.count} ${c.count === 1 ? 'night' : 'nights'}` }))} />
           <StatList title="Hotels" items={s.overnightHotels.map((c) => ({ label: c.label, value: `${c.count} ${c.count === 1 ? 'night' : 'nights'}` }))} />
           {s.personal && (
             <StatList
-              title="Personal travel"
-              note="Your own flights, kept apart from the work numbers above."
+              title="Personal Travel"
               items={[
                 { label: 'Flights', value: String(s.personal.flights) },
                 { label: 'Miles', value: s.personal.miles.toLocaleString() },
               ]}
             />
           )}
-          <StatList title="Routes you fly most" items={s.routes.map((r) => ({ label: `${r.from} – ${r.to}`, hint: r.miles ? `${r.miles} mi` : undefined, value: `${r.times}×` }))} />
+          <StatList title="Routes You Fly Most" items={s.routes.map((r) => ({ label: `${r.from} – ${r.to}`, hint: r.miles ? `${r.miles} mi` : undefined, value: `${r.times}×` }))} />
           <StatList title="Aircraft" items={s.aircraft.map((c) => ({ label: aircraftName(c.label) ?? c.label, value: `${c.count} ${c.count === 1 ? 'flight' : 'flights'}` }))} />
-          <StatList title="Tails you've flown most" items={s.tails.map((c) => ({ label: c.label, value: `${c.count}×` }))} note="From the schedule's planned tails." />
+          <StatList title="Tails You've Flown Most" items={s.tails.map((c) => ({ label: c.label, value: `${c.count}×` }))} />
 
           {s.months.length > 0 && (
-            <Card title="By month">
-              <div className="overflow-x-auto px-3 py-3">
+            <Section title="By Month">
+              <div className="-mx-1 overflow-x-auto">
                 <table className="w-full text-right text-xs tabular-nums">
                   <thead className="text-ink-soft">
                     <tr>
@@ -1728,7 +1715,7 @@ function StatsScreen({ onSignedOut }: { onSignedOut: () => void }) {
                       <th className="px-2 py-1 font-semibold">Flights</th>
                       <th className="px-2 py-1 font-semibold">Block</th>
                       <th className="px-2 py-1 font-semibold">Credit</th>
-                      <th className="px-2 py-1 font-semibold">Duty days</th>
+                      <th className="px-2 py-1 font-semibold">Duty Days</th>
                       <th className="px-2 py-1 font-semibold">Away</th>
                     </tr>
                   </thead>
@@ -1746,11 +1733,10 @@ function StatsScreen({ onSignedOut }: { onSignedOut: () => void }) {
                   </tbody>
                 </table>
               </div>
-            </Card>
+            </Section>
           )}
 
-          <StatList title="Crew you've flown with most" items={s.crew.map((c) => ({ label: c.label, value: `${c.count} ${c.count === 1 ? 'trip' : 'trips'}` }))} note="Only you can see this." />
-          <p className="mt-4 px-2 text-[11px] text-ink-soft">On-time numbers come once Flights has live flight data.</p>
+          <StatList title="Crew You've Flown With Most" items={s.crew.map((c) => ({ label: c.label, value: `${c.count} ${c.count === 1 ? 'trip' : 'trips'}` }))} note="Only you can see this." />
         </>
       )}
     </Page>
@@ -1760,13 +1746,15 @@ function StatsScreen({ onSignedOut }: { onSignedOut: () => void }) {
 function StatList({ title, items, note }: { title: string; items: { label: string; hint?: string; value: ReactNode }[]; note?: string }) {
   if (items.length === 0) return null
   return (
-    <Card title={title}>
-      <Rows>
-        {items.map((i) => (
-          <Row key={i.label} label={i.label} hint={i.hint} value={<span className="text-xs">{i.value}</span>} />
-        ))}
-      </Rows>
-      {note && <p className="px-5 pb-4 text-[11px] text-ink-soft">{note}</p>}
-    </Card>
+    <Section title={title}>
+      <div className="-mx-5">
+        <Rows>
+          {items.map((i) => (
+            <Row key={i.label} label={i.label} hint={i.hint} value={<span className="text-xs">{i.value}</span>} />
+          ))}
+        </Rows>
+      </div>
+      {note && <p className="text-[11px] text-ink-soft">{note}</p>}
+    </Section>
   )
 }

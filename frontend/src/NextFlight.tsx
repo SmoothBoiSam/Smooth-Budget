@@ -13,7 +13,7 @@ import { RideCard } from './AltitudeGraph'
 import { saved, useOnline } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Field } from './PetsParts'
-import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, smallBtn, smallBtnOn } from './ui'
+import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, smallBtn, smallBtnOn } from './ui'
 
 // Live flight data (Smooth Life plan 5.4, L7; DECISIONS.md 412): your next flight with its plane, the plane coming in for
 // it, the times as flown, whether the plane stays overnight (RON) with your checklist, weather and delays at both ends, and
@@ -75,7 +75,7 @@ export function NextFlightCard({ next, commute }: { next: NextFlight; commute?: 
   if (!l) return null
   const p = phaseText(l)
   return (
-    <Card title={l.phase === 'before' ? 'Next flight' : 'This flight'}>
+    <Card title={l.phase === 'before' ? 'Next Flight' : 'This Flight'}>
       <a href={`#/flights/leg/${l.id}`} className="flex items-start gap-3 p-5">
         <span className="w-7 shrink-0">{icons.plane}</span>
         <span className="min-w-0 flex-1">
@@ -364,7 +364,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       <Page>
         <PageHeader title="Flight" back={FLIGHTS_BACK} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
-        {!error && !data && !online && <p className="mt-6 px-1 text-sm text-ink-soft">You're offline, and this flight isn't saved on this phone yet.</p>}
+        {!error && !data && !online && <p className="mt-6 px-1 text-sm text-ink-soft">You're offline.</p>}
         {!error && !data && online && <Loading label="Loading the flight" />}
       </Page>
     )
@@ -405,8 +405,8 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       <FlightHead l={l} data={data} brief={brief} live={live && online} now={now} />
 
-      <Card title="Aircraft">
-        <div className="px-5 py-4">
+      <Section title="Aircraft">
+        <div>
           <span className="block text-2xl font-bold tracking-wide">{l.tail ?? 'Tail not known yet'}</span>
           <span className="block text-xs text-ink-soft">
             {l.tailSource === 'live' ? 'Assigned' : l.tailSource === 'yours' ? 'Yours' : 'Planned on your schedule'}
@@ -415,7 +415,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
           {l.tailFrom && <span className="mt-0.5 block text-xs font-semibold text-gold-ink">Changed from {l.tailFrom}</span>}
           <InboundLine leg={l} />
         </div>
-      </Card>
+      </Section>
 
       <PhaseCard key={l.id} leg={l} timing={brief.timing} now={now} pos={pos} cruiseFeet={brief.profile?.cruiseFeet ?? null} />
 
@@ -432,7 +432,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
             {pos.source === 'feed' ? ' · free public feed' : pos.source === 'service' ? ' · flight-data service' : ''}
           </p>
         ) : track && live ? (
-          <p className="mt-2 px-1 text-xs text-ink-soft">Looking for the plane… It shows here once a receiver picks it up.</p>
+          <p className="mt-2 px-1 text-xs text-ink-soft">Looking for the plane…</p>
         ) : null}
       </div>
 
@@ -449,7 +449,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       )}
 
       {data.later.length > 0 && (
-        <Card title="Your next legs">
+        <Card title="Your Next Legs">
           <Rows>
             {data.later.map((x) => (
               <Row
@@ -510,9 +510,9 @@ export function LiveSettingsCard({ onSignedOut }: { onSignedOut: () => void }) {
   if (!s) return error ? <ErrorNotice message={error} /> : <Loading label="Loading live flight data" />
   return (
     <form onSubmit={save} className="neu mt-6 rounded-3xl p-5">
-      <h2 className="text-base font-bold">Live flight data</h2>
+      <h2 className="text-base font-bold">Live Flight Data</h2>
       <p className="mt-1 text-xs text-ink-soft">{s.data.note}</p>
-      <Field label="Your airline's code (three letters)">
+      <Field label="Airline code">
         <input
           className={fieldCls}
           value={code}
@@ -521,9 +521,7 @@ export function LiveSettingsCard({ onSignedOut }: { onSignedOut: () => void }) {
           aria-describedby="code-help"
         />
       </Field>
-      <p id="code-help" className="mt-2 text-xs text-ink-soft">
-        The ICAO code that goes before your flight numbers. Only flight numbers, tails and airport codes are sent, from the server.
-      </p>
+      <p id="code-help" className="mt-2 text-xs text-ink-soft">Only flight numbers, tails and airport codes are sent.</p>
 
       {/* Not a label: a tap on the heading mustn't press the first Remove. */}
       <div className="mt-4">
@@ -563,7 +561,6 @@ export function LiveSettingsCard({ onSignedOut }: { onSignedOut: () => void }) {
           ))}
         </select>
       </Field>
-      <p className="mt-2 text-xs text-ink-soft">Used only when there's no flight data to say whether the plane stays.</p>
 
       <Button type="submit" disabled={busy} className="mt-4 w-full">
         {busy ? 'Saving…' : 'Save'}
@@ -571,7 +568,7 @@ export function LiveSettingsCard({ onSignedOut }: { onSignedOut: () => void }) {
       {saved && <p className="mt-2 text-center text-xs font-semibold text-good">Saved</p>}
       {error && <p className="mt-2 text-center text-xs text-danger">{error}</p>}
       <p className="mt-4 text-xs text-ink-soft">
-        Flight data this month: {formatCents(s.data.usedCents)} of ${s.data.capDollars}. It pauses until next month once that's used.
+        Flight data this month: {formatCents(s.data.usedCents)} of ${s.data.capDollars}.
       </p>
     </form>
   )

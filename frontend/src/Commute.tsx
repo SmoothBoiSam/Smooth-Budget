@@ -3,7 +3,7 @@ import { flightsApi, type CommutePlan, type CommuteSettings, type CommuteTrain }
 import { shortDay } from './days'
 import { fieldCls } from './pets'
 import { Field } from './PetsParts'
-import { Button, Card, ErrorNotice, Loading } from './ui'
+import { Button, ErrorNotice, Loading, Section } from './ui'
 
 // The commute planner (plan 5.4, L10, DECISIONS.md 416): your station and minutes, and the train for each trip.
 
@@ -48,9 +48,9 @@ export function CommuteCard({ year, month, tripKey, part }: { year: number; mont
   if (part === 'out' && !o && !plan.note) return null
   if (part === 'home' && !h) return null
   return (
-    <Card title={part === 'out' ? 'Commute' : 'Commute home'}>
+    <Section title={part === 'out' ? 'Commute' : 'Commute Home'}>
       {part === 'out' ? (
-        <div className="px-5 py-4">
+        <div>
           {o ? (
             <>
               <p className="text-xs text-ink-soft">{shortDay(o.date)}</p>
@@ -68,7 +68,7 @@ export function CommuteCard({ year, month, tripKey, part }: { year: number; mont
         </div>
       ) : (
         h && (
-          <div className="px-5 py-4">
+          <div>
             <p className="text-xs text-ink-soft">
               {shortDay(h.date)} · released {h.release}
             </p>
@@ -81,7 +81,7 @@ export function CommuteCard({ year, month, tripKey, part }: { year: number; mont
           </div>
         )
       )}
-    </Card>
+    </Section>
   )
 }
 
@@ -124,13 +124,9 @@ export function CommuteSettingsCard({ onError }: { onError: (e: unknown) => void
   )
   return (
     <form onSubmit={save} className="neu mt-6 rounded-3xl p-5">
-      <h2 className="text-base font-bold">Commute by train</h2>
-      <p className="mt-1 text-xs text-ink-soft">
-        Pick your station and Flights shows when to leave and which train to catch, with a backup, for every trip from {s.airportName ? 'the airport' : 'your base'}. Only
-        the station and these minutes are kept, never your address.
-      </p>
+      <h2 className="text-base font-bold">Commute by Train</h2>
       {s.stations.length === 0 ? (
-        <p className="mt-3 text-sm text-ink-soft">Train times aren't loaded yet. They're fetched in the background; check back in a few minutes.</p>
+        <p className="mt-3 text-sm text-ink-soft">Train times aren't loaded yet.</p>
       ) : (
         <div className="mt-3 grid gap-3">
           <Field label="Your station">
@@ -148,12 +144,10 @@ export function CommuteSettingsCard({ onError }: { onError: (e: unknown) => void
             {num('minutesBeforeReport', 'At airport before report')}
             {num('minutesAfterRelease', 'Release to train home')}
           </div>
-          <p className="text-xs text-ink-soft">
-            Minutes. Your train gets to the airport that long before report, to walk from the train and through security; you leave home that long before it leaves; and the train home is the first one after release plus those minutes.
-          </p>
+          <p className="text-xs text-ink-soft">In minutes.</p>
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={s.showBackup} onChange={(e) => setS({ ...s, showBackup: e.target.checked })} />
-            Show the train before yours as a backup
+            Show a backup train
           </label>
         </div>
       )}
@@ -162,10 +156,7 @@ export function CommuteSettingsCard({ onError }: { onError: (e: unknown) => void
         {busy ? 'Saving…' : 'Save'}
       </Button>
       {msg && <p className="mt-2 text-center text-xs font-semibold text-good">{msg}</p>}
-      <p className="mt-3 text-[11px] text-ink-soft">
-        Train times from {s.agency}'s public schedule
-        {s.scheduleUntil ? `, good through ${shortDay(s.scheduleUntil)}` : ''}, with its live updates near the time. Live times can be off by a couple of minutes.
-      </p>
+      <p className="mt-3 text-[11px] text-ink-soft">Train times from {s.agency}.</p>
     </form>
   )
 }

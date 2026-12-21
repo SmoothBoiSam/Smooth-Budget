@@ -74,13 +74,11 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
       )}
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
-      <section className="mt-6">
-        <h2 className="px-1 text-sm font-semibold text-ink-soft">Import a schedule</h2>
-        <p className="px-1 text-xs text-ink-faint">
-          SkedPlus+ text export (.txt) or CSV. Re-importing a month replaces it. The CSV for a month you imported as text adds each flight&apos;s aircraft type to it.
-        </p>
+      <section className="mt-8">
+        <h2 className="px-1 text-base font-bold">Import a Schedule</h2>
+        <p className="px-1 text-xs text-ink-soft">The text export (.txt) or CSV.</p>
         <label className="mt-2 block cursor-pointer rounded-2xl neu py-3 text-center text-sm font-medium focus-within:ring-2 focus-within:ring-accent">
-          Import a schedule
+          Import a Schedule
           <input type="file" accept=".txt,.csv,text/plain,text/csv" onChange={(e) => void pickSchedule(e)} className="sr-only" />
         </label>
         {preview && (
@@ -108,7 +106,7 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
                     setPreview(null)
                   }, preview.fills
                     ? `Added the aircraft types to ${monthLabel(preview.month.year, preview.month.month)}.`
-                    : `Imported ${monthLabel(preview.month.year, preview.month.month)}. Your trips and pay forecast are updated.`)
+                    : `Imported ${monthLabel(preview.month.year, preview.month.month)}.`)
                 }
                 className="flex-1 rounded-2xl bg-primary shadow-neu-sm py-3 text-sm font-semibold text-primary-ink disabled:opacity-50"
               >
@@ -120,7 +118,7 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
       </section>
 
       <section className="mt-6">
-        <h2 className="px-1 text-sm font-semibold text-ink-soft">Past schedules</h2>
+        <h2 className="px-1 text-base font-bold">Past Schedules</h2>
         {!months && !error && <Loading shape="list" />}
         {months?.length === 0 && <p className="mt-2 px-1 text-sm text-ink-soft">No schedules imported yet.</p>}
         {months && months.length > 0 && (
@@ -248,7 +246,7 @@ function MonthCard({ m, busy, act, onUpdate, newest }: { m: ScheduleMonth; busy:
         onPaid={(k) => save(m.reserve, overtime, flip(paid, k))}
         onDropped={(k) => save(m.reserve, overtime, paid, flip(dropped, k))}
       />
-      <p className="mt-3 text-xs text-ink-soft">Picked up or traded a trip? Upload the updated export for this month: it replaces the month and keeps your choices for trips that are still there.</p>
+      <p className="mt-3 text-xs text-ink-soft">Picked up or traded a trip? Upload the new export.</p>
       <div className="mt-2 flex items-center justify-between gap-3">
         <label className="cursor-pointer rounded-lg neu-sm px-3 py-1.5 text-xs font-semibold text-ink-soft">
           Upload an updated schedule
