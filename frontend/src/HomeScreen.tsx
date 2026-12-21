@@ -127,8 +127,9 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
   const weekEnd = addDays(today, 6)
   const open = tasks?.filter((t) => t.status === 'todo' && mine(t)) ?? []
   const todo = open.filter((t) => !t.due || t.due <= weekEnd)
-  // The Quests widget previews the top few; the rest, and later ones, are a tap away.
-  const preview = todo.slice(0, PREVIEW)
+  // The Quests widget previews the top few, this week's first, then later ones while there's room, so it never says
+  // "All caught up" over something waiting. Only what doesn't fit is a tap away.
+  const preview = [...todo, ...open.filter((t) => !todo.includes(t))].slice(0, PREVIEW)
   const more = open.length - preview.length
   const budgetCount = todo.filter((t) => t.source === 'budget').reduce((n, t) => n + Math.max(t.count, 1), 0)
   const petsCount = todo.filter((t) => t.source === 'pets').length
