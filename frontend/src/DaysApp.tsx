@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ApiError, daysApi, lifeApi, type EventInput, type EventRepeat, type FeedLink, type FeedStatus, type TimelineItem } from './api'
 import { ask } from './confirm'
-import { addDays, dateOf, DAYS_BACK, type CalendarView, dayLabel, dotOf, groupOf, groups, isoDay, kindLabel, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
+import { addDays, dateOf, DAYS_BACK, type CalendarView, dayLabel, dotOf, groupOf, groups, isoDay, lastDay, loadHidden, saveHidden, whenText, type Group } from './days'
 import { HOME_BACK } from './nav'
 import { useResume } from './offline'
 import { Calendar, FlightList } from './DaysViews'
 import { fieldCls, labelCls } from './pets'
 import { Chips, Field } from './PetsParts'
-import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Remember, Page, PageHeader, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, DateField, ErrorNotice, GearLink, Loading, Remember, Page, PageHeader, Section, smallBtn, smallBtnOn } from './ui'
 
 /** A time box beside a day: as tall as the day's, a fixed width so the day keeps the rest of the row. */
 const timeCls = 'block min-h-11 w-32 shrink-0 rounded-xl neu-inset px-3 py-2 text-base'
@@ -76,7 +76,7 @@ function DaysHome({ onSignedOut }: { onSignedOut: () => void }) {
             <a href={addHref} className={smallBtnOn}>
               Add
             </a>
-            <GearLink href="#/days/settings" label="Days settings" />
+            <GearLink href="#/days/settings" label="Days Settings" />
           </span>
         }
       />
@@ -178,7 +178,21 @@ function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => v
       {!items && !error && <Loading shape="list" id="days.agenda" />}
       {items && (
         <Remember id="days.agenda">
-          {days.map((d) => (
+          {days.map((d) =>
+            (byDay.get(d) ?? []).length === 0 ? (
+              // An empty day: just its title, no card (DECISIONS.md 448).
+              <Section
+                key={d}
+                title={dayLabel(d, today)}
+                action={
+                  <a href={`#/days/event/new?day=${d}`} className="text-xs font-semibold text-accent" aria-label={`Add an event on ${dayLabel(d, today)}`}>
+                    Add
+                  </a>
+                }
+              >
+                <p className="text-sm text-ink-soft">Nothing</p>
+              </Section>
+            ) : (
             <Card
               key={d}
               title={dayLabel(d, today)}
@@ -189,7 +203,7 @@ function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => v
               }
             >
               {(byDay.get(d) ?? []).length === 0 ? (
-                <p className="px-5 py-4 text-sm text-ink-soft">Nothing on {d === today ? 'today' : 'this day'}</p>
+                <p className="px-5 py-4 text-sm text-ink-soft">Nothing</p>
               ) : (
                 <ul className="divide-y divide-ink/[0.07]">
                   {byDay
@@ -204,7 +218,7 @@ function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => v
                           <span className="min-w-0 flex-1">
                             <span className="block font-semibold">{i.title}</span>
                             <span className="block truncate text-xs text-ink-soft">
-                              {[kindLabel(i), i.sharedBy && i.kind !== 'trip' ? `${i.sharedBy}’s` : null, i.detail]
+                              {[i.sharedBy && i.kind !== 'trip' ? `${i.sharedBy}’s` : null, i.detail]
                                 .filter(Boolean)
                                 .join(' · ')}
                             </span>
@@ -217,13 +231,14 @@ function Agenda({ hidden, onSignedOut }: { hidden: Group[]; onSignedOut: () => v
                 </ul>
               )}
             </Card>
-          ))}
+            ),
+          )}
         </Remember>
       )}
       {items && until && (
         <div className="mt-6">
           <Button kind="secondary" onClick={() => void more()} disabled={busy}>
-            Show the {CHUNK} days after {dayLabel(until, today)}
+            Show More
           </Button>
         </div>
       )}
@@ -237,7 +252,7 @@ const repeats: { value: EventRepeat; label: string }[] = [
   { value: 'none', label: 'Never' },
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
-  { value: 'biweekly', label: 'Every 2 weeks' },
+  { value: 'biweekly', label: 'Every 2 Weeks' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'yearly', label: 'Yearly' },
 ]
@@ -350,7 +365,7 @@ function EventScreen({ id, day, onSignedOut }: { id: string; day: string | null;
 
   return (
     <Page>
-      <PageHeader title={isNew ? 'Add an event' : form?.title || 'Event'} back={DAYS_BACK} />
+      <PageHeader title={isNew ? 'Add an Event' : form?.title || 'Event'} back={DAYS_BACK} />
       {error && <ErrorNotice message={error} />}
       {!form && !error && <Loading shape="list" />}
       {form && (
@@ -367,8 +382,8 @@ function EventScreen({ id, day, onSignedOut }: { id: string; day: string | null;
                   value={form.allDay ? 'day' : 'time'}
                   onChange={(v) => set({ allDay: v === 'day' })}
                   options={[
-                    { value: 'time', label: 'At a time' },
-                    { value: 'day', label: 'All day' },
+                    { value: 'time', label: 'At a Time' },
+                    { value: 'day', label: 'All Day' },
                   ]}
                 />
               </div>
@@ -422,14 +437,12 @@ function EventScreen({ id, day, onSignedOut }: { id: string; day: string | null;
                 <input type="checkbox" checked={form.away} onChange={(e) => set({ away: e.target.checked })} className="mt-0.5 size-5 shrink-0 accent-accent" />
                 <span>
                   <span className="block font-semibold">I’m away</span>
-                  <span className="block text-xs text-ink-soft">Pets plans care around it, like a trip.</span>
                 </span>
               </label>
               <label className="mt-4 flex items-start gap-3 text-sm">
                 <input type="checkbox" checked={form.private} onChange={(e) => set({ private: e.target.checked })} className="mt-0.5 size-5 shrink-0 accent-accent" />
                 <span>
                   <span className="block font-semibold">Private</span>
-                  <span className="block text-xs text-ink-soft">Never shared, even with people who see your calendar.</span>
                 </span>
               </label>
             </div>
@@ -520,24 +533,21 @@ function DaysSettings({ onSignedOut }: { onSignedOut: () => void }) {
   const webcal = link?.url.replace(/^https?:/, 'webcal:')
   return (
     <Page>
-      <PageHeader title="Days settings" back={DAYS_BACK} />
+      <PageHeader title="Days Settings" back={DAYS_BACK} />
       {error && <ErrorNotice message={error} />}
       {!status && !error && <Loading shape="list" />}
       {status && (
-        <Card title="Subscribe in your calendar">
+        <Card title="Subscribe in Your Calendar">
           <div className="p-5 text-sm">
-            <p className="text-ink-soft">
-              Your trips with their flights, your events, paydays, bills, card due dates and pet care, from a month back to six months ahead, in Apple or Google Calendar. It
-              updates on its own. What others share with you stays here.
-            </p>
+            <p className="text-ink-soft">Your dates in Apple or Google Calendar.</p>
             {link ? (
               <>
-                <p className="mt-4 font-semibold">Your private link</p>
+                <p className="mt-4 font-semibold">Your Private Link</p>
                 <p className="mt-1 break-all rounded-xl neu-inset px-3 py-2.5 font-mono text-xs select-all">{link.url}</p>
-                <p className="mt-2 text-xs text-gold-ink">It’s shown only now. Anyone with it can see these dates, so keep it to your calendar.</p>
+                <p className="mt-2 text-xs text-gold-ink">Shown only now. Anyone with it can see these dates.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button type="button" className={smallBtnOn} onClick={() => void copy()}>
-                    {copied ? 'Copied' : 'Copy link'}
+                    {copied ? 'Copied' : 'Copy Link'}
                   </button>
                   <a href={webcal} className={smallBtn}>
                     Add to Apple Calendar
@@ -549,18 +559,16 @@ function DaysSettings({ onSignedOut }: { onSignedOut: () => void }) {
               </>
             ) : status.on ? (
               <p className="mt-4">
-                On since {when(status.createdUtc!)}
-                {status.lastReadUtc ? `; your calendar last checked ${when(status.lastReadUtc)}` : '; your calendar hasn’t checked yet'}. The link was shown when it was made. Need it
-                again? Make a new one.
+                On since {when(status.createdUtc!)}{status.lastReadUtc ? ` · last checked ${when(status.lastReadUtc)}` : ''}.
               </p>
             ) : null}
             <div className="mt-5 space-y-3">
               <Button kind={link ? 'secondary' : 'primary'} onClick={() => void make()} disabled={busy}>
-                {status.on ? 'Make a new link' : 'Make my link'}
+                {status.on ? 'Make a New Link' : 'Make My Link'}
               </Button>
               {status.on && (
                 <Button kind="secondary" onClick={() => void off()} disabled={busy}>
-                  <span className="text-danger">Turn off</span>
+                  <span className="text-danger">Turn Off</span>
                 </Button>
               )}
             </div>

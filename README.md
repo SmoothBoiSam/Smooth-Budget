@@ -91,7 +91,7 @@ Smooth Days, with its own pages under `#/days`:
 - **Events:** **Add** one, or tap Add on a day. A name, a time or whole days, a place (with Directions), notes, and a repeat (daily, weekly, every 2 weeks, monthly, yearly, with an optional last day). A change or delete is to every repeat.
   - **I'm away:** Pets plans care around it, like a trip, and lists what can't wait in "Before Your Trips".
   - **Private:** never shared, even with people who see your calendar.
-- **Settings** (the gear): **Subscribe in your calendar** makes a private link for Apple or Google Calendar with your trips and their flights, events, paydays, bills, card due dates and pet care, a month back to six months ahead. It's shown once; make a new one to stop the old, or turn it off. What others share with you stays out of it.
+- **Settings** (the gear): **Subscribe in Your Calendar** makes a private link for Apple or Google Calendar with your trips and their flights, events, paydays, bills, card due dates and pet care, a month back to six months ahead. It's shown once; make a new one to stop the old, or turn it off. What others share with you stays out of it.
 - Its notification: **Event reminder**, about 30 minutes before an event with a time.
 
 ## Quests
