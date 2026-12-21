@@ -7,8 +7,10 @@ namespace SmoothBudget.Api.Flights;
 
 /// <param name="Now">The latest report in a sentence.</param>
 /// <param name="Forecast">The forecast for when you leave (origin) or land (destination), if the forecast reaches that far.</param>
+/// <param name="Rules">The flight rules now: "VFR", "MVFR", "IFR" or "LIFR" (L13).</param>
 public sealed record AirportWeatherDto(
-    string Airport, string? Now, string? Category, DateTime? ObservedUtc, string? Raw, string? Forecast, DateTime? ForecastForUtc, string? RawForecast);
+    string Airport, string? Now, string? Category, DateTime? ObservedUtc, string? Raw, string? Forecast, DateTime? ForecastForUtc, string? RawForecast,
+    string? Rules = null);
 /// <param name="Area">Corners as [lon, lat], ready for the map.</param>
 /// <param name="OnRoute">It touches your route (not just the map around it).</param>
 public sealed record AreaDto(string Id, string Kind, string Hazard, string Rating, string? Levels, DateTime? UntilUtc, string Text, IReadOnlyList<double[]> Area, bool OnRoute,
@@ -28,19 +30,16 @@ public sealed record LegWeatherDto(
     IReadOnlyList<AirportWeatherDto> Airports, string Turbulence, string Summary, IReadOnlyList<AreaDto> Areas, IReadOnlyList<RideDto> Reports, DateTime FetchedUtc);
 public sealed record TimingDto(int Boarding, int TaxiOut, int Climb, int Descent, int TaxiIn);
 /// <summary>Everything the flight's screen needs, saved on the phone for when there's no wifi (L8).</summary>
-public sealed record BriefingDto(NextFlightDto Flight, LegWeatherDto? Weather, ServicePlan Service, TimingDto Timing, DateTime SavedUtc, ProfileDto? Profile = null);
-public sealed record RulesInfoDto(string? Source, string Revision, string? RevisionDate, DateTime LoadedUtc, IReadOnlyList<string> Partners);
+public sealed record BriefingDto(NextFlightDto Flight, LegWeatherDto? Weather, TimingDto Timing, DateTime SavedUtc, ProfileDto? Profile = null);
 public sealed record CarrierDto(string Flight, string Carrier, string Name);
 public sealed record CarrierChoiceDto(string Code, string Name);
-public sealed record ServiceSettingsDto(RulesInfoDto? Rules, IReadOnlyList<CarrierDto> Carriers, IReadOnlyList<CarrierChoiceDto> Choices, TimingDto Timing);
-public sealed record ServiceSettingsRequest(int? Boarding, int? TaxiOut, int? Climb, int? Descent, int? TaxiIn);
-public sealed record RulesRequest(string? Json);
+public sealed record PhaseSettingsDto(IReadOnlyList<CarrierDto> Carriers, IReadOnlyList<CarrierChoiceDto> Choices, TimingDto Timing);
+public sealed record PhaseSettingsRequest(int? Boarding, int? TaxiOut, int? Climb, int? Descent, int? TaxiIn);
 public sealed record CarrierRequest(string? Flight, string? Carrier);
-public sealed record ServiceBandRequest(string? Band);
 
 /// <summary>
 /// The live flight's briefing (plan 5.4, L8, DECISIONS.md 413–414): weather at both ends and turbulence along the route
-/// from NOAA, the suggested service from your private rules, catering where you land, and the phase timers' settings.
+/// from NOAA, the altitude graph, and the phase timers' settings. It plans no service (DECISIONS.md 443).
 /// </summary>
 public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider clock, FlightLiveService live, AviationWeatherClient noaa, FlightWatchService watch)
 {
@@ -50,19 +49,12 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
     public static TimingDto Timing(FlightSettings? s) =>
         new(s?.BoardingMinutes ?? 30, s?.TaxiOutMinutes ?? 15, s?.ClimbMinutes ?? 20, s?.DescentMinutes ?? 25, s?.TaxiInMinutes ?? 8);
 
-    /// <summary>Boarding before departure by carrier when your rules file doesn't say (L13): United Express boards 25 minutes out.</summary>
+    /// <summary>Boarding before departure by carrier (L13): United Express boards 25 minutes out.</summary>
     public static readonly IReadOnlyDictionary<string, int> CarrierBoarding = new Dictionary<string, int> { ["UA"] = 25 };
 
-    /// <summary>
-    /// A leg's timing (L13): boarding is the carrier's, from your rules file or the built-in default, and otherwise yours;
-    /// the rest are yours.
-    /// </summary>
-    public static TimingDto TimingFor(FlightSettings? s, ServiceRules? rules, string carrier) =>
-        Timing(s) with
-        {
-            Boarding = rules?.Partners.FirstOrDefault(p => p.Code == carrier)?.BoardingMinutes is { } b and > 0 and < 120 ? b
-                : CarrierBoarding.TryGetValue(carrier, out var d) ? d : s?.BoardingMinutes ?? 30,
-        };
+    /// <summary>A leg's timing (L13): boarding is the carrier's when it has one, and otherwise yours; the rest are yours.</summary>
+    public static TimingDto TimingFor(FlightSettings? s, string carrier) =>
+        Timing(s) with { Boarding = CarrierBoarding.TryGetValue(carrier, out var d) ? d : s?.BoardingMinutes ?? 30 };
 
     // ---------------------------------------------------------------- weather
 
@@ -130,48 +122,17 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
             }
         }
         return new AirportWeatherDto(code, m is null ? null : FlightWeather.Describe(AviationWeatherClient.Report(m)), FlightWeather.Category(m?.FltCat),
-            m?.ObsTime is { } o ? AviationWeatherClient.FromUnix(o) : null, m?.RawOb, forecast, forUtc, t?.RawTaf);
+            m?.ObsTime is { } o ? AviationWeatherClient.FromUnix(o) : null, m?.RawOb, forecast, forUtc, t?.RawTaf,
+            m?.FltCat?.Trim().ToUpperInvariant() switch { "VFR" => "VFR", "MVFR" => "MVFR", "IFR" => "IFR", "LIFR" => "LIFR", _ => null });
     }
 
-    // ---------------------------------------------------------------- the service plan
-
-    private async Task<ServiceRules?> RulesAsync(Guid householdId, CancellationToken ct) =>
-        await db.ServiceRuleSets.AsNoTracking().Where(r => r.HouseholdId == householdId).Select(r => r.Json).SingleOrDefaultAsync(ct) is { } json
-            ? ServicePlanner.Read(json).Rules : null;
+    // ---------------------------------------------------------------- the carrier
 
     public async Task<string> CarrierAsync(Guid householdId, string flight, CancellationToken ct) =>
         await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId && c.Flight == flight).Select(c => c.Carrier).SingleOrDefaultAsync(ct)
-        ?? ServicePlanner.CarrierOf(flight);
+        ?? FlightCodes.CarrierOf(flight);
 
-    /// <summary>The usable cruise time: block less taxi, climb and descent; once airborne with live data, takeoff to the expected landing.</summary>
-    public static int? CruiseMinutes(LegWatch w, TimingDto t, TimeZoneInfo home)
-    {
-        int? minutes;
-        if (w.ActualOffUtc is { } off && (w.ActualOnUtc ?? w.EstimatedOnUtc) is { } on)
-            minutes = (int)Math.Round((on - off).TotalMinutes) - t.Climb - t.Descent;
-        else
-        {
-            var block = w.BlockMinutes ?? (w.ScheduledInUtc is { } si && w.ScheduledOutUtc is { } so ? (int)Math.Round((si - so).TotalMinutes)
-                : (int)Math.Round((FlightWatchService.ArrivalUtc(w, home) - FlightWatchService.DepartureUtc(w, home)).TotalMinutes));
-            minutes = block - t.TaxiOut - t.TaxiIn - t.Climb - t.Descent;
-        }
-        return Math.Max(0, minutes.Value);
-    }
-
-    public async Task<ServicePlan?> ServiceAsync(Guid householdId, Guid id, string? turbulence, CancellationToken ct)
-    {
-        var w = await db.LegWatches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
-        if (w is null) return null;
-        var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
-        var (rules, carrier) = (await RulesAsync(householdId, ct), await CarrierAsync(householdId, w.Flight, ct));
-        return Plan(w, rules, carrier, TimingFor(s, rules, carrier), await watch.HomeZoneAsync(householdId, ct), turbulence);
-    }
-
-    private static ServicePlan Plan(LegWatch w, ServiceRules? rules, string carrier, TimingDto timing, TimeZoneInfo home, string? turbulence) =>
-        ServicePlanner.Plan(rules, carrier, FlightWatchService.Aircraft(w), w.Origin, w.Destination,
-            Airports.Miles(w.Origin, w.Destination), CruiseMinutes(w, timing, home), turbulence, w.ServiceBand);
-
-    /// <summary>The whole briefing, for the phone to keep: the flight, its weather, the service and the timers.</summary>
+    /// <summary>The whole briefing, for the phone to keep: the flight, its weather, the altitude graph and the timers.</summary>
     public async Task<BriefingDto?> BriefingAsync(Guid householdId, Guid id, CancellationToken ct)
     {
         if (await live.LegAsync(householdId, id, ct) is not { } flight) return null;
@@ -179,10 +140,8 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         var home = await watch.HomeZoneAsync(householdId, ct);
         var weather = await WeatherAsync(w, home, ct);
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
-        var (rules, carrier) = (await RulesAsync(householdId, ct), await CarrierAsync(householdId, w.Flight, ct));
-        var timing = TimingFor(s, rules, carrier);
-        var plan = Plan(w, rules, carrier, timing, home, weather.Turbulence);
-        return new BriefingDto(flight, weather, plan, timing, clock.GetUtcNow().UtcDateTime, await ProfileAsync(w, flight, weather, timing, ct));
+        var timing = TimingFor(s, await CarrierAsync(householdId, w.Flight, ct));
+        return new BriefingDto(flight, weather, timing, clock.GetUtcNow().UtcDateTime, await ProfileAsync(w, flight, weather, timing, ct));
     }
 
     /// <summary>The altitude graph for a leg (L13), from its times, its filed altitude, the weather along it and its live line.</summary>
@@ -203,24 +162,7 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         return new ProfileDto(r.CruiseFeet, r.CruiseFiled, r.Slices, r.Bands, r.Points, r.Rating, r.Why, off, on, track);
     }
 
-    // ---------------------------------------------------------------- yours: the band, the carrier, the rules, the timers
-
-    public async Task<string?> SetBandAsync(Guid householdId, Guid id, string? band, CancellationToken ct)
-    {
-        var w = await db.LegWatches.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
-        if (w is null) return "not found";
-        if (band is { Length: > 0 })
-        {
-            var rules = await RulesAsync(householdId, ct);
-            var carrier = await CarrierAsync(householdId, w.Flight, ct);
-            if (rules?.Partners.FirstOrDefault(p => p.Code == carrier)?.Bands.FirstOrDefault(b => b.Name.Equals(band, StringComparison.OrdinalIgnoreCase)) is not { } found)
-                return "Pick one of the service bands in your rules.";
-            band = found.Name;
-        }
-        w.ServiceBand = band is { Length: > 0 } ? band : null;
-        await db.SaveChangesAsync(ct);
-        return null;
-    }
+    // ---------------------------------------------------------------- yours: the carrier and the timers
 
     [GeneratedRegex("^[A-Z]{0,2}[0-9]{1,5}$")]
     private static partial Regex FlightShape();
@@ -231,7 +173,7 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         if (!FlightShape().IsMatch(flight)) return "Enter the flight number, like 5501.";
         var digits = new string(flight.Where(char.IsAsciiDigit).ToArray());
         var carrier = req.Carrier?.Trim().ToUpperInvariant();
-        if (carrier is { Length: > 0 } && !ServicePlanner.Carriers.ContainsKey(carrier)) return "Pick United Express, Delta Connection, American Eagle or Alaska.";
+        if (carrier is { Length: > 0 } && !FlightCodes.Carriers.ContainsKey(carrier)) return "Pick United Express, Delta Connection, American Eagle or Alaska.";
         var row = await db.CarrierOverrides.SingleOrDefaultAsync(c => c.HouseholdId == householdId && c.Flight == digits, ct);
         // Back to United Express (or none given): nothing to remember.
         if (carrier is null or "" or "UA")
@@ -244,20 +186,15 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         return null;
     }
 
-    public async Task<ServiceSettingsDto> SettingsAsync(Guid householdId, CancellationToken ct)
+    public async Task<PhaseSettingsDto> SettingsAsync(Guid householdId, CancellationToken ct)
     {
-        var set = await db.ServiceRuleSets.AsNoTracking().SingleOrDefaultAsync(r => r.HouseholdId == householdId, ct);
-        RulesInfoDto? info = null;
-        if (set is not null)
-            info = new RulesInfoDto(set.Source, set.Revision, set.RevisionDate, set.LoadedUtc,
-                ServicePlanner.Read(set.Json).Rules?.Partners.Select(p => ServicePlanner.Carriers[p.Code]).ToList() ?? []);
         var carriers = await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId).OrderBy(c => c.Flight).ToListAsync(ct);
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
-        return new ServiceSettingsDto(info, carriers.Select(c => new CarrierDto(c.Flight, c.Carrier, ServicePlanner.Carriers[c.Carrier])).ToList(),
-            ServicePlanner.Carriers.Select(c => new CarrierChoiceDto(c.Key, c.Value)).ToList(), Timing(s));
+        return new PhaseSettingsDto(carriers.Select(c => new CarrierDto(c.Flight, c.Carrier, FlightCodes.Carriers[c.Carrier])).ToList(),
+            FlightCodes.Carriers.Select(c => new CarrierChoiceDto(c.Key, c.Value)).ToList(), Timing(s));
     }
 
-    public async Task<string?> SaveSettingsAsync(Guid householdId, ServiceSettingsRequest req, CancellationToken ct)
+    public async Task<string?> SaveSettingsAsync(Guid householdId, PhaseSettingsRequest req, CancellationToken ct)
     {
         if (new[] { req.Boarding, req.TaxiOut, req.Climb, req.Descent, req.TaxiIn }.Any(x => x is < 0 or > 120)) return "Keep each time from 0 to 120 minutes.";
         var s = await db.FlightSettings.SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
@@ -271,29 +208,4 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         await db.SaveChangesAsync(ct);
         return null;
     }
-
-    /// <summary>Loads your rules file in place of the last one. Only its checked contents are kept.</summary>
-    public async Task<string?> SaveRulesAsync(Guid householdId, string? json, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return "Choose your rules file.";
-        var (rules, problem) = ServicePlanner.Read(json);
-        if (rules is null) return problem;
-        var set = await db.ServiceRuleSets.SingleOrDefaultAsync(r => r.HouseholdId == householdId, ct);
-        if (set is null) db.ServiceRuleSets.Add(set = new ServiceRuleSet { HouseholdId = householdId, Revision = rules.Revision, Json = json });
-        (set.Source, set.Revision, set.RevisionDate, set.Json, set.LoadedUtc) =
-            (rules.Source, rules.Revision, rules.RevisionDate, System.Text.Json.JsonSerializer.Serialize(rules), clock.GetUtcNow().UtcDateTime);
-        await db.SaveChangesAsync(ct);
-        return null;
-    }
-
-    /// <summary>The made-up example rules that ship with the app (the demo's), with the same shape as your private file.</summary>
-    public static string ExampleRules()
-    {
-        using var stream = typeof(FlightBriefingService).Assembly.GetManifestResourceStream("service-rules.example.json")!;
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    }
-
-    public async Task RemoveRulesAsync(Guid householdId, CancellationToken ct) =>
-        await db.ServiceRuleSets.Where(r => r.HouseholdId == householdId).ExecuteDeleteAsync(ct);
 }

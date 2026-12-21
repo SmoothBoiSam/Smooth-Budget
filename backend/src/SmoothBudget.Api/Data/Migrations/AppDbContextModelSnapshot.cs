@@ -1639,10 +1639,6 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<int>("Seq")
                         .HasColumnType("integer");
 
-                    b.Property<string>("ServiceBand")
-                        .HasMaxLength(60)
-                        .HasColumnType("character varying(60)");
-
                     b.Property<string>("Status")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -2488,36 +2484,6 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("ScheduleMonths");
-                });
-
-            modelBuilder.Entity("SmoothBudget.Api.Data.ServiceRuleSet", b =>
-                {
-                    b.Property<Guid>("HouseholdId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Json")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.Property<DateTime>("LoadedUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Revision")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("RevisionDate")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("Source")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.HasKey("HouseholdId");
-
-                    b.ToTable("ServiceRuleSets");
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.SweepTask", b =>
@@ -3441,15 +3407,6 @@ namespace SmoothBudget.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Account");
-                });
-
-            modelBuilder.Entity("SmoothBudget.Api.Data.ServiceRuleSet", b =>
-                {
-                    b.HasOne("SmoothBudget.Api.Data.Household", null)
-                        .WithOne()
-                        .HasForeignKey("SmoothBudget.Api.Data.ServiceRuleSet", "HouseholdId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("SmoothBudget.Api.Data.SweepTask", b =>

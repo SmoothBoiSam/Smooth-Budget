@@ -19,7 +19,6 @@
 
   <ItemGroup>
     <!-- The made-up service rules (L8): the demo's, the tests', and the shape for your own private file. -->
-    <EmbeddedResource Include="Flights\service-rules.example.json" LogicalName="service-rules.example.json" />
   </ItemGroup>
 
   <PropertyGroup>

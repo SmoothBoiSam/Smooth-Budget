@@ -9,7 +9,6 @@ const HOME_KEY = 'smoothbudget.home'
 const BRIEFING_KEY = 'smoothbudget.briefing.'
 /** When you tapped "Pushed back" or "Airborne" on a flight without live times (L8). */
 const SYNC_KEY = 'smoothbudget.phasesync.'
-export type PhaseSync = { pushed?: number; airborne?: number }
 
 function read<T>(key: string): T | null {
   try {
@@ -51,8 +50,6 @@ export const saved = {
       /* nothing to tidy */
     }
   },
-  sync: (legId: string) => read<PhaseSync>(SYNC_KEY + legId) ?? {},
-  setSync: (legId: string, s: PhaseSync) => write(SYNC_KEY + legId, s),
   clear: () => {
     try {
       for (const key of Object.keys(localStorage).filter((k) => k.startsWith(BRIEFING_KEY) || k.startsWith(SYNC_KEY))) localStorage.removeItem(key)

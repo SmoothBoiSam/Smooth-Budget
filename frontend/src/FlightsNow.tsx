@@ -84,12 +84,10 @@ function Ride({ l, now }: { l: LegLive; now: number }) {
   const flying = !l.cancelled && (l.phase === 'out' || l.phase === 'air')
   const pos = usePlanePosition(l.id, flying)
   if (!b?.profile) return null
-  const f = liveFlight(l, b.timing, saved.sync(l.id), pos, now, b.profile.cruiseFeet)
+  const f = liveFlight(l, b.timing, pos, now, b.profile.cruiseFeet)
   return (
     <RideCard
       profile={b.profile}
-      timing={b.timing}
-      plan={l.deadhead ? null : b.service}
       live={f.along != null ? { along: f.along, feet: f.feet, track: pos?.trail?.map((t) => ({ utc: t.utc, feet: t.feet })) } : null}
     />
   )
@@ -126,7 +124,7 @@ function AirportCard({ next, l, now }: { next: NextFlight; l: LegLive; now: numb
           <span className="mt-3 grid grid-cols-2 gap-3">
             {l.deadhead ? (
               <span className="col-span-2 text-sm text-ink-soft">
-                {l.personal ? "You're a passenger on this one: just enjoy the ride." : "You're riding as a passenger: board with them, no service."}
+                {l.personal ? "You're a passenger on this one: just enjoy the ride." : "You're riding as a passenger: board with them."}
               </span>
             ) : now < boarding ? (
               <Countdown label="Boarding" at={boarding} now={now} />
@@ -154,7 +152,7 @@ function FlyingCard({ next, l, now, onPhase }: { next: NextFlight; l: LegLive; n
     if (seenPhase && seenPhase !== l.phase) onPhase()
   }, [seenPhase, l.phase, onPhase])
   const b = saved.briefing(l.id)
-  const f = liveFlight(l, b?.timing ?? FALLBACK, saved.sync(l.id), pos, now, b?.profile?.cruiseFeet)
+  const f = liveFlight(l, b?.timing ?? FALLBACK, pos, now, b?.profile?.cruiseFeet)
   const step = f.step
   const from = spotOf(next.from)
   const to = spotOf(next.to)

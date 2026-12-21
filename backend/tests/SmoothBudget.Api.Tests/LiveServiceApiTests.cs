@@ -102,7 +102,7 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
 
         var den = w.Airports.Single(a => a.Airport == "DEN");
         Assert.Equal("Clear, wind 200° at 10 kt, −6°C.", den.Now);
-        Assert.Equal("Good (VFR)", den.Category);
+        Assert.Equal(("Good (VFR)", "VFR"), (den.Category, den.Rules));
         var cos = w.Airports.Single(a => a.Airport == "COS");
         Assert.Equal("Light snow, broken clouds at 1,200 ft, visibility 2 miles, wind 340° at 14 kt, −2°C.", cos.Now);
         // The forecast for when you land (20:50Z), with the temporary snow then.
@@ -121,8 +121,9 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.False(w.Reports.Single(r => r.Rating == "light").OnRoute);
 
         // Asked of NOAA once, with the app's generic name and nothing but airport codes and a map box; then kept.
+        var asked = app.Weather.Count("metar?ids=KDEN");
         await c.GetFromJsonAsync<LegWeatherDto>($"/api/flights/legs/{leg.Id}/weather", Json);
-        Assert.Equal(1, app.Weather.Count("metar?ids=KDEN"));
+        Assert.Equal(asked, app.Weather.Count("metar?ids=KDEN"));
         Assert.All(app.Weather.Requests, r => Assert.Contains("SmoothLife", r.Headers.UserAgent.ToString()));
 
         // The next flight's conditions come from NOAA too, in the same words.
@@ -131,62 +132,36 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task The_briefing_suggests_the_service_from_your_rules_and_the_trip_sheet_and_carrier_change_it()
+    public async Task The_briefing_has_the_timers_the_flight_s_length_and_where_it_is_and_the_carrier_changes_boarding()
     {
         var (c, _, _) = await UserAsync(new DateTimeOffset(2027, 2, 4, 15, 0, 0, TimeSpan.Zero));
         var leg = await LegAsync(c, "1101");
         Assert.Equal(("UA", "United Express", "posted"), (leg.Carrier, leg.CarrierName, leg.Times.OutKind));
 
-        // Before any rules: the briefing says so.
-        var none = (await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json))!;
-        Assert.False(none.Service.RulesSet);
-        Assert.Contains("No service rules", none.Service.Note);
-        Assert.Equal(new TimingDto(25, 15, 20, 25, 8), none.Timing); // United Express boards 25 minutes out (L13)
-
-        // A broken file is refused with what's wrong; the example loads.
-        var bad = await c.PutAsJsonAsync("/api/flights/service-rules", new RulesRequest("""{"revision":"R1","partners":[{"code":"XX","bands":[]}]}"""), Json);
-        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
-        Assert.Contains("UA, DL, AA or AS", await bad.Content.ReadAsStringAsync());
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/service-rules", new RulesRequest(FlightBriefingService.ExampleRules()), Json)).StatusCode);
-        var settings = (await c.GetFromJsonAsync<ServiceSettingsDto>("/api/flights/service-settings", Json))!;
-        Assert.Equal("Example 1", settings.Rules!.Revision);
-        Assert.Equal(["United Express"], settings.Rules.Partners);
-
-        // Denver to Colorado Springs is short; 50 minutes of block leaves no cruise; nobody caters at COS.
+        // No service in it (DECISIONS.md 443): the timers, and for the flight page the miles, the towns and each end's time zone.
         var b = (await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json))!;
-        Assert.True(b.Service.RulesSet);
-        Assert.Equal(("Short", false), (b.Service.Band, b.Service.Overridden));
-        Assert.Equal(Airports.Miles("DEN", "COS"), b.Service.Miles);
-        Assert.Equal(0, b.Service.CruiseMinutes);
-        Assert.Equal("No catering at COS: line station.", b.Service.Catering!.Text);
-        Assert.Equal("Example 1", b.Service.Revision);
-        Assert.NotEmpty(b.Service.Phases["descent"]);
+        Assert.Equal(new TimingDto(25, 15, 20, 25, 8), b.Timing); // United Express boards 25 minutes out (L13)
+        Assert.Equal(Airports.Miles("DEN", "COS"), b.Flight.Leg!.Miles);
+        Assert.Equal(("America/Denver", "America/Denver"), (b.Flight.Leg.OriginZone, b.Flight.Leg.DestinationZone));
+        Assert.Equal(("Denver, CO", "Colorado Springs, CO"), (b.Flight.From!.Location, b.Flight.To!.Location));
+        Assert.DoesNotContain("\"service", (await (await c.GetAsync($"/api/flights/legs/{leg.Id}/briefing")).Content.ReadAsStringAsync()).ToLowerInvariant());
 
-        // The trip sheet shows more: you pick it, and only a band the rules have.
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/flights/legs/{leg.Id}/service", new ServiceBandRequest("Banquet"), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/flights/legs/{leg.Id}/service", new ServiceBandRequest("medium"), Json)).StatusCode);
-        b = (await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json))!;
-        Assert.Equal(("Medium", true), (b.Service.Band, b.Service.Overridden));
-        Assert.Equal("Medium", b.Flight.Leg!.ServiceBand);
-
-        // Another carrier for this flight number: remembered, listed in settings, and its rules aren't set up.
+        // Another carrier for this flight number: remembered, listed in settings, and boarding is yours, not United's.
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/carriers", new CarrierRequest("1101", "dl"), Json)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync("/api/flights/carriers", new CarrierRequest("1101", "ZZ"), Json)).StatusCode);
         b = (await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json))!;
-        Assert.Equal(("DL", "Delta Connection"), (b.Flight.Leg!.Carrier, b.Flight.Leg.CarrierName));
-        Assert.Contains("Delta Connection aren't set up yet", b.Service.Note);
-        Assert.Equal("1101", Assert.Single((await c.GetFromJsonAsync<ServiceSettingsDto>("/api/flights/service-settings", Json))!.Carriers).Flight);
+        Assert.Equal(("DL", "Delta Connection", 30), (b.Flight.Leg!.Carrier, b.Flight.Leg.CarrierName, b.Timing.Boarding));
+        Assert.Equal("1101", Assert.Single((await c.GetFromJsonAsync<PhaseSettingsDto>("/api/flights/phase-settings", Json))!.Carriers).Flight);
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/carriers", new CarrierRequest("1101", null), Json)).StatusCode);
-        Assert.Empty((await c.GetFromJsonAsync<ServiceSettingsDto>("/api/flights/service-settings", Json))!.Carriers);
+        Assert.Empty((await c.GetFromJsonAsync<PhaseSettingsDto>("/api/flights/phase-settings", Json))!.Carriers);
 
         // Your timers: kept within bounds.
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync("/api/flights/service-settings", new ServiceSettingsRequest(500, null, null, null, null), Json)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/service-settings", new ServiceSettingsRequest(40, 10, 15, 20, 5), Json)).StatusCode);
-        Assert.Equal(new TimingDto(40, 10, 15, 20, 5), (await c.GetFromJsonAsync<ServiceSettingsDto>("/api/flights/service-settings", Json))!.Timing);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync("/api/flights/phase-settings", new PhaseSettingsRequest(500, null, null, null, null), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/phase-settings", new PhaseSettingsRequest(40, 10, 15, 20, 5), Json)).StatusCode);
+        Assert.Equal(new TimingDto(40, 10, 15, 20, 5), (await c.GetFromJsonAsync<PhaseSettingsDto>("/api/flights/phase-settings", Json))!.Timing);
 
-        // Removing the rules file takes it out of this account.
-        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync("/api/flights/service-rules")).StatusCode);
-        Assert.Null((await c.GetFromJsonAsync<ServiceSettingsDto>("/api/flights/service-settings", Json))!.Rules);
+        // The service endpoints are gone.
+        Assert.Equal(HttpStatusCode.NotFound, (await c.DeleteAsync("/api/flights/service-rules")).StatusCode);
     }
 
     [Fact]
@@ -197,7 +172,6 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
         var (other, _, _) = await UserAsync(new DateTimeOffset(2027, 2, 4, 15, 0, 0, TimeSpan.Zero));
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/flights/legs/{leg.Id}/weather")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/flights/legs/{leg.Id}/briefing")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await other.PutAsJsonAsync($"/api/flights/legs/{leg.Id}/service", new ServiceBandRequest(null), Json)).StatusCode);
     }
 
     [Fact]

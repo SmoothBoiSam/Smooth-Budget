@@ -1149,20 +1149,6 @@ public class TransitTimetable
     public string Json { get; set; } = "";
 }
 
-/// <summary>
-/// The service rules (plan 5.4, L8, DECISIONS.md 414): the owner's private rules file, built from the company's service
-/// manual, loaded into this account only. One per household; never shared, never in the repo.
-/// </summary>
-public class ServiceRuleSet
-{
-    public Guid HouseholdId { get; set; }
-    public string? Source { get; set; }
-    public required string Revision { get; set; }
-    public string? RevisionDate { get; set; }
-    public required string Json { get; set; }
-    public DateTime LoadedUtc { get; set; }
-}
-
 /// <summary>A flight number whose carrier you changed (L8): any other is United Express. Kept for next month's schedule too.</summary>
 public class CarrierOverride
 {
@@ -1208,8 +1194,6 @@ public class LegWatch
     /// <summary>From the schedule (L8): its fleet code and block time, before any flight data.</summary>
     public string? ScheduleAircraft { get; set; }
     public int? BlockMinutes { get; set; }
-    /// <summary>Yours, from the trip sheet (L8): the service band to use instead of the one the distance gives.</summary>
-    public string? ServiceBand { get; set; }
     /// <summary>The gates and terminals at each end, as the flight data last had them (L13).</summary>
     public string? GateOrigin { get; set; }
     public string? TerminalOrigin { get; set; }

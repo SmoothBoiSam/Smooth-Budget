@@ -2,9 +2,9 @@
 // the briefings the phone keeps so the flight's screen works without wifi.
 import { useEffect, useState } from 'react'
 import { flightsApi, type LegLive, type NextFlight, type PlanePosition, type Timing } from './api'
-import { saved, type PhaseSync } from './offline'
+import { saved } from './offline'
 
-export type PhaseId = 'boarding' | 'doors' | 'taxiOut' | 'climb' | 'service' | 'descent' | 'taxiIn'
+export type PhaseId = 'boarding' | 'doors' | 'taxiOut' | 'climb' | 'cruise' | 'descent' | 'taxiIn'
 export type Phase = { id: PhaseId; title: string; start: number; end: number }
 
 const MIN = 60_000
@@ -12,18 +12,16 @@ const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null)
 
 /**
  * The flight's phases, in order. With live data they follow the real out and off times and the expected landing; without,
- * they run from the schedule, and a tap on "Pushed back" or "Airborne" moves everything after it.
+ * they run from the schedule. Only live data moves them (L13): there's nothing to tap.
  */
-export function phasesOf(l: LegLive, t: Timing, sync: PhaseSync): Phase[] {
+export function phasesOf(l: LegLive, t: Timing): Phase[] {
   const x = l.times
-  const liveOut = x.outKind === 'actual'
   const liveOff = x.offKind === 'actual'
-  const out = liveOut ? at(x.out)! : (sync.pushed ?? at(x.out)!)
+  const out = at(x.out)!
   const plannedOff = at(x.off) ?? at(x.out)! + t.taxiOut * MIN
   let off: number
   if (liveOff) off = at(x.off)!
-  else if (sync.airborne) off = sync.airborne
-  else if (x.offKind && !(sync.pushed && !liveOut)) off = plannedOff
+  else if (x.offKind) off = plannedOff
   else off = out + t.taxiOut * MIN
   // The landing: the data's, else the arrival less taxi in, moved by however late it left.
   const plannedOn = at(x.on) ?? at(x.in)! - t.taxiIn * MIN
@@ -37,7 +35,7 @@ export function phasesOf(l: LegLive, t: Timing, sync: PhaseSync): Phase[] {
     { id: 'doors', title: 'Doors closed', start: out - 5 * MIN, end: out },
     { id: 'taxiOut', title: 'Taxi out', start: out, end: Math.max(out, off) },
     { id: 'climb', title: 'Takeoff and climb', start: off, end: climbEnd },
-    { id: 'service', title: 'Service', start: climbEnd, end: descentStart },
+    { id: 'cruise', title: 'Cruise', start: climbEnd, end: descentStart },
     { id: 'descent', title: 'Descent', start: descentStart, end: on },
     { id: 'taxiIn', title: 'Landing and taxi in', start: on, end: inAt },
   ]
@@ -92,7 +90,7 @@ export function useSaveBriefings(next: NextFlight | null) {
 
 /**
  * The flight's steps, from boarding to the gate: the eight flight attendants use in the air, with boarding and doors
- * before. Each also names the phase whose suggestion it shows from your service rules.
+ * before. Each also names the timer phase it falls in.
  */
 export type StepId = 'boarding' | 'doors' | 'taxiOut' | 'takeoff' | 'climbLow' | 'climbHigh' | 'cruise' | 'descent' | 'landing' | 'taxiIn'
 export const STEP: Record<StepId, { title: string; phase: PhaseId }> = {
@@ -102,7 +100,7 @@ export const STEP: Record<StepId, { title: string; phase: PhaseId }> = {
   takeoff: { title: 'Takeoff', phase: 'climb' },
   climbLow: { title: 'Climb out · below 10,000', phase: 'climb' },
   climbHigh: { title: 'Climb out · above 10,000', phase: 'climb' },
-  cruise: { title: 'Cruise', phase: 'service' },
+  cruise: { title: 'Cruise', phase: 'cruise' },
   descent: { title: 'Descent', phase: 'descent' },
   landing: { title: 'Landing', phase: 'descent' },
   taxiIn: { title: 'Taxi in', phase: 'taxiIn' },
@@ -133,8 +131,8 @@ export const isAirborne = (p: PlanePosition | null, now: number) =>
  * phase card and the altitude graph all read this, so they move together. The plane's altitude and climb, when the feed
  * has them, decide the step in the air; without them, the timers do.
  */
-export function liveFlight(l: LegLive, t: Timing, sync: PhaseSync, pos: PlanePosition | null, now: number, cruiseFeet?: number | null): LiveFlight {
-  const phases = phasesOf(l, t, sync)
+export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now: number, cruiseFeet?: number | null): LiveFlight {
+  const phases = phasesOf(l, t)
   const P = (id: PhaseId) => phases.find((p) => p.id === id)!
   const off = P('climb').start
   const on = P('taxiIn').start
@@ -259,6 +257,56 @@ export function usePlanePosition(id: string | null, on: boolean) {
   }, [id, on])
   if (!on || !id) return null
   return seen.id === id ? seen.pos : (positions.get(id)?.pos ?? null)
+}
+
+/** Ask for the plane's position now, whatever the last ask was (a pull to refresh). */
+export function askPlaneNow(id: string) {
+  const e = positions.get(id)
+  if (!e) return
+  e.asked = 0
+  askPosition(id)
+}
+
+/**
+ * Pull down from the top of the page to refresh (L13): how far it's pulled, for the indicator, and whether it's refreshing.
+ * Past 70 px on release, it calls refresh; the page's own scrolling and bounce are left alone.
+ */
+export function usePullToRefresh(refresh: () => Promise<unknown>) {
+  const [pull, setPull] = useState(0)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let startY: number | null = null
+    let dist = 0
+    const down = (e: TouchEvent) => {
+      startY = window.scrollY <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null
+      dist = 0
+    }
+    const move = (e: TouchEvent) => {
+      if (startY === null) return
+      dist = Math.max(0, e.touches[0].clientY - startY)
+      setPull(Math.min(110, dist * 0.6))
+    }
+    const up = () => {
+      if (startY !== null && dist * 0.6 >= 70) {
+        setBusy(true)
+        void refresh().finally(() => setBusy(false))
+      }
+      startY = null
+      dist = 0
+      setPull(0)
+    }
+    window.addEventListener('touchstart', down, { passive: true })
+    window.addEventListener('touchmove', move, { passive: true })
+    window.addEventListener('touchend', up)
+    window.addEventListener('touchcancel', up)
+    return () => {
+      window.removeEventListener('touchstart', down)
+      window.removeEventListener('touchmove', move)
+      window.removeEventListener('touchend', up)
+      window.removeEventListener('touchcancel', up)
+    }
+  }, [refresh])
+  return { pull, busy }
 }
 
 /** A countdown: "4:05" under an hour, "1:04:05" over. */

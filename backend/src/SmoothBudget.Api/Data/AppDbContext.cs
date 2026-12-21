@@ -56,7 +56,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Overnight> Overnights => Set<Overnight>();
     public DbSet<LegWatch> LegWatches => Set<LegWatch>();
     public DbSet<FlightDataUsage> FlightDataUsage => Set<FlightDataUsage>();
-    public DbSet<ServiceRuleSet> ServiceRuleSets => Set<ServiceRuleSet>();
     public DbSet<CarrierOverride> CarrierOverrides => Set<CarrierOverride>();
     public DbSet<CommuteSettings> CommuteSettings => Set<CommuteSettings>();
     public DbSet<TransitTimetable> TransitTimetables => Set<TransitTimetable>();
@@ -358,18 +357,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 e.Property(p).HasMaxLength(64);
             e.Property(x => x.Ron).HasMaxLength(4);
             e.Property(x => x.RonMark).HasMaxLength(4);
-            e.Property(x => x.ServiceBand).HasMaxLength(60);
             e.HasIndex(x => new { x.HouseholdId, x.Date, x.Flight, x.Origin }).IsUnique();
             e.HasIndex(x => x.NextCheckUtc);
-        });
-
-        b.Entity<ServiceRuleSet>(e =>
-        {
-            e.HasKey(x => x.HouseholdId);
-            e.HasOne<Household>().WithOne().HasForeignKey<ServiceRuleSet>(x => x.HouseholdId).OnDelete(DeleteBehavior.Cascade);
-            e.Property(x => x.Source).HasMaxLength(300);
-            e.Property(x => x.Revision).HasMaxLength(300);
-            e.Property(x => x.RevisionDate).HasMaxLength(300);
         });
 
         b.Entity<CommuteSettings>(e =>

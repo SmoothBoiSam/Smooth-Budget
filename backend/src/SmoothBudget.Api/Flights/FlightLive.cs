@@ -21,8 +21,9 @@ public sealed record LegLiveDto(
     string? Tail, string TailSource, string? PlannedTail, string? TailFrom, string? Aircraft,
     string? ExpectedOut, string? ActualOut, string? ActualOff, string? ActualOn, string? ExpectedIn, string? ActualIn, int? DelayMinutes,
     string? Status, bool Cancelled, string Phase, InboundDto? Inbound, RonDto? Ron, DateTime DepartureUtc, DateTime ArrivalUtc,
-    string Carrier, string CarrierName, bool? Wifi, int? BlockMinutes, LegTimesDto Times, string? ServiceBand,
-    string? Gate = null, string? Terminal = null, string? ArrivalGate = null, string? ArrivalTerminal = null, int? HoldingMinutes = null, bool Personal = false);
+    string Carrier, string CarrierName, bool? Wifi, int? BlockMinutes, LegTimesDto Times,
+    string? Gate = null, string? Terminal = null, string? ArrivalGate = null, string? ArrivalTerminal = null, int? HoldingMinutes = null, bool Personal = false,
+    string? OriginZone = null, string? DestinationZone = null, int? Miles = null, DateTime? PostedArrivalUtc = null);
 /// <summary>Holding minutes for a leg (L13); null clears them.</summary>
 public sealed record HoldingRequest(int? Minutes);
 /// <summary>The leg's four times in UTC for the phase timers (L8), each "actual", "expected" or "posted".</summary>
@@ -102,9 +103,12 @@ public sealed partial class FlightLiveService(
             expectedOut is { } e ? Hm(e, from) : null, w.ActualOutUtc is { } ao ? Hm(ao, from) : null, w.ActualOffUtc is { } af ? Hm(af, from) : null,
             w.ActualOnUtc is { } an ? Hm(an, to) : null, w.ActualInUtc is null && w.EstimatedInUtc is { } ei ? Hm(ei, to) : null,
             w.ActualInUtc is { } ai ? Hm(ai, to) : null, delay, w.Status, w.Cancelled, phase, inbound, ron, dep, arr,
-            carrier, SmoothBudget.Core.Flights.ServicePlanner.Carriers.GetValueOrDefault(carrier, carrier),
-            SmoothBudget.Core.Flights.ServicePlanner.Wifi(SmoothBudget.Core.Flights.ServicePlanner.AircraftName(aircraft), null), w.BlockMinutes, times, w.ServiceBand,
-            w.GateOrigin, w.TerminalOrigin, w.GateDestination, w.TerminalDestination, w.HoldingMinutes, w.Personal);
+            carrier, SmoothBudget.Core.Flights.FlightCodes.Carriers.GetValueOrDefault(carrier, carrier),
+            SmoothBudget.Core.Flights.FlightCodes.Wifi(SmoothBudget.Core.Flights.FlightCodes.AircraftName(aircraft)), w.BlockMinutes, times,
+            w.GateOrigin, w.TerminalOrigin, w.GateDestination, w.TerminalDestination, w.HoldingMinutes, w.Personal,
+            // Each end's time zone, for showing its times in local time there (L13): the flight data's, else the airport list's.
+            w.OriginZone ?? SmoothBudget.Core.Flights.Airports.Find(w.Origin)?.Zone, w.DestinationZone ?? SmoothBudget.Core.Flights.Airports.Find(w.Destination)?.Zone,
+            SmoothBudget.Core.Flights.Airports.Miles(w.Origin, w.Destination), FlightWatchService.PostedArrivalUtc(w, home));
     }
 
     /// <summary>Your next leg (or the one you're on), with what's known about it.</summary>
@@ -129,7 +133,7 @@ public sealed partial class FlightLiveService(
         if (leg is null) return new NextFlightDto(null, [], null, null, null, [], status);
 
         var carriers = await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Flight, c => c.Carrier, ct);
-        string Carrier(LegWatch w) => carriers.GetValueOrDefault(w.Flight) ?? SmoothBudget.Core.Flights.ServicePlanner.CarrierOf(w.Flight);
+        string Carrier(LegWatch w) => carriers.GetValueOrDefault(w.Flight) ?? SmoothBudget.Core.Flights.FlightCodes.CarrierOf(w.Flight);
         var later = legs.Where(w => w.Date > leg.Date || w.Date == leg.Date && w.Seq > leg.Seq).Select(w => Dto(w, s, home, Carrier(w))).ToList();
         var conditions = new List<ConditionsDto>();
         var dep = FlightWatchService.DepartureUtc(leg, home);

@@ -2189,7 +2189,7 @@ export type FeedLink = { url: string; createdUtc: string }
 
 // ---- Smooth Flights (plan 5.4, L5; DECISIONS.md 390–393) ----
 
-export type AirportInfo = { code: string; lat: number | null; lon: number | null; city: string | null }
+export type AirportInfo = { code: string; lat: number | null; lon: number | null; city: string | null; location?: string | null }
 export type FlightLeg = {
   seq: number
   flight: string
@@ -2249,13 +2249,12 @@ export type LegLive = {
   ron: RonInfo | null
   departureUtc: string
   arrivalUtc: string
-  /** L8: the partner (UA unless you changed it), whether wifi is expected, the block, the four times and your service band. */
+  /** L8: the partner (UA unless you changed it), whether wifi is expected, the block and the four times. */
   carrier: string
   carrierName: string
   wifi: boolean | null
   blockMinutes: number | null
   times: LegTimes
-  serviceBand: string | null
   /** The gates and terminals at each end, as the flight data last had them (L13). */
   gate?: string | null
   terminal?: string | null
@@ -2265,6 +2264,12 @@ export type LegLive = {
   holdingMinutes?: number | null
   /** A personal flight you're riding on (L13). */
   personal?: boolean
+  /** Each end's IANA time zone, for its local times, and the great-circle miles (L13). */
+  originZone?: string | null
+  destinationZone?: string | null
+  miles?: number | null
+  /** The scheduled arrival; arrivalUtc is the latest known one. */
+  postedArrivalUtc?: string | null
 }
 export type TimeKind = 'actual' | 'expected' | 'posted'
 export type LegTimes = { out: string; outKind: TimeKind; off: string | null; offKind: TimeKind | null; on: string | null; onKind: TimeKind | null; in: string; inKind: TimeKind }
@@ -2278,35 +2283,12 @@ export type AirportWeather = {
   forecast: string | null
   forecastForUtc: string | null
   rawForecast: string | null
+  /** The flight rules now (L13). */
+  rules?: 'VFR' | 'MVFR' | 'IFR' | 'LIFR' | null
 }
 export type WeatherAreaInfo = { id: string; kind: string; hazard: string; rating: Rating; levels: string | null; untilUtc: string | null; text: string; area: [number, number][]; onRoute: boolean }
 export type RideReport = { lat: number; lon: number; rating: Rating; level: string | null; aircraft: string | null; seenUtc: string; raw: string; onRoute: boolean }
 export type LegWeather = { airports: AirportWeather[]; turbulence: Rating; summary: string; areas: WeatherAreaInfo[]; reports: RideReport[]; fetchedUtc: string }
-export type ServiceItemPlan = { name: string; minutes: number; priority: number }
-export type CabinPlan = { cabin: string; title: string; items: ServiceItemPlan[]; dropped: string[]; steps: string[]; reference: string | null; minutes: number }
-export type CateringPlan = { airport: string; provides: 'full' | 'ice' | 'none'; text: string; reminder: string | null; reference: string | null }
-export type ServicePlan = {
-  carrier: string
-  carrierName: string
-  rulesSet: boolean
-  revision: string | null
-  band: string | null
-  bands: string[]
-  miles: number | null
-  downgraded: boolean
-  overridden: boolean
-  cabins: CabinPlan[]
-  cruiseMinutes: number | null
-  short: boolean
-  turbulenceNote: string | null
-  turbulenceFirst: string[]
-  turbulenceDrop: string[]
-  reference: string | null
-  note: string | null
-  catering: CateringPlan | null
-  phases: Record<string, string>
-  wifi: boolean | null
-}
 export type Timing = { boarding: number; taxiOut: number; climb: number; descent: number; taxiIn: number }
 /**
  * The altitude graph (L13): the planned profile with the ride at each slice, turbulence areas and pilot reports at their
@@ -2324,9 +2306,8 @@ export type RideProfile = {
   onUtc: string
   track: { utc: string; feet: number }[]
 }
-export type Briefing = { flight: NextFlight; weather: LegWeather | null; service: ServicePlan; timing: Timing; savedUtc: string; profile?: RideProfile | null }
-export type ServiceSettings = {
-  rules: { source: string | null; revision: string; revisionDate: string | null; loadedUtc: string; partners: string[] } | null
+export type Briefing = { flight: NextFlight; weather: LegWeather | null; timing: Timing; savedUtc: string; profile?: RideProfile | null }
+export type PhaseSettings = {
   carriers: { flight: string; carrier: string; name: string }[]
   choices: { code: string; name: string }[]
   timing: Timing
@@ -2690,10 +2671,7 @@ export const flightsApi = {
   saveLiveSettings: (s: { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number }) => request<void>('PUT', '/flights/live-settings', s),
   briefing: (id: string) => request<Briefing>('GET', `/flights/legs/${id}/briefing`),
   weather: (id: string) => request<LegWeather>('GET', `/flights/legs/${id}/weather`),
-  setService: (id: string, band: string | null) => request<void>('PUT', `/flights/legs/${id}/service`, { band }),
   setCarrier: (flight: string, carrier: string | null) => request<void>('PUT', '/flights/carriers', { flight, carrier }),
-  serviceSettings: () => request<ServiceSettings>('GET', '/flights/service-settings'),
-  saveServiceSettings: (t: Timing) => request<void>('PUT', '/flights/service-settings', t),
-  saveRules: (json: string) => request<void>('PUT', '/flights/service-rules', { json }),
-  removeRules: () => request<void>('DELETE', '/flights/service-rules'),
+  phaseSettings: () => request<PhaseSettings>('GET', '/flights/phase-settings'),
+  savePhaseSettings: (t: Timing) => request<void>('PUT', '/flights/phase-settings', t),
 }

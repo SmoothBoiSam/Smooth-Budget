@@ -8,7 +8,8 @@ using SmoothBudget.Core.Security;
 
 namespace SmoothBudget.Api.Flights;
 
-public sealed record AirportDto(string Code, double? Lat, double? Lon, string? City);
+/// <param name="Location">"Denver, CO" (L13).</param>
+public sealed record AirportDto(string Code, double? Lat, double? Lon, string? City, string? Location = null);
 public sealed record LegDto(
     int Seq, string Flight, string Origin, string Destination, string Departure, string Arrival, int BlockMinutes, bool Deadhead,
     string? Tail, int? TurnMinutes, string? Aircraft, int? Miles, LegFlownDto? Flown = null);
@@ -149,7 +150,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     /// planned type (your choice for the trip, or the CSV's); never the text export's fleet code, which means something else.
     /// </summary>
     public static string? LegType(DateOnly date, ScheduleLeg l, IReadOnlyDictionary<(DateOnly, string, string), string>? planes) =>
-        planes?.GetValueOrDefault((date, l.Flight, l.Origin.ToUpperInvariant())) ?? (l.OwnType ? ServicePlanner.AircraftName(l.Aircraft) : null);
+        planes?.GetValueOrDefault((date, l.Flight, l.Origin.ToUpperInvariant())) ?? (l.OwnType ? FlightCodes.AircraftName(l.Aircraft) : null);
 
     /// <summary>Each of your watched legs whose plane the FAA registry has given a type (L13).</summary>
     public async Task<Dictionary<(DateOnly, string, string), string>> PlanesAsync(Guid householdId, CancellationToken ct) =>
@@ -290,7 +291,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
             airports);
     }
 
-    public static AirportDto Where(string code) => Airports.Find(code) is { } a ? new(a.Code, a.Lat, a.Lon, a.City) : new(code.ToUpperInvariant(), null, null, null);
+    public static AirportDto Where(string code) => Airports.Find(code) is { } a ? new(a.Code, a.Lat, a.Lon, a.City, a.Location) : new(code.ToUpperInvariant(), null, null, null);
 
     /// <summary>For a trip's legs (L7): the plane and the times as flown, where live flight data followed them.</summary>
     private async Task<Dictionary<(DateOnly, string, string), LegFlownDto>> FlownAsync(Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)
@@ -310,7 +311,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         Dictionary<DateOnly, DateTime>? vans = null)
     {
         var legs = d.Legs.Select(l => new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
-            l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.OwnType ? ServicePlanner.AircraftName(l.Aircraft) : null,
+            l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.OwnType ? FlightCodes.AircraftName(l.Aircraft) : null,
             l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination),
             flown.GetValueOrDefault((d.Date, l.Flight, l.Origin.ToUpperInvariant())))).ToList();
         OvernightRefDto? night = null;
@@ -335,8 +336,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     /// <returns>Null when the trip isn't found; false when the type isn't one you can set.</returns>
     public async Task<bool?> SetTripAircraftAsync(Guid householdId, int year, int month, string key, string? type, CancellationToken ct)
     {
-        type = ServicePlanner.AircraftName(type);
-        if (type is null || !ServicePlanner.AircraftTypes.Contains(type)) return false;
+        type = FlightCodes.AircraftName(type);
+        if (type is null || !FlightCodes.AircraftTypes.Contains(type)) return false;
         var m = await db.ScheduleMonths.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Year == year && x.Month == month, ct);
         if (m is null) return null;
         var parsed = PaydayService.Input(m).Schedule;

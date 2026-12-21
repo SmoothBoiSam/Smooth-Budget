@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import type { Rating, RideProfile, ServicePlan, Timing } from './api'
-import { Card, Pill } from './ui'
+import { useId, useState } from 'react'
+import type { Rating, RideProfile } from './api'
+import { Card } from './ui'
 
-// The altitude graph (L13, DECISIONS.md 431): the planned climb, cruise and descent, the turbulence forecasts and pilot
-// reports along the route at their levels, the live line while the flight is in the air, and where the service fits. One
-// axis (altitude) over the flight from takeoff to landing; the ride's three levels wear the status colors and say their
-// names in the legend, so color is never the only sign.
+// The altitude graph (L13, DECISIONS.md 431, 443): the planned climb, cruise and descent, the turbulence forecasts and pilot
+// reports along the route at their levels, and the live line while the flight is in the air. One axis (altitude) over the
+// flight from takeoff to landing. Forecasts are soft clouds that fade at their edges and build up where they overlap; pilot
+// reports glow in front of them; the ride along the bottom is one bar whose colors blend. The ride's three levels wear the
+// status colors and say their names in the legend, so color is never the only sign.
 
 const W = 320
 const H = 150
@@ -15,15 +16,15 @@ const RATE: Record<Rating, { fill: string; text: string }> = {
   light: { fill: 'var(--color-gold)', text: 'Light chop' },
   moderate: { fill: 'var(--color-danger)', text: 'Moderate or worse' },
 }
-const tone = (r: Rating) => (r === 'moderate' ? ('danger' as const) : r === 'light' ? ('todo' as const) : ('good' as const))
 const fl = (feet: number) => (feet >= 18_000 ? `FL${Math.round(feet / 100)}` : `${Math.round(feet / 1000)}k`)
 
 type Tip = { x: number; y: number; text: string } | null
 /** The plane now (L13): how far along from takeoff to landing, how high, and the trail it has flown. */
 export type GraphLive = { along: number; feet: number | null; track?: { utc: string; feet: number }[] } | null
 
-export function AltitudeGraph({ profile, timing, plan, live: now = null }: { profile: RideProfile; timing: Timing; plan?: ServicePlan | null; live?: GraphLive }) {
+export function AltitudeGraph({ profile, live: now = null }: { profile: RideProfile; live?: GraphLive }) {
   const [tip, setTip] = useState<Tip>(null)
+  const uid = useId().replace(/:/g, '')
   // Up to 8,000 ft over cruise: weather far above the flight doesn't touch it, and would squash the profile.
   const top = profile.cruiseFeet + 8000
   const points = profile.points.filter((p) => p.feet <= top)
@@ -48,22 +49,39 @@ export function AltitudeGraph({ profile, timing, plan, live: now = null }: { pro
   }
   const marker = now ? { x: x(now.along), y: y(now.feet ?? plannedAt(now.along)) } : null
   const path = (pts: { along: number; feet: number }[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.along).toFixed(1)},${y(p.feet).toFixed(1)}`).join(' ')
-  // The service window: after the climb, before the descent.
-  const air = Math.max(10, (on - off) / 60_000)
-  const svcFrom = Math.min(0.9, timing.climb / air)
-  const svcTo = Math.max(svcFrom, 1 - timing.descent / air)
-  const sliceW = iw / Math.max(1, profile.slices.length)
+  // The ride along the bottom: one bar, each slice's color at its middle, blending into the next.
+  const slices = profile.slices.length
   const levels = [0, Math.round(profile.cruiseFeet / 2 / 1000) * 1000, profile.cruiseFeet]
 
   return (
     <div className="relative">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`Altitude profile: cruise ${fl(profile.cruiseFeet)}. ${profile.why}`}>
-        {/* The ride at each slice, a thin strip along the bottom. */}
-        {profile.slices.map((s, i) => (
-          <rect key={i} x={PAD.left + i * sliceW + 0.5} y={H - PAD.bottom + 4} width={Math.max(1, sliceW - 1)} height={5} rx={1.5} style={{ fill: RATE[s.rating].fill }}>
-            <title>{RATE[s.rating].text}</title>
-          </rect>
-        ))}
+        <defs>
+          <linearGradient id={`ride${uid}`} x1="0" x2="1" y1="0" y2="0">
+            {profile.slices.map((s, i) => (
+              <stop key={i} offset={slices > 1 ? i / (slices - 1) : 0} style={{ stopColor: RATE[s.rating].fill }} />
+            ))}
+          </linearGradient>
+          {(['smooth', 'light', 'moderate'] as Rating[]).map((r) => (
+            <radialGradient key={r} id={`glow${r}${uid}`}>
+              <stop offset="0" style={{ stopColor: RATE[r].fill, stopOpacity: 0.95 }} />
+              <stop offset="0.35" style={{ stopColor: RATE[r].fill, stopOpacity: 0.7 }} />
+              <stop offset="1" style={{ stopColor: RATE[r].fill, stopOpacity: 0 }} />
+            </radialGradient>
+          ))}
+          {/* Forecast areas fade out at their edges, and into each other where they overlap. */}
+          <filter id={`soft${uid}`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+            <feGaussianBlur stdDeviation={6} />
+          </filter>
+          {/* The plot area with soft edges, so a cloud running past the top or the ends fades out there too. */}
+          <filter id={`edge${uid}`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+            <feGaussianBlur stdDeviation={4} />
+          </filter>
+          <mask id={`plot${uid}`} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+            <rect x={PAD.left + 4} y={PAD.top + 4} width={iw - 8} height={ih - 4} fill="white" filter={`url(#edge${uid})`} />
+          </mask>
+        </defs>
+        {slices > 0 && <rect x={PAD.left} y={H - PAD.bottom + 4} width={iw} height={5} rx={2.5} fill={`url(#ride${uid})`} aria-hidden />}
         {/* Recessive grid: the ground, half way, and cruise. */}
         {levels.map((f) => (
           <g key={f}>
@@ -73,36 +91,37 @@ export function AltitudeGraph({ profile, timing, plan, live: now = null }: { pro
             </text>
           </g>
         ))}
-        {/* Where the service fits. */}
-        {plan && svcTo > svcFrom && (
-          <g>
-            <rect x={x(svcFrom)} y={PAD.top} width={x(svcTo) - x(svcFrom)} height={ih} className="fill-accent/[0.06]" />
-            <text x={(x(svcFrom) + x(svcTo)) / 2} y={PAD.top + 9} textAnchor="middle" className="fill-ink-soft text-[9px]">
-              Service
-            </text>
+        {/* Turbulence forecasts at their levels: soft clouds, see-through so overlaps build up, blurred so no edge shows. */}
+        <g>
+          <g mask={`url(#plot${uid})`}>
+          <g filter={`url(#soft${uid})`}>
+            {bands.map((b, i) => {
+              const y1 = y(Math.min(b.highFeet, top))
+              const y2 = y(b.lowFeet)
+              return <rect key={`b${i}`} x={x(b.from)} y={y1} width={Math.max(4, x(b.to) - x(b.from))} height={Math.max(4, y2 - y1)} style={{ fill: RATE[b.rating].fill, fillOpacity: 0.28 }} />
+            })}
           </g>
-        )}
-        {/* Turbulence forecasts at their levels. */}
-        {bands.map((b, i) => {
-          const y1 = y(Math.min(b.highFeet, top))
-          const y2 = y(b.lowFeet)
-          return (
-            <rect
-              key={`b${i}`}
-              x={x(b.from)}
-              y={y1}
-              width={Math.max(3, x(b.to) - x(b.from))}
-              height={Math.max(2, y2 - y1)}
-              rx={3}
-              style={{ fill: RATE[b.rating].fill, fillOpacity: 0.18, stroke: RATE[b.rating].fill, strokeOpacity: 0.5 }}
-              strokeWidth={1}
-              onPointerEnter={() => setTip({ x: x((b.from + b.to) / 2), y: y1, text: `${b.text} · ${fl(b.lowFeet)} to ${fl(b.highFeet)}` })}
-              onPointerLeave={() => setTip(null)}
-            >
-              <title>{b.text}</title>
-            </rect>
-          )
-        })}
+          </g>
+          {/* What each one is, on hover or tap: invisible hit areas over the clouds. */}
+          {bands.map((b, i) => {
+            const y1 = y(Math.min(b.highFeet, top))
+            const y2 = y(b.lowFeet)
+            return (
+              <rect
+                key={`h${i}`}
+                x={x(b.from)}
+                y={y1}
+                width={Math.max(4, x(b.to) - x(b.from))}
+                height={Math.max(4, y2 - y1)}
+                fill="transparent"
+                onPointerEnter={() => setTip({ x: x((b.from + b.to) / 2), y: y1, text: `${b.text} · ${fl(b.lowFeet)} to ${fl(b.highFeet)}` })}
+                onPointerLeave={() => setTip(null)}
+              >
+                <title>{b.text}</title>
+              </rect>
+            )
+          })}
+        </g>
         {/* The planned profile, then the live line over it. */}
         <path d={path(planned)} fill="none" className="stroke-ink-soft" strokeWidth={2} strokeDasharray="4 3" strokeLinejoin="round" />
         {live.length > 1 && <path d={path(live)} fill="none" className="stroke-accent" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />}
@@ -120,13 +139,13 @@ export function AltitudeGraph({ profile, timing, plan, live: now = null }: { pro
             </g>
           </g>
         )}
-        {/* Pilot reports at their altitude, with a hit area bigger than the dot. */}
+        {/* Pilot reports at their altitude, in front: a small glow that fades into what's around it, no outline. */}
         {points.map((p, i) => (
           <g key={`p${i}`} onPointerEnter={() => setTip({ x: x(p.along), y: y(p.feet), text: p.text })} onPointerLeave={() => setTip(null)}>
-            <circle cx={x(p.along)} cy={y(p.feet)} r={9} fill="transparent" />
-            <circle cx={x(p.along)} cy={y(p.feet)} r={4} style={{ fill: RATE[p.rating].fill }} className="stroke-surface" strokeWidth={2}>
+            <circle cx={x(p.along)} cy={y(p.feet)} r={7} fill={`url(#glow${p.rating}${uid})`}>
               <title>{p.text}</title>
             </circle>
+            <circle cx={x(p.along)} cy={y(p.feet)} r={9} fill="transparent" />
           </g>
         ))}
         <text x={PAD.left} y={H - 2} className="fill-ink-soft text-[9px]">
@@ -163,20 +182,18 @@ export function AltitudeGraph({ profile, timing, plan, live: now = null }: { pro
   )
 }
 
-/** The ride estimate with the graph, for the flight's page and the Now section. */
-export function RideCard({ profile, timing, plan, live = null }: { profile: RideProfile; timing: Timing; plan?: ServicePlan | null; live?: GraphLive }) {
+/** The altitude graph with the cruise level, for the flight's page and the Now section. */
+export function RideCard({ profile, live = null }: { profile: RideProfile; live?: GraphLive }) {
   return (
     <Card title="Ride">
       <div className="p-5">
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <Pill tone={tone(profile.rating)}>{RATE[profile.rating].text}</Pill>
-          <span className="text-ink-soft">Cruise {fl(profile.cruiseFeet)}{profile.cruiseFiled ? '' : ', estimated'}</span>
+        <p className="text-sm text-ink-soft">
+          Cruise <span className="font-semibold text-ink">{fl(profile.cruiseFeet)}</span>
+          {profile.cruiseFiled ? '' : ', estimated'}
         </p>
-        <p className="mt-1 text-xs text-ink-soft">{profile.why} An estimate from forecasts and reports, not a promise.</p>
         <div className="mt-3">
-          <AltitudeGraph profile={profile} timing={timing} plan={plan} live={live} />
+          <AltitudeGraph profile={profile} live={live} />
         </div>
-        {plan?.turbulenceNote && <p className="mt-2 rounded-2xl bg-gold/15 px-3 py-2 text-xs font-semibold text-gold-ink">{plan.turbulenceNote}</p>}
       </div>
     </Card>
   )

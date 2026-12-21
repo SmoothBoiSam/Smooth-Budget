@@ -36,25 +36,16 @@ public static class FlightsEndpoints
             Answer(await f.SetRonAsync(ctx.User.HouseholdId(), id, req.Mark, ct)));
         g.MapPut("/legs/{id:guid}/checklist", async (Guid id, ChecklistRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
             Answer(await f.SetCheckedAsync(ctx.User.HouseholdId(), id, req.Checked, ct)));
-        // Live flight and service (L8): weather along the route, the briefing the phone keeps, the service, carriers and the rules file.
+        // Live flight (L8): weather along the route, the briefing the phone keeps, carriers and the phase timers.
         g.MapGet("/legs/{id:guid}/weather", async (Guid id, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
             await f.WeatherAsync(ctx.User.HouseholdId(), id, ct) is { } w ? Results.Ok(w) : Results.NotFound());
         g.MapGet("/legs/{id:guid}/briefing", async (Guid id, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
             await f.BriefingAsync(ctx.User.HouseholdId(), id, ct) is { } b ? Results.Ok(b) : Results.NotFound());
-        g.MapPut("/legs/{id:guid}/service", async (Guid id, ServiceBandRequest req, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
-            Answer(await f.SetBandAsync(ctx.User.HouseholdId(), id, req.Band, ct)));
         g.MapPut("/carriers", async (CarrierRequest req, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
             Answer(await f.SetCarrierAsync(ctx.User.HouseholdId(), req, ct)));
-        g.MapGet("/service-settings", async (HttpContext ctx, FlightBriefingService f, CancellationToken ct) => Results.Ok(await f.SettingsAsync(ctx.User.HouseholdId(), ct)));
-        g.MapPut("/service-settings", async (ServiceSettingsRequest req, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
+        g.MapGet("/phase-settings", async (HttpContext ctx, FlightBriefingService f, CancellationToken ct) => Results.Ok(await f.SettingsAsync(ctx.User.HouseholdId(), ct)));
+        g.MapPut("/phase-settings", async (PhaseSettingsRequest req, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
             Answer(await f.SaveSettingsAsync(ctx.User.HouseholdId(), req, ct)));
-        g.MapPut("/service-rules", async (RulesRequest req, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
-            Answer(await f.SaveRulesAsync(ctx.User.HouseholdId(), req.Json, ct)));
-        g.MapDelete("/service-rules", async (HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
-        {
-            await f.RemoveRulesAsync(ctx.User.HouseholdId(), ct);
-            return Results.NoContent();
-        });
         g.MapGet("/live-settings", async (HttpContext ctx, FlightLiveService f, CancellationToken ct) => Results.Ok(await f.SettingsAsync(ctx.User.HouseholdId(), ct)));
         g.MapPut("/live-settings", async (LiveSettingsRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
             Answer(await f.SaveSettingsAsync(ctx.User.HouseholdId(), req, ct)));
@@ -106,7 +97,7 @@ public static class FlightsEndpoints
             await f.SetTripAircraftAsync(ctx.User.HouseholdId(), year, month, key, req.Type, ct) switch
             {
                 null => Results.NotFound(),
-                false => Results.ValidationProblem(new Dictionary<string, string[]> { ["type"] = [$"Pick one of {string.Join(", ", ServicePlanner.AircraftTypes)}."] }),
+                false => Results.ValidationProblem(new Dictionary<string, string[]> { ["type"] = [$"Pick one of {string.Join(", ", FlightCodes.AircraftTypes)}."] }),
                 _ => Results.NoContent(),
             });
 

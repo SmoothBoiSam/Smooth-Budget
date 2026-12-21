@@ -38,7 +38,7 @@ import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK, HOME_BACK } from './nav'
 import { CommuteCard, CommuteSettingsCard } from './Commute'
-import { ServiceSettingsCard } from './FlightLive'
+import { PhaseSettingsCard } from './FlightLive'
 import { LegScreen, LiveSettingsCard } from './NextFlight'
 import { NowSection } from './FlightsNow'
 import { useSaveBriefings } from './legPhases'
@@ -236,7 +236,7 @@ function SettingsScreen({ onSignedOut }: { onSignedOut: () => void }) {
       )}
       <CommuteSettingsCard onError={fail} />
       <LiveSettingsCard onSignedOut={onSignedOut} />
-      <ServiceSettingsCard onError={fail} />
+      <PhaseSettingsCard onError={fail} />
     </Page>
   )
 }

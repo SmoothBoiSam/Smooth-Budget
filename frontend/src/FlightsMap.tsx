@@ -111,6 +111,17 @@ function lineData(lines: MapLine[]) {
 }
 
 /** Where the plane has flown (L13): one line through the points. */
+/** A pilot report on the map (L13): where, and how rough. */
+export type MapReport = { lat: number; lon: number; rating: 'smooth' | 'light' | 'moderate' }
+const REPORT_COLOR = ['match', ['get', 'rating'], 'moderate', '#dc2626', 'light', '#f2b53a', '#23885a']
+
+function reportData(reports: MapReport[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: reports.map((p) => ({ type: 'Feature' as const, properties: { rating: p.rating }, geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] } })),
+  }
+}
+
 function trailData(trail: Spot[]) {
   return {
     type: 'FeatureCollection' as const,
@@ -162,6 +173,8 @@ export default function FlightsMap({
   plane,
   trail = [],
   radar = false,
+  reports = [],
+  bleed = false,
 }: {
   lines?: MapLine[]
   pins?: MapPin[]
@@ -173,6 +186,10 @@ export default function FlightsMap({
   plane?: MapPlane | null
   trail?: Spot[]
   radar?: boolean
+  /** Pilot reports, drawn as soft glows (L13). */
+  reports?: MapReport[]
+  /** Out of any card and edge to edge on a phone; as wide as the cards on a wider screen (L13). */
+  bleed?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
@@ -186,6 +203,8 @@ export default function FlightsMap({
   const trailKey = JSON.stringify(trail)
   const trailDrawn = useRef(trailKey)
   const radarOn = useRef(radar)
+  const reportsKey = JSON.stringify(reports)
+  const reportsDrawn = useRef(reportsKey)
   const start = useRef({ center, zoom })
 
   useEffect(() => {
@@ -193,7 +212,8 @@ export default function FlightsMap({
     drawn.current = data
     trailDrawn.current = trailKey
     radarOn.current = radar
-  }, [onPick, data, trailKey, radar])
+    reportsDrawn.current = reportsKey
+  }, [onPick, data, trailKey, radar, reportsKey])
 
   // Make the map once; it follows the app's light or dark theme.
   useEffect(() => {
@@ -216,15 +236,40 @@ export default function FlightsMap({
         })
         created.addControl(new m.NavigationControl({ showCompass: true, visualizePitch: false }), 'top-right')
         created.on('click', (e) => pick.current?.({ lat: +e.lngLat.lat.toFixed(5), lon: +e.lngLat.lng.toFixed(5) }))
+        // Only a map that never loaded has failed: a slow radar or map tile later leaves the map up.
+        let loaded = false
         created.on('error', () => {
-          if (!created.isStyleLoaded()) setState('failed')
+          if (!loaded && !created.isStyleLoaded()) setState('failed')
         })
         created.on('style.load', () => {
           // Again after a theme change, which swaps the style and its layers.
           if (dark) darken(created)
+          // No parks or forests (L13): their green fills and dotted outlines read like weather on a flight's map.
+          for (const layer of created.getStyle().layers ?? [])
+            if (/park/i.test(layer.id))
+              try {
+                created.setLayoutProperty(layer.id, 'visibility', 'none')
+              } catch {
+                // a layer the style dropped
+              }
           if (!created.getSource('radar')) {
             created.addSource('radar', { type: 'raster', tiles: [RADAR], tileSize: 256, attribution: 'Radar: Iowa Environmental Mesonet' })
             created.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.6 }, layout: { visibility: radarOn.current ? 'visible' : 'none' } })
+          }
+          if (!created.getSource('reports')) {
+            // Pilot reports: a small glow each, no outline, fading into the map around it.
+            created.addSource('reports', { type: 'geojson', data: reportData([]) })
+            created.addLayer({
+              id: 'reports',
+              type: 'circle',
+              source: 'reports',
+              paint: {
+                'circle-color': REPORT_COLOR as never,
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 7, 6, 11, 9, 16],
+                'circle-blur': 1,
+                'circle-opacity': 0.8,
+              },
+            })
           }
           if (!created.getSource('legs')) {
             created.addSource('legs', { type: 'geojson', data: lineData([]) })
@@ -251,6 +296,8 @@ export default function FlightsMap({
           }
           ;(created.getSource('legs') as GeoJSONSource).setData(lineData((JSON.parse(drawn.current) as { lines: MapLine[] }).lines))
           ;(created.getSource('trail') as GeoJSONSource).setData(trailData(JSON.parse(trailDrawn.current) as Spot[]))
+          ;(created.getSource('reports') as GeoJSONSource).setData(reportData(JSON.parse(reportsDrawn.current) as MapReport[]))
+          loaded = true
           setState('ready')
         })
         // The credit line opens itself as the map loads; fold it once the map settles, so it doesn't cover a small map.
@@ -309,6 +356,11 @@ export default function FlightsMap({
   }, [trailKey, state])
   useEffect(() => {
     const m = map.current
+    if (!m || state !== 'ready') return
+    ;(m.getSource('reports') as GeoJSONSource | undefined)?.setData(reportData(JSON.parse(reportsKey) as MapReport[]))
+  }, [reportsKey, state])
+  useEffect(() => {
+    const m = map.current
     if (!m || state !== 'ready' || !m.getLayer('radar')) return
     m.setLayoutProperty('radar', 'visibility', radar ? 'visible' : 'none')
   }, [radar, state])
@@ -337,7 +389,7 @@ export default function FlightsMap({
   }, [planeAt, state])
 
   return (
-    <div className="relative overflow-hidden rounded-3xl neu" style={{ height }}>
+    <div className={bleed ? 'relative -mx-5 overflow-hidden min-[488px]:mx-0 min-[488px]:rounded-3xl' : 'relative overflow-hidden rounded-3xl neu'} style={{ height }}>
       <div ref={box} className="h-full w-full" role="region" aria-label={label} />
       {state !== 'ready' && (
         <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-ink-soft">

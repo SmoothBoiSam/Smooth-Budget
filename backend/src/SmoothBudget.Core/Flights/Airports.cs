@@ -2,7 +2,13 @@ using System.Globalization;
 
 namespace SmoothBudget.Core.Flights;
 
-public sealed record Airport(string Code, double Lat, double Lon, string City);
+/// <param name="State">The state or province ("CO", "AB"); <paramref name="Zone"/> its IANA time zone; <paramref name="Place"/> the town
+/// it's in, for the flight page ("Denver, CO").</param>
+public sealed record Airport(string Code, double Lat, double Lon, string City, string? State = null, string? Zone = null, string? Place = null)
+{
+    /// <summary>"Denver, CO", or the city alone when the state isn't known.</summary>
+    public string Location => State is null ? Place ?? City : $"{Place ?? City}, {State}";
+}
 
 /// <summary>
 /// Where airports are, for the Flights maps and the miles in Stats (plan 5.4, DECISIONS.md 392): the US and Canadian
@@ -72,10 +78,69 @@ public static class Airports
         TVF 48.0657 -96.1850 Thief River Falls|YKM 46.5682 -120.5440 Yakima
         """;
 
+/// <summary>
+    /// Each airport's state or province, its time zone (E, C, M, P, Z for Arizona, A, H, R for Saskatchewan) and, where the
+    /// name above is the airport's, the place it's in (L13: "Denver, CO" on the flight page).
+    /// </summary>
+    private const string Where = """
+        ABI TX C|ABQ NM M|ABR SD C|ACT TX C|ACV CA P|ALB NY E
+        ALO IA C|ALS CO M|ALW WA P|AMA TX C|ANC AK A|ASE CO M
+        ATL GA E|ATW WI C|ATY SD C|AUS TX C|BDL CT E|BFF NE M
+        BHM AL C|BIL MT M|BIS ND C|BJI MN C|BLI WA P|BMI IL C Bloomington
+        BNA TN C|BOI ID M|BOS MA E|BRD MN C|BRO TX C|BTM MT M
+        BTR LA C|BUF NY E|BUR CA P|BWI MD E|BZN MT M|CDC UT M
+        CEC CA P|CEZ CO M|CHA TN E|CHS SC E|CIC CA P|CID IA C
+        CLE OH E|CLL TX C College Station|CLT NC E|CMH OH E|CMI IL C Champaign|CNY UT M Moab
+        COD WY M|COS CO M|COU MO C|CPR WY M|CRP TX C|CVG KY E
+        CWA WI C|CYS WY M|DAL TX C Dallas|DBQ IA C|DCA VA E Washington|DDC KS C
+        DEN CO M|DFW TX C Dallas|DIK ND M|DLH MN C|DRO CO M|DSM IA C
+        DTW MI E|DVL ND C|EAR NE C|EAT WA P|EAU WI C|EGE CO M Eagle
+        EKO NV P|ELP TX M|EUG OR P|EVV IN C|EWR NJ E|FAR ND C
+        FAT CA P|FCA MT M|FLG AZ Z|FLL FL E|FMN NM M|FSD SD C
+        FSM AR C|GCC WY M|GCK KS C|GCN AZ Z Grand Canyon|GEG WA P|GFK ND C
+        GJT CO M|GRB WI C|GRI NE C|GRR MI E|GTF MT M|GUC CO M
+        HDN CO M Hayden|HIB MN C|HLN MT M|HNL HI H|HOB NM M|HON SD C
+        HOU TX C Houston|HRL TX C|HSV AL C|HYS KS C|IAD VA E Washington|IAH TX C Houston
+        ICT KS C|IDA ID M|IND IN E|INL MN C|IPL CA P Imperial|JAC WY M Jackson
+        JAN MS C|JAX FL E|JFK NY E New York|JLN MO C|JMS ND C|LAR WY M
+        LAS NV P|LAW OK C|LAX CA P|LBB TX C|LBF NE C|LFT LA C
+        LGA NY E New York|LIT AR C|LNK NE C|LRD TX C|LWS ID P|MAF TX C
+        MCE CA P|MCI MO C|MCK NE C|MCO FL E|MDW IL C Chicago|MEM TN C
+        MFE TX C|MFR OR P|MIA FL E|MKE WI C|MLI IL C Moline|MOD CA P
+        MOT ND C|MRY CA P|MSN WI C|MSO MT M|MSP MN C|MSY LA C
+        MTJ CO M|OAK CA P|OKC OK C|OMA NE C|ONT CA P|ORD IL C Chicago
+        OTH OR P North Bend|PAE WA P Everett|PDX OR P|PGA AZ Z|PHL PA E|PHX AZ Z
+        PIA IL C|PIH ID M|PIR SD C|PIT PA E|PRC AZ Z|PSC WA P
+        PSP CA P|PUB CO M|PUW WA P|PVD RI E|RAP SD M|RDD CA P
+        RDM OR P|RDU NC E|RHI WI C|RIW WY M|RKS WY M|RNO NV P
+        ROC NY E|ROW NM M|RST MN C|SAF NM M|SAN CA P|SAT TX C
+        SAV GA E|SBA CA P|SBP CA P|SCK CA P|SDF KY E|SEA WA P
+        SFO CA P|SGF MO C|SGU UT M|SHR WY M|SHV LA C|SJC CA P
+        SJT TX C|SLC UT M|SLN KS C|SMF CA P|SNA CA P Santa Ana|SPI IL C
+        STL MO C|STS CA P|SUN ID M Hailey|SUX IA C|SYR NY E|TPA FL E
+        TUL OK C|TUS AZ Z|TVF MN C|TWF ID M|TYR TX C|TYS TN E
+        VEL UT M|XNA AR C Bentonville|XWA ND C|YEG AB M|YKM WA P|YQR SK R
+        YUL QC E|YUM AZ Z|YVR BC P|YWG MB C|YXE SK R|YYC AB M
+        YYZ ON E
+        """;
+
+    private static readonly Dictionary<char, string> Zones = new()
+    {
+        ['E'] = "America/New_York", ['C'] = "America/Chicago", ['M'] = "America/Denver", ['Z'] = "America/Phoenix", ['P'] = "America/Los_Angeles",
+        ['A'] = "America/Anchorage", ['H'] = "Pacific/Honolulu", ['R'] = "America/Regina",
+    };
+
+    private static readonly Dictionary<string, (string State, string Zone, string? Place)> Places = Where
+        .Split(['|', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(e => e.Split(' ', 4))
+        .ToDictionary(p => p[0], p => (p[1], Zones[p[2][0]], p.Length > 3 ? p[3] : null), StringComparer.OrdinalIgnoreCase);
+
     private static readonly Dictionary<string, Airport> Table = Data
         .Split(['|', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(e => e.Split(' ', 4))
-        .Select(p => new Airport(p[0], double.Parse(p[1], CultureInfo.InvariantCulture), double.Parse(p[2], CultureInfo.InvariantCulture), p[3]))
+        .Select(p => (p, w: Places.GetValueOrDefault(p[0])))
+        .Select(x => new Airport(x.p[0], double.Parse(x.p[1], CultureInfo.InvariantCulture), double.Parse(x.p[2], CultureInfo.InvariantCulture), x.p[3],
+            x.w.State, x.w.Zone, x.w.Place))
         .ToDictionary(a => a.Code, StringComparer.OrdinalIgnoreCase);
 
     public static Airport? Find(string code) => Table.GetValueOrDefault(code.Trim());

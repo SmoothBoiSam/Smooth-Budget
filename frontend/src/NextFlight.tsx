@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
 import { ApiError, flightsApi, type Briefing, type CommutePlan, type LegLive, type LiveSettings, type NextFlight, type PlanePosition, type RonInfo } from './api'
 import { typeName } from './aircraft'
 import { shortDay } from './days'
 import { CommuteLine } from './Commute'
-import { LiveBadge, PhaseCard, ServiceCard, WeatherCard } from './FlightLive'
-import { clock, liveFlight, useLiveResume, useNow, usePlanePosition, useSaveBriefings } from './legPhases'
-import FlightsMap, { type MapLine, type MapPin, type MapPlane, type Spot } from './FlightsMap'
+import { LiveBadge, PhaseCard } from './FlightLive'
+import { askPlaneNow, liveFlight, useLiveResume, useNow, usePlanePosition, usePullToRefresh, useSaveBriefings } from './legPhases'
+import FlightsMap, { type MapLine, type MapPin, type MapPlane, type MapReport, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
-import { FLIGHTS_BACK } from './nav'
+import { FLIGHTS_BACK, usePageTitle } from './nav'
 import { RideCard } from './AltitudeGraph'
 import { saved, useOnline } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Field } from './PetsParts'
-import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, sheetCls, smallBtn, smallBtnOn } from './ui'
+import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, smallBtn, smallBtnOn } from './ui'
 
 // Live flight data (Smooth Life plan 5.4, L7; DECISIONS.md 412): your next flight with its plane, the plane coming in for
 // it, the times as flown, whether the plane stays overnight (RON) with your checklist, weather and delays at both ends, and
 // the plane on the map while it flies. L8 (DECISIONS.md 413–414): the page runs from a briefing kept on the phone, so it
-// works without wifi, with live weather layers, turbulence along the route, the phase timers and the suggested service.
+// works without wifi. L13 (DECISIONS.md 443): the flight and both ends at the top, then the plane, the phase, the ride and
+// the map; no service.
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong.')
 const spotOf = (a: { lat: number | null; lon: number | null } | null): Spot | null => (a && a.lat != null && a.lon != null ? { lat: a.lat, lon: a.lon } : null)
@@ -104,7 +104,7 @@ export function NextFlightCard({ next, commute }: { next: NextFlight; commute?: 
               {l.terminal ? <span className="font-normal text-ink-soft">{l.gate ? ' · ' : ''}Terminal {l.terminal}</span> : null}
             </span>
           )}
-          {l.deadhead && <span className="mt-0.5 block text-xs font-semibold text-ink-soft">Deadhead: riding as a passenger</span>}
+          {l.deadhead && !l.personal && <span className="mt-0.5 block text-xs font-semibold text-ink-soft">Deadhead: riding as a passenger</span>}
           {commute && l.phase === 'before' && <CommuteLine plan={commute} className="mt-1" />}
           <InboundLine leg={l} />
           {l.ron && l.ron.state !== 'no' && (
@@ -130,82 +130,107 @@ function glide(p: PlanePosition, nowMs: number): Spot {
   return { lat, lon }
 }
 
-function TimesCard({ l }: { l: LegLive }) {
-  const rows: { label: string; posted: string | null; value: string | null; note?: string }[] = [
-    {
-      label: 'Leaves',
-      posted: l.departure,
-      value: l.actualOut ?? l.expectedOut,
-      note: l.actualOut ? 'left' : l.expectedOut && l.delayMinutes != null && l.delayMinutes >= 5 ? 'expected' : undefined,
-    },
-    { label: 'Takes off', posted: null, value: l.actualOff },
-    { label: 'Lands', posted: null, value: l.actualOn },
-    { label: 'Arrives', posted: l.arrival, value: l.actualIn ?? l.expectedIn, note: l.actualIn ? 'in' : l.expectedIn ? 'expected' : undefined },
-  ]
-  return (
-    <Card title="Times">
-      <Rows>
-        {rows
-          .filter((r) => r.posted || r.value)
-          .map((r) => (
-            <Row
-              key={r.label}
-              label={r.label}
-              hint={r.posted ? `Posted ${r.posted}` : undefined}
-              value={r.value ? `${r.note ? `${r.note[0].toUpperCase()}${r.note.slice(1)} ` : ''}${r.value}` : '—'}
-            />
-          ))}
-      </Rows>
-      <p className="px-5 pb-4 text-xs text-ink-soft">Local times at each airport.</p>
-    </Card>
-  )
+/** A time in the airport's own zone, with the zone ("1:58 PM MST"); on the phone's clock when the zone isn't known. */
+function localTime(iso: string, zone: string | null | undefined) {
+  const opts: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' }
+  try {
+    return new Date(iso).toLocaleTimeString('en-US', zone ? { ...opts, timeZone: zone, timeZoneName: 'short' } : opts)
+  } catch {
+    return new Date(iso).toLocaleTimeString('en-US', opts)
+  }
 }
 
-function TailSheet({ leg, onClose, onSaved, onError }: { leg: LegLive; onClose: () => void; onSaved: () => void; onError: (e: unknown) => void }) {
-  const [tail, setTail] = useState(leg.tailSource === 'yours' ? (leg.tail ?? '') : '')
-  const [busy, setBusy] = useState(false)
-  async function save(value: string | null) {
-    setBusy(true)
-    try {
-      await flightsApi.setTail(leg.id, value)
-      onSaved()
-    } catch (e) {
-      onError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={onClose}>
-      <form
-        className={sheetCls}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label="Your plane for this flight"
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault()
-          void save(tail.trim() || null)
-        }}
-      >
-        <h2 className="text-lg font-bold">Which plane is it?</h2>
-        <p className="mt-1 text-sm text-ink-soft">If you know it's a different plane, enter its tail. Yours is used until the flight leaves.</p>
-        <Field label="Tail">
-          <input className={fieldCls} value={tail} onChange={(e) => setTail(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))} placeholder="N123AB" autoFocus />
-        </Field>
-        <Button type="submit" disabled={busy} className="mt-4 w-full">
-          {busy ? 'Saving…' : 'Save'}
-        </Button>
-        {leg.tailSource === 'yours' && (
-          <button type="button" disabled={busy} onClick={() => void save(null)} className="mt-2 w-full rounded-2xl bg-ink/[0.07] py-2.5 text-sm font-semibold text-ink-soft">
-            Use the flight data's tail again
-          </button>
-        )}
-        <button type="button" onClick={onClose} className="mt-2 w-full py-2 text-sm font-semibold text-ink-soft">
-          Cancel
-        </button>
-      </form>
-    </div>,
-    document.body,
+const hoursMinutes = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+
+/** The flight rules now, in the usual colors: VFR green, MVFR blue, IFR red, LIFR pink. */
+const RULES: Record<string, string> = { VFR: 'bg-good text-white', MVFR: 'bg-[#2f74ec] text-white', IFR: 'bg-danger text-white', LIFR: 'bg-[#d6409f] text-white' }
+function RulesPill({ rules }: { rules: string | null | undefined }) {
+  if (!rules) return <span className="text-xs text-ink-soft">—</span>
+  return <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${RULES[rules] ?? 'bg-ink/10'}`}>{rules}</span>
+}
+
+/**
+ * The flight's title and both ends (L13, DECISIONS.md 443), on the page with no card: the flight and its day (the same number
+ * flies the same route every day), the miles and block, the live badge; then each airport side by side, departure left and
+ * arrival right: code, town, flight rules, gate, the scheduled time and the actual or estimated one, in its own local time.
+ */
+function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFlight; brief: Briefing; live: boolean; now: number }) {
+  const code = /^[A-Z]/i.test(l.flight) ? l.flight.toUpperCase() : `${l.carrier}${l.flight}`
+  usePageTitle(`Flight ${code}`)
+  const day = new Date(`${l.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  const postedIn = l.postedArrivalUtc ?? l.arrivalUtc
+  const block = l.blockMinutes ?? Math.round((Date.parse(postedIn) - Date.parse(l.departureUtc)) / 60_000)
+  const rulesAt = (c: string) => brief.weather?.airports.find((a) => a.airport === c)?.rules
+  const late = (iso: string, posted: string) => Date.parse(iso) - Date.parse(posted) >= 5 * 60_000
+  const now2 = (kind: string, iso: string, posted: string, zone: string | null | undefined, gone: string, done: string) =>
+    kind === 'posted' ? null : { label: kind === 'actual' ? done : gone, time: localTime(iso, zone), late: late(iso, posted) }
+  const sides = [
+    {
+      code: l.origin,
+      place: data.from?.location ?? data.from?.city ?? null,
+      rules: rulesAt(l.origin),
+      gate: l.gate,
+      terminal: l.terminal,
+      posted: localTime(l.departureUtc, l.originZone),
+      now: now2(l.times.outKind, l.times.out, l.departureUtc, l.originZone, 'Estimated', 'Departed'),
+    },
+    {
+      code: l.destination,
+      place: data.to?.location ?? data.to?.city ?? null,
+      rules: rulesAt(l.destination),
+      gate: l.arrivalGate,
+      terminal: l.arrivalTerminal,
+      posted: localTime(postedIn, l.destinationZone),
+      now: now2(l.times.inKind, l.times.in, postedIn, l.destinationZone, 'Estimated', 'Arrived'),
+    },
+  ]
+  return (
+    <section aria-label={`Flight ${code}`}>
+      <div className="mt-3 text-center">
+        <h1 className="text-2xl font-bold tracking-tight">Flight {code}</h1>
+        <p className="mt-0.5 text-sm font-semibold">{day}</p>
+        <p className="text-sm text-ink-soft">
+          {[l.miles != null ? `${l.miles.toLocaleString()} mi` : null, block > 0 ? `${hoursMinutes(block)} block` : null].filter(Boolean).join(' · ')}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+          <LiveBadge live={live} savedUtc={brief.savedUtc} now={now} />
+          {l.cancelled && <span className="rounded-full bg-danger/15 px-2.5 py-0.5 text-[11px] font-bold text-danger">Cancelled</span>}
+          {l.deadhead && !l.personal && <span className="rounded-full bg-ink/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-ink-soft">Deadhead</span>}
+          {l.personal && <span className="rounded-full bg-ink/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-ink-soft">Personal</span>}
+          {l.wifi === false && <span className="rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-gold-ink">No wifi expected</span>}
+        </div>
+      </div>
+      <div className="mt-5 grid grid-cols-2 gap-x-4 px-1">
+        {sides.map((x, i) => (
+          <div key={x.code} className={i === 0 ? 'text-left' : 'text-right'}>
+            <span className="block text-3xl font-bold tracking-wide">{x.code}</span>
+            <span className="block min-h-5 truncate text-sm text-ink-soft">{x.place ?? ''}</span>
+            <span className="mt-1.5 block">
+              <RulesPill rules={x.rules} />
+            </span>
+            <span className="mt-1.5 block text-sm">
+              {x.gate ? (
+                <>
+                  <span className="text-ink-soft">Gate </span>
+                  <span className="font-semibold">{x.gate}</span>
+                </>
+              ) : x.terminal ? (
+                <>
+                  <span className="text-ink-soft">Terminal </span>
+                  <span className="font-semibold">{x.terminal}</span>
+                </>
+              ) : (
+                <span className="text-ink-soft">Gate —</span>
+              )}
+            </span>
+            <span className="mt-2 block text-[11px] text-ink-soft">Scheduled</span>
+            <span className="block text-sm font-semibold tabular-nums">{x.posted}</span>
+            <span className="mt-2 block text-[11px] text-ink-soft">{x.now?.label ?? (i === 0 ? 'Departs' : 'Arrives')}</span>
+            <span className={`block text-xl font-bold tabular-nums ${!x.now ? 'text-ink-soft' : x.now.late ? 'text-gold-ink' : 'text-good'}`}>{x.now?.time ?? '—'}</span>
+          </div>
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -284,7 +309,6 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const [live, setLive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const now = useNow(1_000)
-  const [editTail, setEditTail] = useState(false)
   const online = useOnline()
   const fail = useFail(onSignedOut, setError)
   const load = useCallback(
@@ -318,6 +342,12 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
   }, [load, flying, online])
   // Back in front however briefly: the briefing again, and the plane (its hook asks on its own), so the page agrees.
   useLiveResume(load)
+  // Pull down from the top to refresh: the briefing and the plane, now.
+  const refresh = useCallback(async () => {
+    askPlaneNow(id)
+    await load()
+  }, [id, load])
+  const { pull, busy: refreshing } = usePullToRefresh(refresh)
 
   // The plane: while yours is flying, or while the plane coming in for it is. Every 30 seconds, shared with the Now section.
   const track = !!l && !l.cancelled && (flying || l.phase === 'landed' || (l.phase === 'before' && !!l.inbound?.left && !l.inbound.landed))
@@ -340,7 +370,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
     )
 
   // One picture of the flight (DECISIONS.md 440): the map, the phase card and the ride graph all read it.
-  const f = liveFlight(l, brief.timing, saved.sync(l.id), pos, now, brief.profile?.cruiseFeet)
+  const f = liveFlight(l, brief.timing, pos, now, brief.profile?.cruiseFeet)
   const from = spotOf(data.from)
   const to = spotOf(data.to)
   const inboundFrom = spotOf(data.inboundFrom)
@@ -358,20 +388,42 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const trail: Spot[] = (pos?.trail ?? []).map((p) => ({ lat: p.lat, lon: p.lon }))
   const plane: MapPlane | null = pos ? { at: glide(pos, now), track: pos.track, label: `${l.tail ?? 'Your plane'} on the map` } : null
   if (plane && trail.length > 0 && f.airborne) trail.push(plane.at)
-  const p = phaseText(l, f.airborne)
   const seen = pos ? Math.max(0, Math.round((now - Date.parse(pos.seenUtc)) / 1000)) : 0
+  const reports: MapReport[] = (brief.weather?.reports ?? []).map((x) => ({ lat: x.lat, lon: x.lon, rating: x.rating }))
 
   return (
     <Page>
-      <PageHeader title={`Flight ${l.flight}`} sub={`${shortDay(l.date)} · ${l.origin} → ${l.destination}${l.deadhead ? ' · deadhead' : ''}`} back={FLIGHTS_BACK} />
-      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
-      <div className="mt-3 flex flex-wrap items-center gap-2 px-1">
-        <LiveBadge live={live && online} savedUtc={brief.savedUtc} now={now} />
-        {l.wifi === false && <span className="rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-gold-ink">No wifi expected</span>}
-        {l.wifi === false && <span className="text-[11px] text-ink-soft">Saved on this phone for the flight.</span>}
+      {/* Pull to refresh: an arrow that follows the pull, then turns while the page asks again. */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-30 flex justify-center" style={{ transform: `translateY(${refreshing ? 56 : pull - 20}px)`, opacity: refreshing ? 1 : Math.min(1, pull / 70), transition: pull ? 'none' : 'transform 200ms, opacity 200ms' }}>
+        <span className={`neu-sm grid size-9 place-items-center rounded-full bg-surface text-ink-soft ${refreshing ? 'animate-spin' : ''}`}>
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" style={{ transform: refreshing ? undefined : `rotate(${pull >= 70 ? 180 : 0}deg)` }}>
+            {refreshing ? <path d="M21 12a9 9 0 1 1-6.2-8.56" /> : <path d="M12 5v14M5 12l7 7 7-7" />}
+          </svg>
+        </span>
       </div>
-      <div className="mt-3">
-        <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar={live && online} height={260} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
+      <BackPill {...FLIGHTS_BACK} />
+      {error && <ErrorNotice message={error} onRetry={() => void load()} />}
+      <FlightHead l={l} data={data} brief={brief} live={live && online} now={now} />
+
+      <Card title="Aircraft">
+        <div className="px-5 py-4">
+          <span className="block text-2xl font-bold tracking-wide">{l.tail ?? 'Tail not known yet'}</span>
+          <span className="block text-xs text-ink-soft">
+            {l.tailSource === 'live' ? 'Assigned' : l.tailSource === 'yours' ? 'Yours' : 'Planned on your schedule'}
+            {typeName(l.aircraft) ? ` · ${typeName(l.aircraft)}` : ''}
+          </span>
+          {l.tailFrom && <span className="mt-0.5 block text-xs font-semibold text-gold-ink">Changed from {l.tailFrom}</span>}
+          <InboundLine leg={l} />
+        </div>
+      </Card>
+
+      <PhaseCard key={l.id} leg={l} timing={brief.timing} now={now} pos={pos} cruiseFeet={brief.profile?.cruiseFeet ?? null} />
+
+      {brief.profile && <RideCard profile={brief.profile} live={f.along != null ? { along: f.along, feet: f.feet, track: pos?.trail?.map((t) => ({ utc: t.utc, feet: t.feet })) } : null} />}
+
+      {/* The map, out of any card: edge to edge on a phone, as wide as the cards on a bigger screen. */}
+      <div className="mt-6">
+        <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar={live && online} reports={reports} bleed height={340} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
         {pos ? (
           <p className="mt-2 px-1 text-xs text-ink-soft">
             <span className="font-semibold text-ink">{l.tail}</span>
@@ -384,52 +436,6 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
         ) : null}
       </div>
 
-      <Card title="Aircraft">
-        <div className="flex items-start justify-between gap-3 px-5 pt-4">
-          <span>
-            <span className="block text-2xl font-bold tracking-wide">{l.tail ?? 'Tail not known yet'}</span>
-            <span className="block text-xs text-ink-soft">
-              {l.tailSource === 'live' ? 'Assigned' : l.tailSource === 'yours' ? 'Yours' : 'Planned on your schedule'}
-              {typeName(l.aircraft) ? ` · ${typeName(l.aircraft)}` : ''}
-            </span>
-            {l.tailFrom && <span className="mt-0.5 block text-xs font-semibold text-gold-ink">Changed from {l.tailFrom}</span>}
-          </span>
-          <span className="flex flex-col items-end gap-2">
-            <Pill tone={p.tone}>{p.text}</Pill>
-            {l.phase === 'before' && (
-              <button type="button" className={smallBtn} onClick={() => setEditTail(true)}>
-                Change
-              </button>
-            )}
-          </span>
-        </div>
-        <div className="px-5 pb-4">
-          <InboundLine leg={l} />
-          {l.times.onKind && l.times.on && f.along != null && (
-            <span className="mt-1 block text-xs">
-              <span className="text-ink-soft">Expected landing: </span>
-              <span className="font-semibold">{clock(Date.parse(l.times.on))}</span>
-              <span className="text-ink-soft"> (your phone's clock)</span>
-            </span>
-          )}
-        </div>
-      </Card>
-
-      <PhaseCard key={l.id} leg={l} timing={brief.timing} plan={brief.service} now={now} live={live && online} pos={pos} cruiseFeet={brief.profile?.cruiseFeet ?? null} />
-
-      {brief.profile && (
-        <RideCard
-          profile={brief.profile}
-          timing={brief.timing}
-          plan={l.deadhead ? null : brief.service}
-          live={f.along != null ? { along: f.along, feet: f.feet, track: pos?.trail?.map((t) => ({ utc: t.utc, feet: t.feet })) } : null}
-        />
-      )}
-
-      <TimesCard l={l} />
-
-      <ServiceCard leg={l} plan={brief.service} onChanged={() => void load()} onError={fail} />
-
       {l.ron && (
         <RonCard
           leg={l}
@@ -441,8 +447,6 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
           onError={fail}
         />
       )}
-
-      {brief.weather && <WeatherCard weather={brief.weather} conditions={data.conditions} now={now} />}
 
       {data.later.length > 0 && (
         <Card title="Your next legs">
@@ -461,22 +465,9 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       )}
 
       <p className="mt-4 px-1 text-xs text-ink-soft">{data.data.note}</p>
-      {editTail && (
-        <TailSheet
-          leg={l}
-          onClose={() => setEditTail(false)}
-          onSaved={() => {
-            setEditTail(false)
-            void load()
-          }}
-          onError={fail}
-        />
-      )}
     </Page>
   )
 }
-
-// ---------------------------------------------------------------- settings
 
 export function LiveSettingsCard({ onSignedOut }: { onSignedOut: () => void }) {
   const [s, setS] = useState<LiveSettings | null>(null)

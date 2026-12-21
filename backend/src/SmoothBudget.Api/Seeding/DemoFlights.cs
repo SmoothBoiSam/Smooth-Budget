@@ -31,13 +31,6 @@ public static class DemoFlights
             await flights.SaveCrewAsync(household, DemoPay.Schedule(m.Year, m.Month, PayRules.Default), ct);
 
         db.FlightSettings.Add(new FlightSettings { HouseholdId = household, LeaveMinutes = 75, UpdatedUtc = now });
-        // The made-up service rules (L8), so the demo's flights show a service plan and catering.
-        var rules = SmoothBudget.Core.Flights.ServicePlanner.Read(FlightBriefingService.ExampleRules()).Rules!;
-        db.ServiceRuleSets.Add(new ServiceRuleSet
-        {
-            HouseholdId = household, Source = rules.Source, Revision = rules.Revision, RevisionDate = rules.RevisionDate,
-            Json = System.Text.Json.JsonSerializer.Serialize(rules), LoadedUtc = now,
-        });
         // The commute (L10): the station just before the airport on the agency's schedule, once it's loaded (it's public).
         var stations = await db.TransitTimetables.AsNoTracking().Select(t => t.Json).FirstOrDefaultAsync(ct) is { } json
             ? System.Text.Json.JsonSerializer.Deserialize<SmoothBudget.Core.Commute.Timetable>(json, System.Text.Json.JsonSerializerOptions.Web)?.Stations ?? []

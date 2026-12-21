@@ -51,7 +51,7 @@ public sealed class FlightWatchService(
     /// The leg's type (L13, DECISIONS.md 437): the plane's, from the FAA registry by its tail; else flight data's, unless it
     /// says CRJ700 (it can't tell a CRJ550 from one); else your choice for the trip or the CSV's; else not known yet.
     /// </summary>
-    public static string? Aircraft(LegWatch w) => ServicePlanner.AircraftName(w.TailType) ?? ServicePlanner.LegAircraft(w.AircraftType, w.ScheduleAircraft);
+    public static string? Aircraft(LegWatch w) => FlightCodes.AircraftName(w.TailType) ?? FlightCodes.LegAircraft(w.AircraftType, w.ScheduleAircraft);
 
     /// <summary>How many new tails one run looks up in the registry, and how long a failed lookup waits.</summary>
     public const int RegistryLookupsPerRun = 5;
@@ -89,9 +89,12 @@ public sealed class FlightWatchService(
     public static DateTime DepartureUtc(LegWatch w, TimeZoneInfo home) =>
         w.ScheduledOutUtc ?? ToUtc(w.Date.ToDateTime(w.Departure), Zone(w.OriginZone, home));
 
-    public static DateTime ArrivalUtc(LegWatch w, TimeZoneInfo home)
+    public static DateTime ArrivalUtc(LegWatch w, TimeZoneInfo home) => w.ActualInUtc ?? w.EstimatedInUtc ?? PostedArrivalUtc(w, home);
+
+    /// <summary>The scheduled arrival (L13): the flight data's, else the schedule's.</summary>
+    public static DateTime PostedArrivalUtc(LegWatch w, TimeZoneInfo home)
     {
-        if ((w.ActualInUtc ?? w.EstimatedInUtc ?? w.ScheduledInUtc) is { } known) return known;
+        if (w.ScheduledInUtc is { } known) return known;
         // Without the data's time zone there, the schedule's block time from departure is the surer answer (L8).
         if (w.DestinationZone is null && w.BlockMinutes is > 0 and var block) return DepartureUtc(w, home).AddMinutes(block);
         var arrive = w.Date.ToDateTime(w.Arrival);

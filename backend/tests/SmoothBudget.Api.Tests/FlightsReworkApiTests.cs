@@ -423,14 +423,11 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public void Boarding_is_the_carriers_from_the_rules_file_then_the_built_in_then_yours()
+    public void Boarding_is_the_carriers_then_yours()
     {
-        var mine = new SmoothBudget.Api.Data.FlightSettings { HouseholdId = Guid.NewGuid(), BoardingMinutes = 35 };
-        Assert.Equal(25, FlightBriefingService.TimingFor(mine, null, "UA").Boarding);
-        Assert.Equal(35, FlightBriefingService.TimingFor(mine, null, "DL").Boarding);
-        Assert.Equal(30, FlightBriefingService.TimingFor(null, null, "AA").Boarding);
-        var rules = new ServiceRules(null, "Example 1", null,
-            [new ServicePartner("UA", null, null, null, null, [], null, null, null, null, BoardingMinutes: 28)]);
-        Assert.Equal((28, 15), (FlightBriefingService.TimingFor(mine, rules, "UA").Boarding, FlightBriefingService.TimingFor(mine, rules, "UA").TaxiOut));
+        var mine = new SmoothBudget.Api.Data.FlightSettings { HouseholdId = Guid.NewGuid(), BoardingMinutes = 35, TaxiOutMinutes = 12 };
+        Assert.Equal((25, 12), (FlightBriefingService.TimingFor(mine, "UA").Boarding, FlightBriefingService.TimingFor(mine, "UA").TaxiOut));
+        Assert.Equal(35, FlightBriefingService.TimingFor(mine, "DL").Boarding);
+        Assert.Equal(30, FlightBriefingService.TimingFor(null, "AA").Boarding);
     }
 }
