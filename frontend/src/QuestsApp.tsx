@@ -63,18 +63,16 @@ function QuestsSettings({ onSignedOut }: { onSignedOut: () => void }) {
   useResume(load)
   return (
     <Page>
-      <PageHeader title="Quests settings" back={QUESTS_BACK} />
+      <PageHeader title="Quests Settings" back={QUESTS_BACK} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!quests && !error && <Loading shape="list" />}
       {quests && (
-        <section className="mt-6" aria-labelledby="completed-h">
-          <h2 id="completed-h" className="mb-2 px-2 text-base font-semibold">
+        <section className="mt-8" aria-labelledby="completed-h">
+          <h2 id="completed-h" className="mb-2 px-1 text-base font-bold">
             Completed Quests
           </h2>
           {quests.length === 0 ? (
-            <Card>
-              <p className="px-5 py-4 text-sm text-ink-soft">No completed quests yet.</p>
-            </Card>
+            <p className="px-1 text-sm text-ink-soft">None yet.</p>
           ) : (
             <div className="space-y-3">
               {quests.map((q) => (
@@ -241,7 +239,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
       ? [
           { key: 'late', label: 'Late', items: open.filter((t) => (dueOf(t, today) ?? today) < today) },
           { key: 'today', label: 'Today', items: open.filter((t) => dueOf(t, today) === today) },
-          { key: 'week', label: 'This week', items: open.filter((t) => (dueOf(t, today) ?? '') > today && (dueOf(t, today) ?? '') <= weekEnd) },
+          { key: 'week', label: 'This Week', items: open.filter((t) => (dueOf(t, today) ?? '') > today && (dueOf(t, today) ?? '') <= weekEnd) },
           { key: 'later', label: 'Later', items: open.filter((t) => (dueOf(t, today) ?? '') > weekEnd) },
           { key: 'whenever', label: 'Whenever', items: open.filter((t) => !dueOf(t, today)) },
         ]
@@ -272,13 +270,13 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
         </div>
       )}
       <Page className={toast ? 'pb-24!' : ''}>
-        <PageHeader title="Quests" back={HOME_BACK} action={<GearLink href="#/quests/settings" label="Quests settings" />} />
+        <PageHeader title="Quests" back={HOME_BACK} action={<GearLink href="#/quests/settings" label="Quests Settings" />} />
         <div className="mt-2 flex gap-2">
           <a href="#/quests/new" className={`${smallBtnOn} flex-1 text-center`}>
             Create New Quest
           </a>
           <a href="#/quests/todo/new" className={`${smallBtn} flex-1 text-center`}>
-            + Add a task
+            + Add a Task
           </a>
         </div>
 
@@ -289,7 +287,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             {error && <ErrorNotice message={error} />}
 
             <section className="mt-6" aria-labelledby="needs-h">
-              <h2 id="needs-h" className="px-2 text-base font-semibold">
+              <h2 id="needs-h" className="px-1 text-base font-bold">
                 Needs Attention
               </h2>
               <div className="mt-2 space-y-1">
@@ -319,23 +317,18 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
                       options={[
                         { value: 'all', label: 'All' },
                         { value: 'mine', label: 'Mine' },
-                        { value: 'from', label: 'From others' },
-                        { value: 'for', label: 'For others' },
+                        { value: 'from', label: 'From Others' },
+                        { value: 'for', label: 'For Others' },
                       ]}
                     />
                   </div>
                 )}
               </div>
               {open.length === 0 && (
-                <Card className="mt-3">
-                  <div className="flex items-center gap-3 px-5 py-4 text-sm">
-                    <span className="w-7 shrink-0">{icons.tasks}</span>
-                    <span>
-                      <span className="block font-semibold">All caught up</span>
-                      <span className="block text-xs text-ink-soft">{who === 'all' ? 'Nothing needs you right now' : 'Nothing here with this filter'}</span>
-                    </span>
-                  </div>
-                </Card>
+                <div className="mt-3 flex items-center gap-3 px-1 text-sm">
+                  <span className="w-7 shrink-0">{icons.tasks}</span>
+                  <span className="font-semibold">{who === 'all' ? 'All Caught Up' : 'Nothing Here'}</span>
+                </div>
               )}
               {groups
                 .filter((g) => g.items.length > 0)
@@ -353,7 +346,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             </section>
 
             <section className="mt-8" aria-labelledby="quests-h">
-              <h2 id="quests-h" className="mb-2 px-2 text-base font-semibold">
+              <h2 id="quests-h" className="mb-2 px-1 text-base font-bold">
                 Quests
               </h2>
               {going.length === 0 ? (
@@ -370,7 +363,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             </section>
 
             <section className="mt-8" aria-labelledby="todos-h">
-              <h2 id="todos-h" className="mb-2 px-2 text-base font-semibold">
+              <h2 id="todos-h" className="mb-2 px-1 text-base font-bold">
                 Tasks
               </h2>
               {todos.length === 0 ? (
@@ -388,7 +381,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
               open={0}
               sections={[
                 { key: 'snoozed', label: 'Snoozed', items: snoozed },
-                { key: 'done', label: 'Tasks done this week', items: done },
+                { key: 'done', label: 'Done This Week', items: done },
               ].filter((s) => s.items.length > 0)}
             >
               {(items) => (
@@ -534,8 +527,8 @@ function SnoozeSheet({ t, today, onClose, onPick }: { t: LifeTask; today: string
   }, [onClose])
   const options = [
     { label: 'Tomorrow', until: addDays(today, 1) },
-    { label: 'In 3 days', until: addDays(today, 3) },
-    { label: 'Next week', until: addDays(today, 7) },
+    { label: 'In 3 Days', until: addDays(today, 3) },
+    { label: 'Next Week', until: addDays(today, 7) },
   ]
   return createPortal(
     <div className="fixed inset-0 z-30 flex items-end justify-center bg-slate-900/40" onClick={onClose}>
@@ -579,7 +572,7 @@ const repeats: { value: TodoRepeat; label: string }[] = [
   { value: 'none', label: 'Once' },
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
-  { value: 'biweekly', label: 'Every 2 weeks' },
+  { value: 'biweekly', label: 'Every 2 Weeks' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'yearly', label: 'Yearly' },
 ]
@@ -655,7 +648,7 @@ function TodoScreen({ id, questId: newQuestId, milestoneId, onSignedOut }: { id:
 
   return (
     <Page>
-      <PageHeader title={isNew ? 'Add a task' : form?.title || 'Task'} back={back} />
+      <PageHeader title={isNew ? 'Add a Task' : form?.title || 'Task'} back={back} />
       {error && <ErrorNotice message={error} />}
       {!form && !error && <Loading shape="list" />}
       {form?.auto && (
@@ -682,7 +675,7 @@ function TodoScreen({ id, questId: newQuestId, milestoneId, onSignedOut }: { id:
                   <DateField label="Due" placeholder="Whenever" value={form.due} onChange={(v) => set({ due: v })} />
                   {form.due && (
                     <button type="button" className={smallBtn} onClick={() => set({ due: '', repeat: 'none' })}>
-                      No day
+                      No Day
                     </button>
                   )}
                 </div>
@@ -697,7 +690,7 @@ function TodoScreen({ id, questId: newQuestId, milestoneId, onSignedOut }: { id:
               {quest && quest.milestones.length > 0 && (
                 <Field label="Leads to">
                   <select className={fieldCls} value={form.milestoneId} onChange={(e) => set({ milestoneId: e.target.value })}>
-                    <option value="">No milestone</option>
+                    <option value="">No Milestone</option>
                     {quest.milestones.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.title}
@@ -717,7 +710,7 @@ function TodoScreen({ id, questId: newQuestId, milestoneId, onSignedOut }: { id:
             </Button>
             {!isNew && (
               <Button kind="secondary" onClick={() => void act(() => (form.done ? questsApi.undo(id) : questsApi.done(id)))} disabled={busy}>
-                {form.done ? 'Not done yet' : 'Mark done'}
+                {form.done ? 'Not Done Yet' : 'Mark Done'}
               </Button>
             )}
             {!isNew && (

@@ -142,7 +142,7 @@ public sealed class ShareRequestTaskSource(AppDbContext db) : ITaskSource
         var pets = await db.Pets.AsNoTracking().Where(p => petIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Name, ct);
         var items = requests.Where(r => r.App == "pets" && Guid.TryParse(r.From.ItemId, out var id) && pets.ContainsKey(id))
             .Select(r => new TaskItem("people", $"share:{r.From.ShareId}", $"{r.From.Name} wants to share {pets[Guid.Parse(r.From.ItemId!)]} with you",
-                r.From.Level == "care" ? "Can care: you could log its care and cover it while they’re away" : "Can see: its care, log and growth",
+                r.From.Level == "care" ? "Can log its care" : "Can see its care",
                 null, "todo", null, "#/pets", false, 1));
         return [.. items, .. Whole(requests.Where(r => r.From.ItemId is null))];
     }
@@ -150,5 +150,5 @@ public sealed class ShareRequestTaskSource(AppDbContext db) : ITaskSource
     private static IEnumerable<TaskItem> Whole(IEnumerable<(SharedFrom From, string App)> requests) =>
         requests
         .Select(r => new TaskItem("people", $"share:{r.From.ShareId}", $"{r.From.Name} wants to share {SharingService.Find(r.App)?.Theirs ?? "something"}",
-            "Accept to see them alongside yours, or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1));
+            "Accept or decline", null, "todo", null, $"#/friends/{r.From.FriendId}", false, 1));
 }

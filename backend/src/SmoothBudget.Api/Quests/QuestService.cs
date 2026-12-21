@@ -493,11 +493,11 @@ public sealed class QuestService(
     public static (string Pace, string? Text) Pace(Quest q, IReadOnlyList<Milestone> steps, DateOnly today, bool current = false)
     {
         if (q.DoneUtc is not null) return ("done", "Done");
-        if (q.Kind == "payperiod") return ("open", current ? null : "From an earlier paycheck");
+        if (q.Kind == "payperiod") return ("open", current ? null : "Earlier Paycheck");
         var late = steps.Count(m => m.DoneUtc is null && m.Due < today);
-        if (late > 0) return ("behind", late == 1 ? "Behind: a milestone is past its day" : $"Behind: {late} milestones are past their day");
-        if (q.TargetDate < today) return ("behind", "Past its target day");
-        return steps.Any(m => m.Due is not null) || q.TargetDate is not null ? ("onTrack", "On track") : ("open", null);
+        if (late > 0) return ("behind", "Behind");
+        if (q.TargetDate < today) return ("behind", "Past Target");
+        return steps.Any(m => m.Due is not null) || q.TargetDate is not null ? ("onTrack", "On Track") : ("open", null);
     }
 
     private async Task CompleteAsync(Quest q, CancellationToken ct)

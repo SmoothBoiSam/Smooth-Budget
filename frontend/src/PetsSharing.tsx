@@ -23,7 +23,7 @@ export function ShareRequests({ o, run, busy }: { o: PetsOverview; run: PetsProp
                 {r.from} wants to share {r.petName}
               </span>
               <span className="block text-xs text-ink-soft">
-                {r.level === 'care' ? 'Can care: you could log its care and cover it while they’re away' : 'Can see: its care, log and growth'}
+                {r.level === 'care' ? 'Can log its care' : 'Can see its care'}
               </span>
             </span>
             <span className="flex shrink-0 gap-2">

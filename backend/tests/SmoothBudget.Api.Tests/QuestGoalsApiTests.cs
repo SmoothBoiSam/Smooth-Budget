@@ -55,7 +55,7 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
         // With no tasks, its milestones are its steps: a line at each third.
         Assert.Equal([33, 66, 100], q.Milestones.Select(m => m.At));
         // Behind: the first step's day has gone by.
-        Assert.Equal(("behind", "Behind: a milestone is past its day"), (q.Pace, q.PaceText));
+        Assert.Equal(("behind", "Behind"), (q.Pace, q.PaceText));
 
         // On the task list: the late one and the one this week, not the one in February. On Days: each step, and the target.
         var tasks = (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!.Where(t => t.Key.StartsWith("milestone:")).ToList();

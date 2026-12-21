@@ -100,7 +100,7 @@ function Roadmap({ q, today }: { q: QuestInfo; today: string }) {
   const at = (iso: string) => Math.min(100, Math.max(0, ((day(iso) - day(start)) / (day(last) - day(start))) * 100))
   if (q.kind === 'payperiod' || (dated.length === 0 && !q.targetDate)) return null
   return (
-    <div className="px-5 pt-2 pb-3" aria-hidden>
+    <div className="px-1 pt-3" aria-hidden>
       <div className="relative mx-2 h-6">
         <span className="absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 rounded bg-ink/15" />
         <span className="absolute top-1/2 left-0 h-0.5 -translate-y-1/2 rounded bg-primary" style={{ width: `${at(today < last ? today : last)}%` }} />
@@ -297,7 +297,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
             </a>
           ) : q?.kind === 'savings' ? (
             <button type="button" className={smallBtn} onClick={() => void editGoal()}>
-              Edit goal
+              Edit Goal
             </button>
           ) : undefined
         }
@@ -306,8 +306,8 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
       {!q && !error && <Loading shape="list" />}
       {q && (
         <>
-          <Card>
-            <div className="p-5">
+          <section className="mt-6">
+            <div className="px-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
                   <span className="w-7 shrink-0">{questIcon(q)}</span>
@@ -332,19 +332,18 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
               )}
             </div>
             <Roadmap q={q} today={today} />
-          </Card>
+          </section>
 
           {q.kind === 'payperiod' && q.current && q.payDate && (
             <section className="mt-6">
-              <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">Steps for this paycheck</h2>
-              <p className="mb-3 px-2 text-xs text-ink-soft">These tick themselves off as your accounts show the money moving.</p>
+              <h2 className="mb-2 px-1 text-base font-bold">Steps for This Paycheck</h2>
               <PayCheckTasks payDate={q.payDate} onSignedOut={onSignedOut} onChanged={() => void load()} />
             </section>
           )}
 
           {q.kind === 'payperiod' && !q.current && (
             <Group title="Steps">
-              <p className="px-5 pt-4 text-xs text-ink-soft">The next paycheck has come, so tick off what’s left here as you do it.</p>
+              <p className="px-5 pt-4 text-xs text-ink-soft">Tick off what’s left.</p>
               <ul className="divide-y divide-ink/[0.07]">
                 {q.tasks.map((t) => (
                   <TaskLine key={t.id} t={{ ...t, auto: true }} today={today} busy={busy} onTick={tick(t)} />
@@ -360,9 +359,6 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
                   <MilestoneLine key={m.id} m={m} today={today} busy={busy} />
                 ))}
               </ul>
-              <p className="px-5 pb-4 text-xs text-ink-soft">
-                These tick themselves off as your {q.kind === 'savings' ? 'savings grow' : 'balance comes down'}, and stay ticked.
-              </p>
             </Group>
           )}
 
@@ -388,7 +384,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
                   </Group>
                 )
               })}
-              <Group title={q.milestones.length ? 'Other tasks' : 'Tasks'}>
+              <Group title={q.milestones.length ? 'Other Tasks' : 'Tasks'}>
                 {loose.length === 0 && (
                   <p className="px-5 pt-4 text-sm text-ink-soft">{q.milestones.length ? 'Tasks that aren’t under a milestone go here.' : 'Add the tasks it takes.'}</p>
                 )}
@@ -401,7 +397,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
               </Group>
               <div className="mt-3">
                 <button type="button" className={smallBtn} onClick={() => setEditing('new')} disabled={q.milestones.length >= 20}>
-                  Add a milestone
+                  Add a Milestone
                 </button>
               </div>
             </>
@@ -410,7 +406,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
           <div className="mt-6 space-y-3">
             {q.kind === 'manual' && (
               <Button kind={q.done ? 'secondary' : 'primary'} disabled={busy} onClick={() => void run(() => (q.done ? questsApi.reopen(q.id) : questsApi.finish(q.id)))}>
-                {q.done ? 'Not finished yet' : 'Finish quest'}
+                {q.done ? 'Not Finished Yet' : 'Finish Quest'}
               </Button>
             )}
             {q.canDelete && (
@@ -461,7 +457,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
 function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="mt-6">
-      {title && <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">{title}</h2>}
+      {title && <h2 className="mb-2 px-1 text-base font-bold">{title}</h2>}
       <Card>{children}</Card>
     </section>
   )
@@ -471,7 +467,7 @@ function AddTask({ href }: { href: string }) {
   return (
     <a href={href} className="flex items-center gap-3 border-t border-ink/[0.07] py-3 pr-5 pl-9 text-sm font-semibold text-accent">
       <span className="grid size-7 place-items-center text-lg leading-none">+</span>
-      Add a task
+      Add a Task
     </a>
   )
 }
@@ -495,7 +491,7 @@ function MilestoneSheet({ m, onClose, onSave, onDelete }: { m: MilestoneInfo | n
       >
         <div className="flex items-center justify-between gap-3">
           <h2 id="milestone-h" className="text-lg font-semibold">
-            {m ? 'Milestone' : 'Add a milestone'}
+            {m ? 'Milestone' : 'Add a Milestone'}
           </h2>
           <button type="button" onClick={onClose} className="rounded-full bg-ink/[0.07] px-3 py-1.5 text-xs font-semibold">
             Close
@@ -533,9 +529,9 @@ function MilestoneSheet({ m, onClose, onSave, onDelete }: { m: MilestoneInfo | n
 // ---- Create New Quest ----
 
 const choices: { kind: 'savings' | 'debt' | 'manual'; title: string; text: string; icon: ReactNode }[] = [
-  { kind: 'savings', title: 'Savings Quest', text: 'Save up for something. It tracks itself from your savings, with a milestone every 20%.', icon: icons.savings },
-  { kind: 'debt', title: 'Debt Payoff Quest', text: 'Pay off a card or loan. It tracks itself as the balance comes down.', icon: icons.debt },
-  { kind: 'manual', title: 'Your own quest', text: 'Any goal: your own milestones and the tasks it takes.', icon: icons.quests },
+  { kind: 'savings', title: 'Savings Quest', text: 'Save up for something', icon: icons.savings },
+  { kind: 'debt', title: 'Debt Payoff Quest', text: 'Pay off a card or loan', icon: icons.debt },
+  { kind: 'manual', title: 'Your Own Quest', text: 'Any goal', icon: icons.quests },
 ]
 
 /**
@@ -549,7 +545,7 @@ export function NewQuest({ kind, debtId, onSignedOut }: { kind: string | undefin
   return (
     <Page>
       <PageHeader title="Create New Quest" back={QUESTS_BACK} />
-      <ul className="space-y-3">
+      <ul className="mt-6 space-y-3">
         {choices.map((c) => (
           <li key={c.kind}>
             <a href={`#/quests/new/${c.kind}`} className="flex items-center gap-4 rounded-3xl neu p-4">
@@ -640,10 +636,10 @@ function NewDebtQuest({ debtId, onSignedOut }: { debtId: string | null; onSigned
       {!data && !error && <Loading shape="list" />}
       {data && (
         <>
-          <p className="mb-3 px-2 text-sm text-ink-soft">Pick what to pay off. Its milestones come every 20% of the balance, dated from your payoff plan.</p>
+          <p className="mb-3 px-1 text-sm text-ink-soft">Pick what to pay off.</p>
           {list.length === 0 ? (
             <Card>
-              <p className="px-5 py-4 text-sm text-ink-soft">Nothing’s owed on a card or loan without a quest going for it.</p>
+              <p className="px-5 py-4 text-sm text-ink-soft">Nothing to pay off.</p>
             </Card>
           ) : (
             <Card>
@@ -720,7 +716,7 @@ export function QuestForm({ id, onSignedOut }: { id: string; onSignedOut: () => 
 
   return (
     <Page>
-      <PageHeader title={isNew ? 'Your own quest' : 'Edit quest'} back={isNew ? NEW_BACK : { href: `#/quests/quest/${id}`, label: form?.name || 'Quest' }} />
+      <PageHeader title={isNew ? 'Your Own Quest' : 'Edit Quest'} back={isNew ? NEW_BACK : { href: `#/quests/quest/${id}`, label: form?.name || 'Quest' }} />
       {error && <ErrorNotice message={error} />}
       {!form && !error && <Loading shape="list" />}
       {form && (
@@ -750,7 +746,7 @@ export function QuestForm({ id, onSignedOut }: { id: string; onSignedOut: () => 
           </Card>
           {isNew && (
             <section className="mt-6">
-              <h2 className="mb-2 px-2 text-sm font-semibold text-ink-soft">Milestones</h2>
+              <h2 className="mb-2 px-1 text-base font-bold">Milestones</h2>
               <Card>
                 <div className="space-y-3 p-5">
                   {form.steps.map((s, i) => (
@@ -776,7 +772,7 @@ export function QuestForm({ id, onSignedOut }: { id: string; onSignedOut: () => 
                   <button type="button" className={smallBtn} onClick={() => set({ steps: [...form.steps, { title: '', due: '' }] })} disabled={form.steps.length >= 20}>
                     Add another
                   </button>
-                  <p className="text-xs text-ink-soft">You can add the tasks for each milestone once it’s started.</p>
+
                 </div>
               </Card>
             </section>
