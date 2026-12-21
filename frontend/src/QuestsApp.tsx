@@ -68,7 +68,7 @@ function QuestsSettings({ onSignedOut }: { onSignedOut: () => void }) {
       {!quests && !error && <Loading shape="list" />}
       {quests && (
         <section className="mt-8" aria-labelledby="completed-h">
-          <h2 id="completed-h" className="mb-2 px-1 text-base font-bold">
+          <h2 id="completed-h" className="sec mb-2 px-1 text-base font-bold">
             Completed Quests
           </h2>
           {quests.length === 0 ? (
@@ -287,7 +287,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             {error && <ErrorNotice message={error} />}
 
             <section className="mt-6" aria-labelledby="needs-h">
-              <h2 id="needs-h" className="px-1 text-base font-bold">
+              <h2 id="needs-h" className="sec px-1 text-base font-bold">
                 Needs Attention
               </h2>
               <div className="mt-2 space-y-1">
@@ -346,7 +346,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             </section>
 
             <section className="mt-8" aria-labelledby="quests-h">
-              <h2 id="quests-h" className="mb-2 px-1 text-base font-bold">
+              <h2 id="quests-h" className="sec mb-2 px-1 text-base font-bold">
                 Quests
               </h2>
               {going.length === 0 ? (
@@ -363,7 +363,7 @@ function QuestsHome({ onSignedOut }: { onSignedOut: () => void }) {
             </section>
 
             <section className="mt-8" aria-labelledby="todos-h">
-              <h2 id="todos-h" className="mb-2 px-1 text-base font-bold">
+              <h2 id="todos-h" className="sec mb-2 px-1 text-base font-bold">
                 Tasks
               </h2>
               {todos.length === 0 ? (

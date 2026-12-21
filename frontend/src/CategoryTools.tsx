@@ -69,7 +69,7 @@ export function UnusedCategories({ version, onDone }: { version: unknown; onDone
 
   return (
     <section className="mt-8 px-1" aria-labelledby="unused-h">
-      <h2 id="unused-h" className="text-base font-bold">
+      <h2 id="unused-h" className="sec text-base font-bold">
         Not Used in 3 Months
       </h2>
       {error && (
@@ -153,7 +153,7 @@ export function ResetCategories({ onDone }: { onDone: (message: string) => void 
   const [resetting, setResetting] = useState(false)
   return (
     <section className="mt-8" aria-labelledby="reset-cats-h">
-      <h2 id="reset-cats-h" className="px-1 text-base font-bold">
+      <h2 id="reset-cats-h" className="sec px-1 text-base font-bold">
         Start Categories Over
       </h2>
       <button type="button" onClick={() => setResetting(true)} className="neu mt-2 w-full rounded-2xl py-3 text-sm font-semibold text-danger">

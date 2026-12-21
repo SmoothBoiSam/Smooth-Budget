@@ -151,7 +151,7 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
         if (rows.length === 0) return null
         return (
           <section key={g.type} className="mt-8" aria-labelledby={`plan-${g.type}`}>
-            <h2 id={`plan-${g.type}`} className="px-1 text-base font-bold">
+            <h2 id={`plan-${g.type}`} className="sec px-1 text-base font-bold">
               {g.label}
             </h2>
             <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">

@@ -76,7 +76,7 @@ export default function FriendMoney({ friendId, who, reloadKey, onSignedOut }: {
       {o && (
         <>
           <section aria-labelledby="fixed-h" className="mt-8">
-            <h2 id="fixed-h" className="px-1 text-base font-bold">
+            <h2 id="fixed-h" className="sec px-1 text-base font-bold">
               Fixed Contributions
             </h2>
             {o.contributions.length === 0 ? (
@@ -142,7 +142,7 @@ export default function FriendMoney({ friendId, who, reloadKey, onSignedOut }: {
 
           {o.recent.length > 0 && (
             <section aria-labelledby="recent-h" className="mt-8">
-              <h2 id="recent-h" className="px-1 text-base font-bold">
+              <h2 id="recent-h" className="sec px-1 text-base font-bold">
                 Recent
               </h2>
               <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu text-sm">

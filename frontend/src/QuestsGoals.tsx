@@ -336,7 +336,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
 
           {q.kind === 'payperiod' && q.current && q.payDate && (
             <section className="mt-6">
-              <h2 className="mb-2 px-1 text-base font-bold">Steps for This Paycheck</h2>
+              <h2 className="sec mb-2 px-1 text-base font-bold">Steps for This Paycheck</h2>
               <PayCheckTasks payDate={q.payDate} onSignedOut={onSignedOut} onChanged={() => void load()} />
             </section>
           )}
@@ -457,7 +457,7 @@ export function QuestScreen({ id, onSignedOut }: { id: string; onSignedOut: () =
 function Group({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="mt-6">
-      {title && <h2 className="mb-2 px-1 text-base font-bold">{title}</h2>}
+      {title && <h2 className="sec mb-2 px-1 text-base font-bold">{title}</h2>}
       <Card>{children}</Card>
     </section>
   )
@@ -746,7 +746,7 @@ export function QuestForm({ id, onSignedOut }: { id: string; onSignedOut: () => 
           </Card>
           {isNew && (
             <section className="mt-6">
-              <h2 className="mb-2 px-1 text-base font-bold">Milestones</h2>
+              <h2 className="sec mb-2 px-1 text-base font-bold">Milestones</h2>
               <Card>
                 <div className="space-y-3 p-5">
                   {form.steps.map((s, i) => (

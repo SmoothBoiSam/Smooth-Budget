@@ -333,7 +333,7 @@ function Group({
   const [open, setOpen] = useRemembered(`budget.${g.type}`, true)
   return (
     <section aria-labelledby={`g-${g.type}`} className="mt-7">
-      <h2 id={`g-${g.type}`}>
+      <h2 id={`g-${g.type}`} className="sec">
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-baseline justify-between gap-3 px-1 text-left">
           <span className="flex items-center gap-1 text-base font-bold">
             <Caret open={open} />
@@ -950,7 +950,7 @@ function CategoryMonths({
   return (
     <>
       <CategoryHistory categoryId={line.id} limitCents={line.limitCents} spending={line.type === 'Variable'} onPick={setPicked} onFacts={onFacts} />
-      <h2 className="mt-8 mb-2 px-1 text-base font-bold">{label ?? 'This Month'}</h2>
+      <h2 className="sec mt-8 mb-2 px-1 text-base font-bold">{label ?? 'This Month'}</h2>
       {items === null ? (
         <p className="mt-4 px-1 text-sm text-ink-soft">Loading {label}…</p>
       ) : (

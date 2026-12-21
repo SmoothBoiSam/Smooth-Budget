@@ -15,7 +15,7 @@ export function Foldable({ done, title, children }: { done: boolean; title: stri
   if (!done) return <>{children}</>
   return (
     <div className="mt-8">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-1 px-1 text-left text-base font-bold opacity-50" {...(open ? {} : step(true))}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="sec flex w-full items-center gap-1 px-1 text-left text-base font-bold opacity-50" {...(open ? {} : step(true))}>
         <Caret open={open} />
         <span className="min-w-0 flex-1 truncate">{title}</span>
       </button>

@@ -64,7 +64,7 @@ export default function CategoryHistory({
 
   return (
     <section aria-labelledby="history-h" className="mt-8 px-1">
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="sec flex items-baseline justify-between gap-3">
         <h2 id="history-h" className="text-base font-bold">
           History
         </h2>

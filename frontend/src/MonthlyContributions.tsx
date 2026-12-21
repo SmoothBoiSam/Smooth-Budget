@@ -96,7 +96,7 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
   const seg = (on: boolean) => `w-7 rounded-full py-1 text-xs font-semibold ${on ? 'bg-accent text-accent-ink' : 'text-ink-soft'}`
   return (
     <section aria-labelledby="contrib-h" className="mt-8">
-      <div className="mb-2 flex items-center gap-3 px-1">
+      <div className="sec mb-2 flex items-center gap-3 px-1">
         <h2 id="contrib-h" className="min-w-0 flex-1 text-base font-bold">
           Monthly Contributions
         </h2>

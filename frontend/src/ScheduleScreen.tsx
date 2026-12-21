@@ -75,7 +75,7 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
 
       <section className="mt-8">
-        <h2 className="px-1 text-base font-bold">Import a Schedule</h2>
+        <h2 className="sec px-1 text-base font-bold">Import a Schedule</h2>
         <p className="px-1 text-xs text-ink-soft">The text export (.txt) or CSV.</p>
         <label className="mt-2 block cursor-pointer rounded-2xl neu py-3 text-center text-sm font-medium focus-within:ring-2 focus-within:ring-accent">
           Import a Schedule
@@ -118,7 +118,7 @@ export default function ScheduleScreen({ onSignedOut }: { onSignedOut: () => voi
       </section>
 
       <section className="mt-6">
-        <h2 className="px-1 text-base font-bold">Past Schedules</h2>
+        <h2 className="sec px-1 text-base font-bold">Past Schedules</h2>
         {!months && !error && <Loading shape="list" />}
         {months?.length === 0 && <p className="mt-2 px-1 text-sm text-ink-soft">No schedules imported yet.</p>}
         {months && months.length > 0 && (

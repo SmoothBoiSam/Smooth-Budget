@@ -48,6 +48,12 @@
   background-color: color-mix(in srgb, var(--color-ink) 7%, var(--color-surface));
 }
 
+/* A section's divider (DECISIONS.md 454): a hairline above each section title, with room under it. */
+.sec {
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 10%, transparent);
+  padding-top: 1rem;
+}
+
 /* The picked option in a segmented control (a small thing inside a track) stands out as the page's own color. */
 .neu-inset .neu-sm {
   background-color: var(--color-surface);

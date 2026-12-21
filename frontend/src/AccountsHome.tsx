@@ -303,7 +303,7 @@ function BalanceCard({
   )
   return (
     <section aria-labelledby={id} className="mt-8 px-1">
-      <h2 id={id} className="text-base font-bold">
+      <h2 id={id} className="sec text-base font-bold">
         {title}
       </h2>
       <p className={`text-4xl font-bold tabular-nums tracking-tight ${totalCents < 0 && title === 'Checking' ? 'text-danger' : ''}`}>{formatCents(totalCents)}</p>

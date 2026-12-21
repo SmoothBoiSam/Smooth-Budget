@@ -25,7 +25,7 @@ export function IncomeCard({ s }: { s: IncomeSummary }) {
   const chart = s.months.some((m) => total(m) > 0)
   return (
     <section aria-labelledby="income-h" className="mt-6 px-1">
-      <h2 id="income-h" className="text-base font-bold">
+      <h2 id="income-h" className="sec text-base font-bold">
         This Month
       </h2>
       <p className="text-4xl font-bold tabular-nums tracking-tight">{formatCents(s.thisMonthCents)}</p>

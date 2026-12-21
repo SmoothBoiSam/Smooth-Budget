@@ -140,7 +140,7 @@ function PayTasksList({ onSignedOut }: { onSignedOut: () => void }) {
 
       {done.length > 0 && (
         <section aria-labelledby="done-h" className="mt-8">
-          <h2 id="done-h">
+          <h2 id="done-h" className="sec">
             <button type="button" onClick={() => setDoneOpen(!doneOpen)} aria-expanded={doneOpen} className="flex items-center gap-1 px-1 text-base font-bold">
               <Caret open={doneOpen} />
               Finished Paychecks

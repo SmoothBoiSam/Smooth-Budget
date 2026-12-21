@@ -293,7 +293,7 @@ export default function HomeScreen({ me, onSignedOut }: { me: Me; onSignedOut: (
 
       {/* A widget per app, two to a row, all the same size (DECISIONS.md 337, 373). Each shows the app's main thing and opens it. */}
       <section aria-labelledby="apps-h" className="mt-8">
-        <h2 id="apps-h" className="mb-2 px-1 text-base font-bold">
+        <h2 id="apps-h" className="sec mb-2 px-1 text-base font-bold">
           Apps
         </h2>
         <ul className="grid auto-rows-fr grid-cols-2 gap-4">

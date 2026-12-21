@@ -81,7 +81,7 @@ export const sheetCls = 'max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-
 /** A section's title (DECISIONS.md 444): Title Case, bold, with an optional action on the right. */
 export function SectionTitle({ title, action }: { title: ReactNode; action?: ReactNode }) {
   return (
-    <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+    <div className="sec mb-2 flex items-baseline justify-between gap-3 px-1">
       <h2 className="text-base font-bold">{title}</h2>
       {action}
     </div>
@@ -390,7 +390,7 @@ export function Sections<T>({ sections, open = 1, note, children }: { sections: 
               type="button"
               onClick={() => setShown((s) => ({ ...s, [g.key]: !isOpen }))}
               aria-expanded={isOpen}
-              className="mb-2 flex w-full items-center justify-between gap-3 px-1 text-left text-base font-bold"
+              className="sec mb-2 flex w-full items-center justify-between gap-3 px-1 text-left text-base font-bold"
             >
               <span>{g.label}</span>
               <span className="flex items-center gap-1.5 text-xs font-medium text-ink-soft tabular-nums">

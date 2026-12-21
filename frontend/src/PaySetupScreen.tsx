@@ -209,7 +209,7 @@ type Act = (action: () => Promise<unknown>, message: string) => Promise<void>
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="mt-8">
-      <h2 className="px-1 text-base font-bold">{title}</h2>
+      <h2 className="sec px-1 text-base font-bold">{title}</h2>
       {hint && <p className="px-1 text-xs text-ink-soft">{hint}</p>}
       <div className="mt-2">{children}</div>
     </section>
