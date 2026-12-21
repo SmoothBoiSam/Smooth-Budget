@@ -4,8 +4,8 @@ import { Section } from './ui'
 
 // The altitude graph (L13, DECISIONS.md 431, 443): the planned climb, cruise and descent, the turbulence forecasts and pilot
 // reports along the route at their levels, and the live line while the flight is in the air. One axis (altitude) over the
-// flight from takeoff to landing. Forecasts are soft clouds that fade at their edges and build up where they overlap; pilot
-// reports glow in front of them; the ride along the bottom is one bar whose colors blend. The ride's three levels wear the
+// flight from takeoff to landing. Forecasts are see-through fills with no border that build up where they overlap; pilot
+// reports are solid dots in front of them; the ride along the bottom is one bar whose colors blend. The ride's three levels wear the
 // status colors and say their names in the legend, so color is never the only sign.
 
 const W = 320
@@ -62,24 +62,9 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
               <stop key={i} offset={slices > 1 ? i / (slices - 1) : 0} style={{ stopColor: RATE[s.rating].fill }} />
             ))}
           </linearGradient>
-          {(['smooth', 'light', 'moderate'] as Rating[]).map((r) => (
-            <radialGradient key={r} id={`glow${r}${uid}`}>
-              <stop offset="0" style={{ stopColor: RATE[r].fill, stopOpacity: 0.95 }} />
-              <stop offset="0.35" style={{ stopColor: RATE[r].fill, stopOpacity: 0.7 }} />
-              <stop offset="1" style={{ stopColor: RATE[r].fill, stopOpacity: 0 }} />
-            </radialGradient>
-          ))}
-          {/* Forecast areas fade out at their edges, and into each other where they overlap. */}
-          <filter id={`soft${uid}`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
-            <feGaussianBlur stdDeviation={6} />
-          </filter>
-          {/* The plot area with soft edges, so a cloud running past the top or the ends fades out there too. */}
-          <filter id={`edge${uid}`} filterUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
-            <feGaussianBlur stdDeviation={4} />
-          </filter>
-          <mask id={`plot${uid}`} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
-            <rect x={PAD.left + 4} y={PAD.top + 4} width={iw - 8} height={ih - 4} fill="white" filter={`url(#edge${uid})`} />
-          </mask>
+          <clipPath id={`plot${uid}`}>
+            <rect x={PAD.left} y={PAD.top} width={iw} height={ih} />
+          </clipPath>
         </defs>
         {slices > 0 && <rect x={PAD.left} y={H - PAD.bottom + 4} width={iw} height={5} rx={2.5} fill={`url(#ride${uid})`} aria-hidden />}
         {/* Recessive grid: the ground, half way, and cruise. */}
@@ -91,14 +76,14 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
             </text>
           </g>
         ))}
-        {/* Turbulence forecasts at their levels: soft clouds, see-through so overlaps build up, blurred so no edge shows. */}
+        {/* Turbulence forecasts at their levels: see-through fills with no border, so overlaps build up (DECISIONS.md 452). */}
         <g>
-          <g mask={`url(#plot${uid})`}>
-          <g filter={`url(#soft${uid})`}>
+          <g clipPath={`url(#plot${uid})`}>
+          <g>
             {bands.map((b, i) => {
               const y1 = y(Math.min(b.highFeet, top))
               const y2 = y(b.lowFeet)
-              return <rect key={`b${i}`} x={x(b.from)} y={y1} width={Math.max(4, x(b.to) - x(b.from))} height={Math.max(4, y2 - y1)} style={{ fill: RATE[b.rating].fill, fillOpacity: 0.28 }} />
+              return <rect key={`b${i}`} x={x(b.from)} y={y1} width={Math.max(4, x(b.to) - x(b.from))} height={Math.max(4, y2 - y1)} style={{ fill: RATE[b.rating].fill, fillOpacity: 0.22 }} />
             })}
           </g>
           </g>
@@ -139,10 +124,10 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
             </g>
           </g>
         )}
-        {/* Pilot reports at their altitude, in front: a small glow that fades into what's around it, no outline. */}
+        {/* Pilot reports at their altitude, in front: a small solid dot, no outline. */}
         {points.map((p, i) => (
           <g key={`p${i}`} onPointerEnter={() => setTip({ x: x(p.along), y: y(p.feet), text: p.text })} onPointerLeave={() => setTip(null)}>
-            <circle cx={x(p.along)} cy={y(p.feet)} r={7} fill={`url(#glow${p.rating}${uid})`}>
+            <circle cx={x(p.along)} cy={y(p.feet)} r={3.5} style={{ fill: RATE[p.rating].fill }}>
               <title>{p.text}</title>
             </circle>
             <circle cx={x(p.along)} cy={y(p.feet)} r={9} fill="transparent" />

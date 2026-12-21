@@ -244,6 +244,15 @@ export default function FlightsMap({
         created.on('style.load', () => {
           // Again after a theme change, which swaps the style and its layers.
           if (dark) darken(created)
+          // State and province borders at every zoom (DECISIONS.md 452): the style only draws them from zoom 5, dotted.
+          if (created.getLayer('boundary_3'))
+            try {
+              created.setLayerZoomRange('boundary_3', 0, 24)
+              created.setPaintProperty('boundary_3', 'line-dasharray', [3, 2], { validate: false })
+              created.setPaintProperty('boundary_3', 'line-width', ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 1.2, 11, 2], { validate: false })
+            } catch {
+              // a style without it
+            }
           // No parks or forests (L13): their green fills and dotted outlines read like weather on a flight's map.
           for (const layer of created.getStyle().layers ?? [])
             if (/park/i.test(layer.id))
@@ -257,7 +266,7 @@ export default function FlightsMap({
             created.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.6 }, layout: { visibility: radarOn.current ? 'visible' : 'none' } })
           }
           if (!created.getSource('reports')) {
-            // Pilot reports: a small glow each, no outline, fading into the map around it.
+            // Pilot reports: a small solid dot each, no outline (DECISIONS.md 452).
             created.addSource('reports', { type: 'geojson', data: reportData([]) })
             created.addLayer({
               id: 'reports',
@@ -265,9 +274,8 @@ export default function FlightsMap({
               source: 'reports',
               paint: {
                 'circle-color': REPORT_COLOR as never,
-                'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 7, 6, 11, 9, 16],
-                'circle-blur': 1,
-                'circle-opacity': 0.8,
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 6, 5, 9, 7],
+                'circle-opacity': 1,
               },
             })
           }

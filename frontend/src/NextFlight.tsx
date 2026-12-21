@@ -306,6 +306,11 @@ function RonCard({ leg, onChanged, onError }: { leg: LegLive; onChanged: (r: Ron
 export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
   // The briefing the phone keeps (L8): shown at once, then refreshed while there's a connection.
   const [brief, setBrief] = useState<Briefing | null>(() => saved.briefing(id))
+  // A flight always opens at its top (DECISIONS.md 452): the app keeps the scroll between pages, so a flight opened from
+  // further down a trip would open at its map.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [id])
   const [live, setLive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const now = useNow(1_000)
