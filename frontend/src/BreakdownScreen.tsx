@@ -147,7 +147,7 @@ export default function BreakdownScreen({ demo = false, onChanged, onSignedOut }
             : view.kind === 'all'
               ? 'Transactions'
               : view.kind === 'plan'
-                ? 'Budget settings'
+                ? 'Budget Settings'
                 : (line?.name ?? 'Category')
         }
         sub={view.kind === 'overview' && summary ? `${summary.budgetMonth.label} · ${formatDay(summary.budgetMonth.start)} – ${formatDay(summary.budgetMonth.end)}` : undefined}
@@ -335,7 +335,7 @@ function Group({
     <section aria-labelledby={`g-${g.type}`} className="mt-7">
       <h2 id={`g-${g.type}`}>
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-baseline justify-between gap-3 px-1 text-left">
-          <span className="flex items-center gap-1 px-1 text-sm font-semibold text-ink-soft">
+          <span className="flex items-center gap-1 text-base font-bold">
             <Caret open={open} />
             {g.label}
           </span>
@@ -343,9 +343,6 @@ function Group({
       </h2>
       {open && (
         <>
-      {g.type === 'DebtPayment' && (
-        <p className="px-1 text-xs text-ink-faint">Only what you pay beyond this month’s card purchases counts.</p>
-      )}
       <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
         {g.categories.map((c) => {
           // One bill per line (DECISIONS.md 279, 407): its due date sits at the line's top right (299), and the bill opens from the line's page.
@@ -360,7 +357,7 @@ function Group({
                   <CategoryRow line={c} spending={spending} status={only} />
                 )}
                 {c.interestIncludedCents > 0 && (
-                  <span className="mt-1 block text-xs text-ink-faint">Your card minimums, with about {formatCents(c.interestIncludedCents)} of interest in them</span>
+                  <span className="mt-1 block text-xs text-ink-faint">Card minimums</span>
                 )}
               </a>
             </li>
@@ -435,7 +432,8 @@ function CategoryRow({
           amount wraps under a name too long to share its line. */}
       <div className="flex items-baseline gap-2">
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-          <span className="max-w-full truncate text-sm font-medium">{c.name}</span>
+          {/* On its own page the title already names it. */}
+          {!detail && <span className="max-w-full truncate text-sm font-medium">{c.name}</span>}
           <span className="whitespace-nowrap text-xs tabular-nums text-ink-soft">
             {formatCents(c.spentCents)} of {formatCents(c.limitCents)}
           </span>
@@ -490,10 +488,9 @@ function InterestRow({ line: c }: { line: BudgetCategoryLine }) {
               <span className="shrink-0 tabular-nums">≈ {formatCents(x.cents)}</span>
             </li>
           ))}
-          <li>Part of the card payment above, not extra.</li>
         </ul>
       ) : (
-        <p className="mt-1 text-xs text-ink-faint">Add your cards’ APRs on the Debt tab to expect it here.</p>
+        <p className="mt-1 text-xs text-ink-faint">Add your cards’ APRs to see it.</p>
       )}
     </>
   )
@@ -537,7 +534,7 @@ function CategoryHeader({
   const squeezed = facts?.unsqueezedCents != null && facts.unsqueezedCents > c.limitCents ? facts.unsqueezedCents - c.limitCents : 0
   if (!bill)
     return (
-      <section className="mt-4 rounded-3xl neu p-4">
+      <section className="mt-6 px-1">
         <CategoryRow line={c} spending={spending} detail />
         {spending && facts?.medianCents != null && (
           <p className="mt-0.5 text-xs tabular-nums text-ink-soft">
@@ -587,7 +584,7 @@ const typeNames: { id: Exclude<SearchFilters['type'], ''>; label: string }[] = [
   { id: 'income', label: 'Income' },
   { id: 'transfer', label: 'Transfers' },
   { id: 'interest', label: 'Interest' },
-  { id: 'debt', label: 'Debt payments' },
+  { id: 'debt', label: 'Debt Payments' },
   { id: 'savings', label: 'Savings' },
 ]
 const accountTypeNames: Record<string, string> = { checking: 'All checking', savings: 'All savings', card: 'All cards' }
@@ -640,7 +637,7 @@ function SearchableList({
   }, [back, month, onError])
 
   const shown = back === 0 ? month : earlier?.back === back ? earlier.items : null
-  const label = back === 0 ? 'This month' : earlier?.back === back ? earlier.label : '…'
+  const label = back === 0 ? 'This Month' : earlier?.back === back ? earlier.label : '…'
 
   // Only what's filled in and makes sense is sent; a half-typed amount or a backwards range waits.
   const minBad = f.min !== '' && parseDollars(f.min) === null
@@ -868,9 +865,9 @@ function SearchableList({
       )}
       {!searching && shown === null && <Loading shape="list" />}
       {!searching && shown && (
-        <TransactionList items={shown} empty={back === 0 ? 'No transactions this month yet. Import a CSV from More.' : `No transactions in ${label}.`} onSelect={onSelect} />
+        <TransactionList items={shown} empty={back === 0 ? 'No transactions yet.' : `No transactions in ${label}.`} onSelect={onSelect} />
       )}
-      {searching && results && <TransactionList items={results.items} empty="Nothing matches all of that. Try removing a filter." onSelect={onSelect} />}
+      {searching && results && <TransactionList items={results.items} empty="Nothing matches." onSelect={onSelect} />}
     </>
   )
 }
@@ -953,15 +950,15 @@ function CategoryMonths({
   return (
     <>
       <CategoryHistory categoryId={line.id} limitCents={line.limitCents} spending={line.type === 'Variable'} onPick={setPicked} onFacts={onFacts} />
-      {label && <h2 className="mt-5 px-1 text-sm font-semibold text-ink-soft">{label}</h2>}
+      <h2 className="mt-8 mb-2 px-1 text-base font-bold">{label ?? 'This Month'}</h2>
       {items === null ? (
         <p className="mt-4 px-1 text-sm text-ink-soft">Loading {label}…</p>
       ) : (
         <TransactionList
           items={items}
-          empty={label ? `Nothing in this category in ${label}.` : 'Nothing in this category yet this month.'}
+          empty={label ? `Nothing in ${label}.` : 'Nothing yet.'}
           onSelect={onSelect}
-          className={label ? 'mt-2' : 'mt-4'}
+          className="mt-0"
         />
       )}
     </>
@@ -969,7 +966,7 @@ function CategoryMonths({
 }
 
 export function TransactionList({ items, empty, onSelect, className = "mt-4" }: { items: Transaction[]; empty: string; onSelect: (t: Transaction) => void; className?: string }) {
-  if (items.length === 0) return <p className={`neu rounded-3xl ${className} px-5 py-4 text-sm text-ink-soft`}>{empty}</p>
+  if (items.length === 0) return <p className={`${className} px-1 text-sm text-ink-soft`}>{empty}</p>
   return (
     <ul className={`${className} neu divide-y divide-ink/[0.07] overflow-hidden rounded-3xl`}>
       {items.map((t) => (

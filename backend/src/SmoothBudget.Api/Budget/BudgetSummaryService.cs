@@ -125,7 +125,7 @@ public class BudgetSummaryService(CurrentMonthLoader loader, BudgetMonthService 
     [
         (CategoryType.Variable, "Spending Categories"),
         (CategoryType.FixedBill, "Bills"),
-        (CategoryType.DebtPayment, "Debt payments"),
+        (CategoryType.DebtPayment, "Debt Payments"),
         (CategoryType.SavingsTransfer, "Savings"),
     ];
 

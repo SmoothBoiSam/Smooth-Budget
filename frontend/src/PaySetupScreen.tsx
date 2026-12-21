@@ -107,7 +107,7 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
   if (sub === 'stubs')
     return (
       <Page>
-        {header('#/income/settings', 'Income settings', 'Pay stubs')}
+        {header('#/income/settings', 'Income Settings', 'Pay Stubs')}
         {stubs.length === 0 ? (
           <p className="mt-4 text-sm text-ink-soft">No pay stubs uploaded yet.</p>
         ) : (
@@ -142,14 +142,14 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
     )
 
   const stubsSection = (
-    <Section title="Pay stubs" hint="Pay advice PDFs: 2 at least, 6 is better. You check the numbers first; the file isn’t kept.">
-      <FileButton label="Upload a pay stub" accept=".pdf,application/pdf" onChange={pickStub} />
+    <Section title="Pay Stubs">
+      <FileButton label="Upload a Pay Stub" accept=".pdf,application/pdf" onChange={pickStub} />
       {review && <StubReviewCard r={review} busy={busy} onCancel={() => setReview(null)} onSave={() => void act(async () => {
         const saved = await paydayApi.confirmStub(review.stub)
         setReview(null)
         if (saved.varianceCents !== null) setNotice(`Saved. The app had predicted ${formatCents(saved.predictedNetCents ?? 0)}; it was ${formatCents(saved.actualNetCents)}.`)
       }, 'Saved. Your forecast learned from it.')} />}
-      <SubLink href="#/income/stubs" title="View pay stubs" detail={stubs.length === 0 ? 'None uploaded yet' : `${stubs.length} ${stubs.length === 1 ? 'stub' : 'stubs'}, latest paid ${formatDay(stubs.reduce((a, b) => (a.payDate > b.payDate ? a : b)).payDate)}`} />
+      <SubLink href="#/income/stubs" title="View Pay Stubs" detail={stubs.length === 0 ? 'None yet' : `${stubs.length} ${stubs.length === 1 ? 'stub' : 'stubs'}`} />
     </Section>
   )
 
@@ -157,10 +157,10 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
   if (sub === 'settings')
     return (
       <Page>
-        {header('#/income', 'Income', 'Income settings')}
+        {header('#/income', 'Income', 'Income Settings')}
         {!summary && !error && <Loading />}
         {summary && stubsSection}
-        <Section title="Past other income" hint="Other income from the last 12 months, expected or not.">
+        <Section title="Past Other Income">
           <PastOtherIncome onSignedOut={onSignedOut} />
         </Section>
         {profile && <ProfileSection p={profile} busy={busy} act={act} />}
@@ -169,7 +169,7 @@ export default function PaySetupScreen({ onSignedOut }: { onSignedOut: () => voi
 
   return (
     <Page>
-      {header(BUDGET_BACK.href, BUDGET_BACK.label, 'Income', <GearLink href="#/income/settings" label="Income settings" />)}
+      {header(BUDGET_BACK.href, BUDGET_BACK.label, 'Income', <GearLink href="#/income/settings" label="Income Settings" />)}
       {!summary && !error && <Loading />}
       {income && <IncomeCard s={income} />}
 
@@ -208,9 +208,9 @@ type Act = (action: () => Promise<unknown>, message: string) => Promise<void>
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="mt-6">
-      <h2 className="px-1 text-sm font-semibold text-ink-soft">{title}</h2>
-      {hint && <p className="px-1 text-xs text-ink-faint">{hint}</p>}
+    <section className="mt-8">
+      <h2 className="px-1 text-base font-bold">{title}</h2>
+      {hint && <p className="px-1 text-xs text-ink-soft">{hint}</p>}
       <div className="mt-2">{children}</div>
     </section>
   )
@@ -309,10 +309,10 @@ function ProfileSection({ p, busy, act }: { p: PayProfile; busy: boolean; act: A
   const save = () =>
     act(() => paydayApi.setProfile({ hireDate: d.hireDate, yearsOfService: d.yearsOfService, fullTime: d.fullTime, holidayPay: d.holidayPay, flatNetPercent: d.flatNetPercent }), 'Profile saved.')
   return (
-    <Section title="Pay profile" hint="Your rate follows your years of service.">
+    <Section title="Pay Profile">
       <div className="space-y-2 rounded-2xl neu p-4 text-sm">
         <div className="flex items-center justify-between gap-2">
-          <span aria-hidden>InFlight date of hire</span>
+          <span aria-hidden>Date of hire</span>
           {/* A drawn box, so it shows even before a date is set (DECISIONS.md 261). */}
           <span className="flex w-44 shrink-0">
             <DateField label="Date of hire" placeholder="Pick a date" value={d.hireDate ?? ''} onChange={(v) => setD({ ...d, hireDate: v || null })} />
@@ -320,30 +320,30 @@ function ProfileSection({ p, busy, act }: { p: PayProfile; busy: boolean; act: A
         </div>
         <p className="text-xs text-ink-soft">
           {p.hireDate
-            ? `${p.yearsOfService} completed year${p.yearsOfService === 1 ? '' : 's'}: ${formatCents(p.rateCents)}/hour now.${p.nextRaiseOn && p.nextRaiseRateCents ? ` It goes up to ${formatCents(p.nextRaiseRateCents)} on ${formatDay(p.nextRaiseOn)}, ${p.nextRaiseOn.slice(0, 4)}.` : ''}`
-            : `${formatCents(p.rateCents)}/hour now. Add your date of hire and it rises each anniversary.`}
+            ? `${formatCents(p.rateCents)}/hour${p.nextRaiseOn && p.nextRaiseRateCents ? ` · ${formatCents(p.nextRaiseRateCents)} from ${formatDay(p.nextRaiseOn)}, ${p.nextRaiseOn.slice(0, 4)}` : ''}`
+            : `${formatCents(p.rateCents)}/hour`}
         </p>
         {!d.hireDate && (
           <label className="flex items-center justify-between gap-2">
-            Or: completed years of service
+            Years of service
             <NumberInput label="Years of service" value={d.yearsOfService} step={1} onChange={(v) => setD({ ...d, yearsOfService: Math.max(0, Math.round(v)) })} />
           </label>
         )}
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={d.fullTime} onChange={() => setD({ ...d, fullTime: !d.fullTime })} className="accent-accent" />
-          Full-time (80-hour line guarantee; part-time is 40)
+          Full-time
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={d.holidayPay} onChange={() => setD({ ...d, holidayPay: !d.holidayPay })} className="accent-accent" />
-          Eligible for holiday pay
+          Holiday pay
         </label>
         <label className="flex items-center justify-between gap-2">
-          Take-home with fewer than 2 stubs (% of gross)
+          Take-home % without stubs
           <NumberInput label="Flat take-home percent" value={d.flatNetPercent} step={1} onChange={(v) => setD({ ...d, flatNetPercent: Math.round(v) })} />
         </label>
         {changed && (
           <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-primary shadow-neu-sm px-3 py-1.5 text-xs font-semibold text-primary-ink">
-            Save profile
+            Save Profile
           </button>
         )}
       </div>

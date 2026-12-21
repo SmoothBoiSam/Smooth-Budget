@@ -124,7 +124,7 @@ export default function ReviewScreen({ onChanged, onSignedOut }: { onChanged: (c
 
   return (
     <Page>
-      <PageHeader title="Review transactions" back={HOME_BACK} />
+      <PageHeader title="Review Transactions" back={HOME_BACK} />
       {/* The view switch sits on a row of its own under the title (DECISIONS.md 201), on the left like the filters below it (212). */}
       <div className="mt-3 flex">
         <div role="tablist" aria-label="View" className="flex rounded-full neu-inset p-1 text-xs font-medium">
@@ -137,7 +137,7 @@ export default function ReviewScreen({ onChanged, onSignedOut }: { onChanged: (c
               onClick={() => setMode(m)}
               className={`rounded-full px-4 py-1 ${mode === m ? 'neu-sm text-accent' : 'text-ink-soft'}`}
             >
-              {m === 'cards' ? 'One by one' : 'List'}
+              {m === 'cards' ? 'One by One' : 'List'}
             </button>
           ))}
         </div>
@@ -161,7 +161,7 @@ export default function ReviewScreen({ onChanged, onSignedOut }: { onChanged: (c
                   }}
                   className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${scope === s ? 'bg-accent text-accent-ink' : 'bg-ink/[0.06] text-ink-soft'}`}
                 >
-                  {s === 'todo' ? 'This month' : s === 'earlier' ? 'Earlier' : 'Older'}
+                  {s === 'todo' ? 'This Month' : s === 'earlier' ? 'Earlier' : 'Older'}
                   {n != null && n > 0 && <span className="ml-1 opacity-70">{n}</span>}
                 </button>
               )
@@ -176,27 +176,15 @@ export default function ReviewScreen({ onChanged, onSignedOut }: { onChanged: (c
       )}
       {(error ?? bills.error) && <ErrorNotice message={(error ?? bills.error)!} onRetry={() => window.location.reload()} />}
 
-      {scope !== 'todo' && summary && (
-        <div className="mt-3 rounded-2xl neu-inset px-4 py-3 text-xs">
-          <p className="text-ink-soft">
-            {scope === 'earlier'
-              ? `These months (since ${formatDay(summary.windowStart)}) shape your budget proposal. If you can’t remember one, the most likely is fine: what matters is that each is filed somewhere.`
-              : `Before ${formatDay(summary.windowStart)}: these don’t affect your budget. There’s no need to remember them.`}
-          </p>
-        </div>
-      )}
 
       {queue === null ? (
         <Loading />
       ) : queue.length === 0 ? (
-        <div className="mt-3 rounded-3xl neu px-5 py-8 text-center">
-          <p className="text-lg font-semibold">All caught up</p>
-          <p className="mt-1 text-sm text-ink-soft">
-            {scope === 'todo' ? 'Everything this month has a category you confirmed.' : scope === 'earlier' ? 'Nothing from these months is waiting.' : 'Nothing older is waiting.'}
-          </p>
+        <div className="mt-6 px-5 py-8 text-center">
+          <p className="text-lg font-semibold">All Caught Up</p>
           {scope === 'todo' && (summary?.earlier.total ?? 0) > 0 && (
             <button type="button" onClick={() => setScope('earlier')} className={`${smallBtn} mt-4 text-accent`}>
-              Review {summary!.earlier.total} from earlier months
+              Review {summary!.earlier.total} From Earlier Months
             </button>
           )}
         </div>
@@ -209,7 +197,7 @@ export default function ReviewScreen({ onChanged, onSignedOut }: { onChanged: (c
             </p>
             {queue.length > 1 && (
               <button type="button" onClick={() => void settleAllMostLikely()} className={`${smallBtnOn} shrink-0`}>
-                Use most likely for all
+                Use Most Likely for All
               </button>
             )}
           </div>
@@ -1026,7 +1014,7 @@ function ReviewCard({
       ) : (
         <div className="mt-3 flex justify-center">
           <button type="button" onClick={onSkip} className={`${smallBtn} text-ink-soft`}>
-            Skip for now
+            Skip for Now
           </button>
         </div>
       )}

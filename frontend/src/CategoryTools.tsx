@@ -5,7 +5,7 @@ import { formatCents, formatDay } from './format'
 const groups: { type: Category['type']; label: string }[] = [
   { type: 'Variable', label: 'Spending Categories' },
   { type: 'FixedBill', label: 'Bills' },
-  { type: 'DebtPayment', label: 'Debt payments' },
+  { type: 'DebtPayment', label: 'Debt Payments' },
   { type: 'SavingsTransfer', label: 'Savings' },
 ]
 
@@ -68,11 +68,10 @@ export function UnusedCategories({ version, onDone }: { version: unknown; onDone
     })
 
   return (
-    <section className="mt-5 rounded-xl neu-inset p-4" aria-labelledby="unused-h">
-      <h2 id="unused-h" className="text-sm font-semibold text-gold-ink">
-        Not used in about 3 months
+    <section className="mt-8 px-1" aria-labelledby="unused-h">
+      <h2 id="unused-h" className="text-base font-bold">
+        Not Used in 3 Months
       </h2>
-      <p className="mt-0.5 text-xs text-gold-ink">Archive one to take its limit out of your budget. Its history stays, and you can bring it back.</p>
       {error && (
         <p role="alert" className="mt-2 text-sm text-danger">
           {error}
@@ -153,13 +152,12 @@ export function ArchivedCategories({ version, onDone }: { version: unknown; onDo
 export function ResetCategories({ onDone }: { onDone: (message: string) => void }) {
   const [resetting, setResetting] = useState(false)
   return (
-    <section className="mt-6 rounded-2xl neu p-4" aria-labelledby="reset-cats-h">
-      <h2 id="reset-cats-h" className="px-1 text-sm font-semibold text-ink-soft">
-        Start categories over
+    <section className="mt-8" aria-labelledby="reset-cats-h">
+      <h2 id="reset-cats-h" className="px-1 text-base font-bold">
+        Start Categories Over
       </h2>
-      <p className="mt-1 text-xs text-ink-soft">Re-files every transaction from your bank’s categories, replacing your own picks.</p>
-      <button type="button" onClick={() => setResetting(true)} className="neu mt-3 w-full rounded-2xl py-3 text-sm font-semibold text-danger">
-        Refresh categories from bank
+      <button type="button" onClick={() => setResetting(true)} className="neu mt-2 w-full rounded-2xl py-3 text-sm font-semibold text-danger">
+        Refresh Categories From Bank
       </button>
       {resetting && (
         <ResetSheet

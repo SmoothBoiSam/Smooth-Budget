@@ -120,17 +120,12 @@ function PayTasksList({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <Page>
-      <PageHeader title="Pay period tasks" back={HOME_BACK} />
+      <PageHeader title="Pay Period Tasks" back={HOME_BACK} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!s && !error && <Loading />}
 
       {s && checks.length === 0 && (
-        <p className="mt-6 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">
-          Nothing to do yet. Once your next check is forecast, the steps for it show up here.{' '}
-          <a href="#/income" className="font-medium text-accent">
-            Income
-          </a>
-        </p>
+        <p className="mt-6 px-1 text-sm text-ink-soft">Nothing to do yet.</p>
       )}
 
       {open.length > 0 && (
@@ -144,11 +139,11 @@ function PayTasksList({ onSignedOut }: { onSignedOut: () => void }) {
       )}
 
       {done.length > 0 && (
-        <section aria-labelledby="done-h" className="mt-6">
+        <section aria-labelledby="done-h" className="mt-8">
           <h2 id="done-h">
-            <button type="button" onClick={() => setDoneOpen(!doneOpen)} aria-expanded={doneOpen} className="flex items-center gap-1 px-1 text-sm font-semibold text-ink-soft">
+            <button type="button" onClick={() => setDoneOpen(!doneOpen)} aria-expanded={doneOpen} className="flex items-center gap-1 px-1 text-base font-bold">
               <Caret open={doneOpen} />
-              Finished paychecks
+              Finished Paychecks
             </button>
           </h2>
           {doneOpen && (

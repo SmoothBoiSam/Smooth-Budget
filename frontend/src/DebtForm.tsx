@@ -79,7 +79,7 @@ export function DebtForm({
 
   return (
     <form onSubmit={save} className="px-5 pt-1 pb-5">
-      {!isNew && debt.fromBank && <p className="mt-3 text-xs text-ink-soft">APR and minimum came from your bank. Change them if they’re off.</p>}
+      {!isNew && debt.fromBank && <p className="mt-3 text-xs text-ink-soft">From your bank.</p>}
       {!isCard && (
         <Field label="Name">
           <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} placeholder="e.g. Car loan" />

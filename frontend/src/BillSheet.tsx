@@ -191,7 +191,7 @@ function ItemSheet({
           {i.accountName && ` on ${i.accountName}`}
         </p>
         {i.name !== i.detectedName && <p className="text-xs text-ink-faint">Shows on your statement as {i.detectedName}.</p>}
-        {i.varies && <p className="text-xs text-ink-faint">Its price varies, so your budget plans the usual amount: the middle of its last 6 charges.</p>}
+        {i.varies && <p className="text-xs text-ink-faint">Price varies: the budget plans its usual amount.</p>}
 
         {part === 'same' && (
           <section className="mt-4">

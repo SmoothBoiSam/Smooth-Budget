@@ -95,9 +95,9 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
 
   const seg = (on: boolean) => `w-7 rounded-full py-1 text-xs font-semibold ${on ? 'bg-accent text-accent-ink' : 'text-ink-soft'}`
   return (
-    <section aria-labelledby="contrib-h" className="mt-4 rounded-3xl neu p-5">
-      <div className="flex items-center gap-3">
-        <h2 id="contrib-h" className="min-w-0 flex-1 text-sm font-semibold">
+    <section aria-labelledby="contrib-h" className="mt-8">
+      <div className="mb-2 flex items-center gap-3 px-1">
+        <h2 id="contrib-h" className="min-w-0 flex-1 text-base font-bold">
           Monthly Contributions
         </h2>
         {!auto && sharing.length > 0 && (
@@ -111,7 +111,8 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
         <Switch on={auto} disabled={busy} onClick={() => setAuto(!auto)} labelledBy="contrib-auto" />
       </div>
 
-      <ul className="mt-2 divide-y divide-ink/[0.07]">
+      <div className="neu rounded-3xl px-5 py-1">
+      <ul className="divide-y divide-ink/[0.07]">
         {s.accounts.map((a) => {
           const mode = modes[a.id] ?? 'percent'
           return (
@@ -160,15 +161,17 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
           )
         })}
       </ul>
+      </div>
 
+      <div className="px-1">
       {!auto && sharing.length > 0 && total !== 100 && (
         <p role="alert" className="mt-1 text-xs text-danger">
-          Make the percentages add up to 100% to save.
+          Percentages must add up to 100%.
         </p>
       )}
       {noneSharing && (
         <p className="mt-1 text-xs text-ink-soft">
-          {s.auto ? 'Put one account on a percentage, or turn Auto back on.' : 'Every account has a set amount, so what’s left over is shared by all of them.'}
+          {s.auto ? 'Put one account on a percentage, or turn Auto back on.' : 'What’s left over is shared by all of them.'}
         </p>
       )}
       {!amountsOk && <p className="mt-1 text-xs text-danger">Type an amount for each account set to $.</p>}
@@ -195,6 +198,7 @@ export default function MonthlyContributions({ onChanged }: { onChanged?: () => 
           {status.text}
         </p>
       )}
+      </div>
     </section>
   )
 }

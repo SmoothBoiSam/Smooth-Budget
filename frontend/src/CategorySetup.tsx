@@ -64,17 +64,17 @@ export default function CategorySetup({ firstTime, onDone, onCancel }: { firstTi
 
   return (
     <div className="pb-6">
-      <h2 className="mt-2 text-base font-semibold">{firstTime ? 'Set up your categories' : 'Categories from your history'}</h2>
+      <h2 className="mt-2 text-base font-semibold">{firstTime ? 'Set Up Your Categories' : 'Categories From Your History'}</h2>
       <p className="mt-1 text-sm text-ink-soft">
         {nothingFound
-          ? 'There isn’t enough history yet to find your categories. Import a few months of CSVs or connect a bank, then come back.'
-          : `From your last ${d.monthsAnalyzed} ${d.monthsAnalyzed === 1 ? 'month' : 'months'} of transactions. Only what you actually spend on is listed; you can add, rename or hide categories any time.`}
+          ? 'Not enough history yet.'
+          : `From your last ${d.monthsAnalyzed} ${d.monthsAnalyzed === 1 ? 'month' : 'months'}.`}
       </p>
 
       {toAdd.length > 0 && (
         <section className="mt-4" aria-labelledby="setup-add">
-          <h3 id="setup-add" className="text-sm font-semibold text-ink-soft">
-            {firstTime ? 'Categories that fit your spending' : 'Worth adding'}
+          <h3 id="setup-add" className="text-sm font-bold">
+            {firstTime ? 'Categories That Fit Your Spending' : 'Worth Adding'}
           </h3>
           <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
             {toAdd.map((p) => (
@@ -109,8 +109,7 @@ export default function CategorySetup({ firstTime, onDone, onCancel }: { firstTi
 
       {d.unused.length > 0 && (
         <section className="mt-6" aria-labelledby="setup-hide">
-          <h3 id="setup-hide" className="text-sm font-semibold text-ink-soft">Categories you don’t use</h3>
-          <p className="mt-1 text-xs text-ink-soft">Checked ones are archived. Archived categories keep their history and can come back from Archived at the bottom of the Budget tab.</p>
+          <h3 id="setup-hide" className="text-sm font-bold">Categories You Don’t Use</h3>
           <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
             {d.unused.map((u) => (
               <li key={u.id}>
@@ -153,10 +152,9 @@ export default function CategorySetup({ firstTime, onDone, onCancel }: { firstTi
       </button>
       {onCancel && (
         <button type="button" onClick={onCancel} className="mt-2 w-full py-2 text-sm text-danger">
-          {firstTime ? 'Skip for now' : 'Back to the budget'}
+          {firstTime ? 'Skip for Now' : 'Back to the Budget'}
         </button>
       )}
-      <p className="mt-3 text-center text-xs text-ink-faint">Transactions are sorted into these right away, and each one waits in To review for you to confirm.</p>
     </div>
   )
 }

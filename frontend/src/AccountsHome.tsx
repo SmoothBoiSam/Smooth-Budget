@@ -94,7 +94,7 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
 
   return (
     <Page>
-      <PageHeader title="Accounts" back={BUDGET_BACK} action={<GearLink href="#/more/accounts/settings" label="Account settings" />} />
+      <PageHeader title="Accounts" back={BUDGET_BACK} action={<GearLink href="#/more/accounts/settings" label="Account Settings" />} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!ready && !error && <Loading />}
       {notice && (
@@ -102,16 +102,15 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
           {notice}
         </p>
       )}
-      {none && <p className="mt-6 px-1 text-sm text-ink-soft">No accounts yet. Connect a bank or add one under the gear.</p>}
+      {none && <p className="mt-6 px-1 text-sm text-ink-soft">No accounts yet.</p>}
 
       {debt && debt.needsDetailsCount > 0 && (
         <section className="mt-4 rounded-2xl neu-inset p-4 text-gold-ink">
           <p className="text-sm font-semibold">
             {debt.needsDetailsCount === 1 ? '1 card needs' : `${debt.needsDetailsCount} cards need`} an APR and minimum payment
           </p>
-          <p className="mt-0.5 text-xs">They’re on your statement. Until then they aren’t in Monthly Contributions.</p>
           <button type="button" disabled={busy} onClick={() => void fromBank()} className="mt-3 rounded-full bg-surface px-3 py-1.5 text-xs font-semibold text-ink disabled:opacity-50">
-            {busy ? 'Asking your bank…' : 'Fill in from my bank'}
+            {busy ? 'Asking Your Bank…' : 'Fill In From Bank'}
           </button>
         </section>
       )}
@@ -135,7 +134,7 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
             when={formatDay}
             lines={savings.series.map((a) => ({ ...a, open: () => setOpen({ kind: 'account', id: a.id }) }))}
           >
-            {savings.interest && <MiniBars title="Interest earned" months={savings.interest} tone="good" />}
+            {savings.interest && <MiniBars title="Interest Earned" months={savings.interest} tone="good" />}
             <QuestList quests={quests.filter((q) => q.kind === 'savings')} start={{ href: '#/quests/new/savings', label: 'Start a Savings Quest' }} />
           </BalanceCard>
         </>
@@ -143,14 +142,14 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
 
       {ready && cards.length > 0 && (
         <DebtCard title="Credit" group={debt.credit} debts={cards} onOpen={openDebt}>
-          {interest && <MiniBars title="Interest charged" months={interestFor(interest, isCardCharge)} tone="danger" />}
+          {interest && <MiniBars title="Interest Charged" months={interestFor(interest, isCardCharge)} tone="danger" />}
           <QuestList quests={debtQuests(cards)} start={{ href: '#/quests/new/debt', label: 'Start a Debt Payoff Quest' }} />
         </DebtCard>
       )}
 
       {ready && loans.length > 0 && (
         <DebtCard title="Loans" group={debt.loans} debts={loans} onOpen={openDebt}>
-          {interest && <MiniBars title="Interest charged" months={interestFor(interest, (id) => !isCardCharge(id))} tone="danger" />}
+          {interest && <MiniBars title="Interest Charged" months={interestFor(interest, (id) => !isCardCharge(id))} tone="danger" />}
           <QuestList quests={debtQuests(loans)} start={{ href: '#/quests/new/debt', label: 'Start a Debt Payoff Quest' }} />
         </DebtCard>
       )}
@@ -169,11 +168,11 @@ export default function AccountsHome({ onSignedOut }: { onSignedOut: () => void 
  */
 function QuestList({ quests, start }: { quests: QuestInfo[]; start: { href: string; label: string } }) {
   return (
-    <div className="mt-4 border-t border-ink/10 pt-3">
+    <div className="mt-4">
       {quests.length > 0 && (
         <>
-          <h3 className="px-1 text-xs font-semibold text-ink-soft">Quests</h3>
-          <ul className="-mx-5 mt-1">
+          <h3 className="text-sm font-bold">Quests</h3>
+          <ul className="neu -mx-1 mt-2 rounded-3xl py-1">
             {quests.map((q) => (
               <li key={q.id}>
                 <QuestRow q={q} compact />
@@ -182,7 +181,7 @@ function QuestList({ quests, start }: { quests: QuestInfo[]; start: { href: stri
           </ul>
         </>
       )}
-      <a href={start.href} className="mt-2 block w-full rounded-2xl neu py-3 text-center text-sm font-medium">
+      <a href={start.href} className="mt-3 block w-full rounded-2xl neu-sm py-2.5 text-center text-sm font-semibold">
         + {start.label}
       </a>
     </div>
@@ -303,8 +302,8 @@ function BalanceCard({
     </li>
   )
   return (
-    <section aria-labelledby={id} className="mt-4 rounded-3xl neu p-5">
-      <h2 id={id} className="text-sm font-semibold">
+    <section aria-labelledby={id} className="mt-8 px-1">
+      <h2 id={id} className="text-base font-bold">
         {title}
       </h2>
       <p className={`text-4xl font-bold tabular-nums tracking-tight ${totalCents < 0 && title === 'Checking' ? 'text-danger' : ''}`}>{formatCents(totalCents)}</p>
@@ -312,7 +311,7 @@ function BalanceCard({
       {points.length > 1 && (
         <LinesChart title={title} points={points} nowIndex={nowIndex ?? points.length - 1} top={top} many={many} when={when} hover={hover} onHover={setHover} />
       )}
-      <ul className="mt-2 divide-y divide-ink/[0.07]" aria-label={`${title} accounts`}>
+      <ul className="neu -mx-1 mt-3 divide-y divide-ink/[0.07] rounded-3xl px-4" aria-label={`${title} accounts`}>
         {lines.map((l, k) =>
           row(
             l,
@@ -391,7 +390,7 @@ function LinesChart({
   return (
     <figure className="mt-3">
       <figcaption className="flex items-baseline justify-between gap-3 text-xs text-ink-soft">
-        <span>{ahead ? (nowIndex > 0 ? 'The last year, then at this month’s amounts' : 'At this month’s amounts') : 'The last year'}</span>
+        <span />
         <span className="tabular-nums" aria-live="polite">
           {h ? `${when(h.date)}: ${formatCents(h.totalCents)}` : ''}
         </span>
@@ -455,7 +454,7 @@ function LinesChart({
 function MiniBars({ title, months, tone }: { title: string; months: Months; tone: 'good' | 'danger' }) {
   const [picked, setPicked] = useState<number | null>(null)
   const total = months.reduce((t, m) => t + m.cents, 0)
-  if (total === 0) return <p className="mt-3 border-t border-ink/[0.07] pt-3 text-xs text-ink-soft">{title}: none in the last 12 months.</p>
+  if (total === 0) return null
   const top = Math.max(...months.map((m) => m.cents), 1) * 1.1
   const shown = picked ?? months.length - 1
   const m = months[shown]

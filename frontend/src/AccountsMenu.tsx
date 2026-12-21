@@ -93,10 +93,10 @@ export function AccountSettings() {
   const closed = list?.filter((a) => a.closedOn) ?? []
   return (
     <Page>
-      <PageHeader title="Account settings" back={accountsBack} />
+      <PageHeader title="Account Settings" back={accountsBack} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!list && !error && <Loading shape="list" />}
-      <Card title="Add an account">
+      <Card title="Add an Account">
         {adding === 'loan' ? (
           <DebtForm debt={null} onCancel={() => setAdding(null)} onSaved={() => (window.location.hash = '#/more/accounts')} />
         ) : adding ? (
@@ -112,26 +112,26 @@ export function AccountSettings() {
           </div>
         ) : (
           <Rows>
-            <Row label="Connect a bank" hint="It syncs on its own, through Plaid" href="#/more/banks" />
-            <Row label="From a CSV" hint="Files you download from your bank" onClick={() => setAdding('csv')} />
-            <Row label="Track it yourself" hint="A balance you update by hand" onClick={() => setAdding('manual')} />
-            <Row label="A loan" hint="Car, student or personal, tracked by hand" onClick={() => setAdding('loan')} />
+            <Row label="Connect a Bank" href="#/more/banks" />
+            <Row label="From a CSV" onClick={() => setAdding('csv')} />
+            <Row label="Track It Yourself" onClick={() => setAdding('manual')} />
+            <Row label="A Loan" onClick={() => setAdding('loan')} />
           </Rows>
         )}
       </Card>
 
-      <Card title="Banks and files">
+      <Card title="Banks and Files">
         <Rows>
-          <Row label="Bank connections" hint="Sync, reconnect, add accounts, disconnect" href="#/more/banks" />
-          <Row label="Upload a CSV" hint="And the files you’ve uploaded" href="#/more/import" />
+          <Row label="Bank Connections" href="#/more/banks" />
+          <Row label="Upload a CSV" href="#/more/import" />
         </Rows>
       </Card>
 
       {closed.length > 0 && (
-        <section className="mt-6">
+        <section className="mt-8">
           <details className="group neu rounded-3xl">
             <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-3.5 text-sm">
-              <span className="min-w-0 flex-1 font-semibold text-ink-soft">Closed accounts ({closed.length})</span>
+              <span className="min-w-0 flex-1 font-semibold text-ink-soft">Closed Accounts ({closed.length})</span>
               <span className="transition-transform group-open:rotate-90">
                 <Chevron />
               </span>
@@ -257,7 +257,7 @@ export function AccountPage({ id, onChanged, onClose }: { id: string; onChanged:
         </p>
       )}
 
-      <Card title="Name and kind">
+      <Card title="Name and Kind">
         <Rows>
           <li className="px-5 py-3.5">
             <NicknameField account={a} onSaved={() => changed()} />
@@ -265,10 +265,9 @@ export function AccountPage({ id, onChanged, onClose }: { id: string; onChanged:
           <li className="flex items-center gap-3 px-5 py-3.5 text-sm">
             <span className="min-w-0 flex-1">
               <span className="block">Kind</span>
-              {isCard && <span className="mt-0.5 block text-xs text-ink-soft">A card can’t become a bank account</span>}
             </span>
             {isCard ? (
-              <span className="font-semibold">Credit card</span>
+              <span className="font-semibold">Credit Card</span>
             ) : (
               <select
                 aria-label="Kind"
@@ -292,15 +291,12 @@ export function AccountPage({ id, onChanged, onClose }: { id: string; onChanged:
       </Card>
 
       {!a.closedOn && (
-        <Card title="In your budget">
+        <Card title="In Your Budget">
           <Rows>
             <li className="flex items-center gap-3 px-5 py-3.5 text-sm">
               <span className="min-w-0 flex-1">
                 <span id="in-budget" className="block">
-                  Count in budget
-                </span>
-                <span className="mt-0.5 block text-xs text-ink-soft">
-                  {a.includedInBudget ? 'Its spending, bills and money count' : 'Shown here, left out of every month'}
+                  Count in Budget
                 </span>
               </span>
               <Switch on={a.includedInBudget} disabled={busy !== null} onClick={() => void toggleBudget()} labelledBy="in-budget" />
@@ -331,11 +327,11 @@ export function AccountPage({ id, onChanged, onClose }: { id: string; onChanged:
       {ending ? (
         <EndAccount account={a} mode={ending} onCancel={() => setEnding(null)} onDone={(note) => changed(note)} />
       ) : (
-        <section className="mt-6">
+        <section className="mt-8">
           {a.closedOn ? (
             <div className="neu rounded-3xl p-5">
               <p className="text-sm text-ink-soft">
-                Closed accounts keep their history: past months, transfers and bills still count what happened on them.
+                Closed accounts keep their history.
                 {a.replacedBy && ` What pointed at it goes to ${a.replacedBy}.`}
               </p>
               <button
@@ -354,13 +350,13 @@ export function AccountPage({ id, onChanged, onClose }: { id: string; onChanged:
             </div>
           ) : (
             <button type="button" onClick={() => setEnding('close')} className={`${reviewSecondary} w-full`}>
-              Close this account
+              Close This Account
             </button>
           )}
           {/* Close is the main way out; deleting is for mistakes, like an account imported twice (DECISIONS.md 318). */}
           <div className="mt-3 text-center">
             <button type="button" onClick={() => setEnding('delete')} className={`${smallBtn} bg-transparent! text-danger`}>
-              Delete this account
+              Delete This Account
             </button>
           </div>
         </section>
@@ -483,32 +479,24 @@ function EndAccount({ account: a, mode, onCancel, onDone }: { account: ManagedAc
   }
 
   return (
-    <Card title={mode === 'close' ? 'Close this account' : 'Delete this account'}>
+    <Card title={mode === 'close' ? 'Close This Account' : 'Delete This Account'}>
       <div className="space-y-3 p-5 text-sm">
         {mode === 'close' ? (
-          <p>
-            It leaves your balances, Debt, Savings, the pay period tasks and the choices for new transactions. Its {impact.transactionCount}{' '}
-            transactions stay, so past months and transfers to and from it don’t change.{' '}
-            {a.bankSynced ? 'It keeps syncing, so anything still on its way shows up.' : 'You can still upload a late statement for it.'}
-          </p>
+          <p>It leaves your balances and plans. Its {impact.transactionCount} transactions stay.</p>
         ) : (
           <p>
-            Its {impact.transactionCount} transactions{impact.firstDate ? ` since ${formatDay(impact.firstDate)}` : ''}
-            {impact.importCount > 0 && ` and ${impact.importCount} uploaded ${impact.importCount === 1 ? 'file' : 'files'}`}
-            {a.type === 'CreditCard' && ' and its payoff details'} are deleted with it. Past months lose what they counted from it, and transfers to it become
-            transfers to an account not in Smooth Life.{' '}
-            {a.closedOn ? 'Being closed already keeps all of that; deleting doesn’t.' : 'To keep its history, close it instead.'}
+            Its {impact.transactionCount} transactions{impact.importCount > 0 && ` and ${impact.importCount} uploaded ${impact.importCount === 1 ? 'file' : 'files'}`} are deleted with it.{' '}
+            {a.closedOn ? '' : 'To keep its history, close it instead.'}
           </p>
         )}
         {holds && (
           <p className="rounded-2xl neu-inset px-4 py-3 text-danger">
-            It still shows {formatCents(impact.balanceCents)}. Move the money out first, or that money drops out of your totals.
+            It still shows {formatCents(impact.balanceCents)}. Move the money out first.
           </p>
         )}
         {owes > 0 && (
           <p className="rounded-2xl neu-inset px-4 py-3 text-danger">
-            It still owes {formatCents(owes)}. Once it’s {mode === 'close' ? 'closed' : 'gone'}, it leaves your payoff plan, and the pay period tasks stop planning
-            payments to it.
+            It still owes {formatCents(owes)}. It leaves your payoff plan.
           </p>
         )}
         {(pointing.length > 0 || impact.moveTo.length > 0) && (

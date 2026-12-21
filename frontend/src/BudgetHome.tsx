@@ -5,7 +5,7 @@ import { icons } from './icons'
 import { formatCents, formatDay, formatTime, isMaxed, spendingBar } from './format'
 import { useArrivals, useTween } from './motion'
 import { saved, useOnline, useResume } from './offline'
-import { BackPill, Card, Chevron, Loading, Remember, Notice, Row, Rows } from './ui'
+import { BackPill, Card, Chevron, Loading, Remember, Notice, Row, Rows, Section } from './ui'
 import { HOME_BACK, usePageTitle } from './nav'
 import { AppTasks } from './AppTasks'
 
@@ -639,13 +639,13 @@ function Summary({ summary: s, footer }: { summary: HomeSummary; footer: ReactNo
 
   return (
     <>
-      <section aria-labelledby="lts-label" className="neu mt-5 rounded-[2rem] px-5 pt-6 pb-5">
+      <section aria-labelledby="lts-label" className="mt-6 px-1">
         <Gauge s={s} shown={shown} />
         {/* The next payday and about what it brings home (DECISIONS.md 424), in place of the level's name. */}
         {s.nextPayday && (
           <div className="mt-4 text-center">
             <a href="#/income" className="inline-block rounded-2xl bg-ink/[0.06] px-4 py-1.5 text-xs font-semibold text-ink-soft">
-              <span className="block">Next payday {formatDay(s.nextPayday.payDate)}</span>
+              <span className="block">Next Payday {formatDay(s.nextPayday.payDate)}</span>
               {s.nextPayday.hasSchedule && <span className="block tabular-nums">{formatCents(s.nextPayday.netCents)}</span>}
             </a>
           </div>
@@ -676,12 +676,12 @@ function Summary({ summary: s, footer }: { summary: HomeSummary; footer: ReactNo
  */
 export function MonthOverviewCard({ s }: { s: HomeSummary }) {
   return (
-      <Card title="Month overview">
-        <div className="px-5 py-4">
+      <Section title="Month Overview">
+        <div>
         {s.overview && <MonthOverviewLines o={s.overview} />}
         {/* Only when the budget couldn't shrink enough to fit the accounts (DECISIONS.md 236): otherwise there's nothing to act on. */}
         {s.cash && s.cashShortCents > 0 && (
-          <div className="-mx-5">
+          <div className="neu -mx-1 mt-3 rounded-3xl">
             <Rows>
               <CashCheckRow cash={s.cash} shortCents={s.cashShortCents} pickUp={s.pickUp ?? null} />
             </Rows>
@@ -702,6 +702,6 @@ export function MonthOverviewCard({ s }: { s: HomeSummary }) {
           </a>
         )}
         </div>
-      </Card>
+      </Section>
   )
 }

@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { budgetEditApi, type Category, type GeneratorProposal, listedType } from './api'
 import CategorySetup from './CategorySetup'
-import { centsToInput, formatCents, formatDay, parseDollars } from './format'
-import { smallBtn } from './ui'
+import { centsToInput, formatCents, parseDollars } from './format'
+import { Section, smallBtn, smallBtnOn } from './ui'
 
 const groups: { type: Category['type']; label: string }[] = [
   { type: 'Variable', label: 'Spending Categories' },
   { type: 'FixedBill', label: 'Bills' },
-  { type: 'DebtPayment', label: 'Debt payments' },
+  { type: 'DebtPayment', label: 'Debt Payments' },
   { type: 'SavingsTransfer', label: 'Savings' },
 ]
 
@@ -94,36 +94,25 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
 
   return (
     <div className="pb-6">
-      <p className="mt-2 text-sm text-ink-soft">
-        {p.monthsUsed === 0
-          ? "There isn't a complete month of history yet, so your current limits are kept. Import a few months of CSVs or connect a bank, then come back."
-          : `Based on your last ${p.monthsUsed} complete ${p.monthsUsed === 1 ? 'month' : 'months'} (${formatDay(p.months[0].start)} – ${formatDay(p.months[p.months.length - 1].end)}). Every number is editable.`}
+      <p className="mt-2 px-1 text-sm text-ink-soft">
+        {p.monthsUsed === 0 ? 'Not enough history yet.' : `From your last ${p.monthsUsed} complete ${p.monthsUsed === 1 ? 'month' : 'months'}.`}
       </p>
       {waiting > 0 && (
-        <p className="mt-3 rounded-2xl neu-inset px-4 py-3 text-sm text-ink-soft">
-          {waiting} automatically sorted {waiting === 1 ? 'purchase is' : 'purchases are'} counted here but not confirmed yet
-          {p.categorization.guesses > 0 && <> ({p.categorization.guesses} of them rough guesses)</>}. Confirming them in{' '}
-          <a href="#/tasks/transactions" className={`${smallBtn} py-1! text-accent`}>
-            To review
-          </a>{' '}
-          makes this proposal more accurate.
-        </p>
+        <a href="#/tasks/transactions" className="mt-3 block rounded-2xl neu-sm px-4 py-3 text-sm">
+          {waiting} {waiting === 1 ? 'purchase' : 'purchases'} to review ›
+        </a>
       )}
-      <section className="mt-3 rounded-3xl neu p-4 text-sm">
-        <p className="font-semibold">The automatic budget is off</p>
-        <p className="mt-1 text-xs text-ink-soft">
-          Turned on, the budget builds and updates itself from your history, bills, debt plan, savings priorities and paycheck forecast, and squeezes spending when a month brings in less.
-        </p>
-        <button type="button" disabled={busy} onClick={() => void setAutomatic(true)} className="mt-2 rounded-lg bg-primary shadow-neu-sm px-3 py-1.5 text-xs font-semibold text-primary-ink disabled:opacity-50">
-          Turn on the automatic budget
+      <Section title="Automatic Budget">
+        <button type="button" disabled={busy} onClick={() => void setAutomatic(true)} className={smallBtnOn}>
+          Turn On
         </button>
-      </section>
+      </Section>
       <button type="button" onClick={() => setSetup(true)} className={`${smallBtn} mt-3 text-ink`}>
-        Find categories from my history
+        Find Categories From History
       </button>
       {p.uncategorizedCount > 0 && (
         <a href="#/tasks/transactions" className="mt-3 block rounded-2xl neu-inset px-4 py-3 text-sm text-gold-ink">
-          {p.uncategorizedCount} {p.uncategorizedCount === 1 ? 'purchase' : 'purchases'} in that period had no category and weren't counted. Categorize them for a better proposal ›
+          {p.uncategorizedCount} {p.uncategorizedCount === 1 ? 'purchase has' : 'purchases have'} no category ›
         </a>
       )}
 
@@ -131,22 +120,14 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
         <label className="block">
           <span className="text-sm font-medium">Your expected income this month</span>
           <MoneyInput value={income} onChange={setIncome} label="Your expected income" />
-          <span className="mt-1 block text-xs text-ink-soft">{p.incomeExplanation}</span>
         </label>
         <label className="mt-3 block">
           <span className="text-sm font-medium">{p.partnerName ? `From ${p.partnerName}` : 'From friends'}, expected</span>
           <MoneyInput value={partner} onChange={setPartner} label="Contributions from friends expected" />
-          <span className="mt-1 block text-xs text-ink-soft">
-            {p.partnerFromArrangements
-              ? 'Their fixed contributions (More → People), counted once as offsets to the bills they go toward.'
-              : p.partnerName
-                ? `Median of what ${p.partnerName} sent each month. Set up a fixed contribution in More → People to use that instead.`
-                : 'Add the name on a friend’s transfers in More → People so their money is tracked here instead of as your income.'}
-          </span>
         </label>
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl neu-inset p-2">
-            <dt className="text-xs text-ink-soft">Money in</dt>
+            <dt className="text-xs text-ink-soft">Money In</dt>
             <dd className="text-sm font-semibold tabular-nums">{formatCents((incomeCents ?? 0) + (partnerCents ?? 0))}</dd>
           </div>
           <div className="rounded-xl neu-inset p-2">
@@ -154,18 +135,13 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
             <dd className="text-sm font-semibold tabular-nums">{formatCents(planned)}</dd>
           </div>
           <div className={`rounded-xl p-2 ${remainder < 0 ? 'neu-inset' : 'neu-inset'}`}>
-            <dt className="text-xs text-ink-soft">{remainder < 0 ? 'Over income' : 'Unallocated'}</dt>
+            <dt className="text-xs text-ink-soft">{remainder < 0 ? 'Over Income' : 'Unallocated'}</dt>
             <dd className={`text-sm font-semibold tabular-nums ${remainder < 0 ? 'text-danger' : ''}`}>{formatCents(Math.abs(remainder))}</dd>
           </div>
         </dl>
         {remainder < 0 && (
           <p role="alert" className="mt-3 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">
-            This plan spends more than you expect to earn. Trim some limits before using it.
-          </p>
-        )}
-        {remainder > 0 && (
-          <p className="mt-3 text-xs text-ink-soft">
-            The unallocated money isn't spendable. Consider putting it toward the rainy-day fund or card payments.
+            This spends more than you expect to earn.
           </p>
         )}
       </section>
@@ -174,8 +150,8 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
         const rows = parsed.filter((x) => listedType(x.c) === g.type)
         if (rows.length === 0) return null
         return (
-          <section key={g.type} className="mt-6" aria-labelledby={`plan-${g.type}`}>
-            <h2 id={`plan-${g.type}`} className="px-1 text-sm font-semibold text-ink-soft">
+          <section key={g.type} className="mt-8" aria-labelledby={`plan-${g.type}`}>
+            <h2 id={`plan-${g.type}`} className="px-1 text-base font-bold">
               {g.label}
             </h2>
             <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu">
@@ -193,10 +169,7 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
                       />
                     </div>
                   </div>
-                  <p className="mt-1 text-xs text-ink-soft">
-                    {c.explanation}
-                    {c.currentLimitCents !== c.proposedCents && ` Currently ${formatCents(c.currentLimitCents)}.`}
-                  </p>
+                  {c.currentLimitCents !== c.proposedCents && <p className="mt-1 text-xs text-ink-soft">Now {formatCents(c.currentLimitCents)}</p>}
                 </li>
               ))}
             </ul>
@@ -215,7 +188,7 @@ export default function BudgetPlanner({ onApplied, top }: { onApplied: (message:
         disabled={busy || invalid}
         className="mt-6 w-full rounded-2xl bg-primary shadow-neu-sm py-3 font-semibold text-primary-ink disabled:opacity-50 text-sm"
       >
-        {busy ? 'Saving…' : remainder < 0 ? 'Use this budget anyway' : 'Use this budget'}
+        {busy ? 'Saving…' : remainder < 0 ? 'Use This Budget Anyway' : 'Use This Budget'}
       </button>
     </div>
   )
@@ -236,14 +209,11 @@ function AutomaticView({ top, busy, error, onTurnOff }: { p: GeneratorProposal; 
           {error}
         </p>
       )}
-      <section className="mt-6" aria-labelledby="auto-options">
-        <h2 id="auto-options" className="px-1 text-sm font-semibold text-ink-soft">
-          Options
-        </h2>
-        <button type="button" disabled={busy} onClick={onTurnOff} className="mt-2 w-full rounded-2xl neu py-3 text-sm font-semibold text-ink-soft disabled:opacity-50">
-          Turn off the automatic budget
+      <Section title="Automatic Budget">
+        <button type="button" disabled={busy} onClick={onTurnOff} className="w-full rounded-2xl neu py-3 text-sm font-semibold text-ink-soft disabled:opacity-50">
+          Turn Off
         </button>
-      </section>
+      </Section>
     </div>
   )
 }

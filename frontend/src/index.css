@@ -48,6 +48,11 @@
   background-color: color-mix(in srgb, var(--color-ink) 7%, var(--color-surface));
 }
 
+/* The picked option in a segmented control (a small thing inside a track) stands out as the page's own color. */
+.neu-inset .neu-sm {
+  background-color: var(--color-surface);
+}
+
 /*
   Dropdowns draw as the app's own pressed-in box with a small arrow (DECISIONS.md 267). Left native, an iPhone draws
   its own control and ignores the box's shadow, so a dropdown was invisible against the page, like empty date boxes

@@ -63,10 +63,10 @@ export default function CategoryHistory({
   const anyOneTime = months.some((x) => oneTime(x) > 0)
 
   return (
-    <section aria-labelledby="history-h" className="mt-4 rounded-3xl neu p-5">
+    <section aria-labelledby="history-h" className="mt-8 px-1">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="history-h" className="text-sm font-semibold">
-          Category history
+        <h2 id="history-h" className="text-base font-bold">
+          History
         </h2>
         <p aria-live="polite" className="text-right text-xs text-ink-soft">
           {longMonth(m.month)}

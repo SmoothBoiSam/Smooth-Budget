@@ -24,12 +24,12 @@ const total = (m: IncomeMonth) => m.paycheckCents + m.friendCents + m.otherCents
 export function IncomeCard({ s }: { s: IncomeSummary }) {
   const chart = s.months.some((m) => total(m) > 0)
   return (
-    <section aria-labelledby="income-h" className="mt-4 rounded-3xl neu p-5">
-      <h2 id="income-h" className="text-sm font-semibold">
-        Income this month
+    <section aria-labelledby="income-h" className="mt-6 px-1">
+      <h2 id="income-h" className="text-base font-bold">
+        This Month
       </h2>
       <p className="text-4xl font-bold tabular-nums tracking-tight">{formatCents(s.thisMonthCents)}</p>
-      {chart ? <IncomeChart months={s.months} /> : <p className="mt-2 text-xs text-ink-soft">No income seen yet. It shows here once your checking account syncs.</p>}
+      {chart ? <IncomeChart months={s.months} /> : <p className="mt-2 text-xs text-ink-soft">No income yet.</p>}
     </section>
   )
 }
@@ -55,7 +55,7 @@ function IncomeChart({ months }: { months: IncomeMonth[] }) {
   return (
     <figure className="mt-3">
       <figcaption className="flex min-h-4 items-baseline justify-between gap-3 text-xs text-ink-soft">
-        <span>The last year</span>
+        <span />
         <span className="tabular-nums" aria-live="polite">
           {h ? `${longMonth(h.month.slice(0, 7))}: ${formatCents(total(h))}` : ''}
         </span>
