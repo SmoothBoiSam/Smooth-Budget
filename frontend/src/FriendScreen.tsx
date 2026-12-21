@@ -101,13 +101,13 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
       {f && o && (
         <>
           <section aria-labelledby="account-h" className="mt-6 rounded-3xl neu p-4 text-sm">
-            <h2 id="account-h" className="font-semibold">
-              Their account
+            <h2 id="account-h" className="font-bold">
+              Their Account
             </h2>
             {f.linked ? (
               <>
                 <p className="mt-1 text-ink-soft">
-                  {f.name} has their own account, linked to yours{f.linkedSince ? ` since ${day(f.linkedSince)}` : ''}. Each of you keeps your own budget.
+                  Linked{f.linkedSince ? ` since ${day(f.linkedSince)}` : ''}.
                 </p>
                 <button type="button" onClick={() => setConfirm('unlink')} className={`${smallBtn} mt-3 text-danger`}>
                   Unlink
@@ -115,11 +115,11 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
               </>
             ) : link ? (
               <div className="mt-2 rounded-2xl neu-inset px-4 py-3">
-                <p>Send this link to {f.name}. It works once, until {day(link.expiresUtc)}.</p>
+                <p>Works once, until {day(link.expiresUtc)}.</p>
                 <p className="mt-2 break-all text-xs text-ink-soft">{link.url}</p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button type="button" onClick={() => void share()} className={smallBtnOn}>
-                    {copied ? 'Copied' : 'Share link'}
+                    {copied ? 'Copied' : 'Share Link'}
                   </button>
                   <button
                     type="button"
@@ -127,17 +127,14 @@ export default function FriendScreen({ id, onSignedOut }: { id: string; onSigned
                     onClick={() => void run(() => sharedApi.cancelInvite(fid)).then((ok) => ok && setLink(null))}
                     className={`${smallBtn} text-danger`}
                   >
-                    Cancel invite
+                    Cancel Invite
                   </button>
                 </div>
               </div>
             ) : (
               <>
-                <p className="mt-1 text-ink-soft">
-                  {f.name} doesn’t need an account. If they make one, link it so you can send each other requests; each of you keeps your own budget.
-                </p>
                 <button type="button" disabled={busy || !o.yourName} onClick={() => void makeInvite()} className={`${smallBtnOn} mt-3`}>
-                  {f.inviteExpiresUtc ? 'Make a new invite link' : 'Invite to link'}
+                  {f.inviteExpiresUtc ? 'Make a New Invite Link' : 'Invite to Link'}
                 </button>
                 {!o.yourName && (
                   <p className="mt-2 text-xs text-gold-ink">

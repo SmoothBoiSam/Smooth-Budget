@@ -14,7 +14,7 @@ The app opens on **Home**:
 - Inside an app, a round tasks button at the top right of its home page shows how many of that app's tasks are waiting; it opens them in a sheet, each a tap from where it's done.
 - A gear at the top opens **Settings** for the whole app.
 
-You pick the order of the app widgets, and hide the ones you don't use, in Settings → Home screen. Quests always shows first.
+You pick the order of the app widgets, and hide the ones you don't use, in Settings → Home Screen. Quests always shows first.
 
 There are no tab bars. Each app's home page ends in a row for each of its parts, and every page has a red pill at the top to go back up a level. When a page was opened from somewhere else (a task on Home, say), its pill goes back there instead, named for it. While something loads, three dots hold its place at the size it was last time, so nothing above or below it jumps.
 
@@ -138,7 +138,7 @@ Smooth Flights, with its own pages under `#/flights`, from your uploaded schedul
 - **My Trips:** your trips still to come, soonest first, with the pairing, dates and equipment; then your personal flights; then **Past Trips** (by month) and **Upload a Schedule**.
   - **Aircraft:** shown as 200, 550, 700 or 175. Each flight's type comes from its plane: once a tail number is assigned (usually close to the day), the app looks the tail up once in the FAA's public registry, which tells a 550 from a 700 (flight data can't). Until then, a trip uses the type you set on its page (tap **Aircraft**, offered only while none of its flights has a tail) or the month's **CSV**, which adds each flight's type to the text schedule without touching its times, credit or crew. The text export's CR7 isn't a type and is ignored, so a trip with nothing yet shows "—". A swapped plane shows on its own flight, and the trip lists both types.
   - **Personal flights:** add one by number and date (**Look it up** fills in the airports and times when flight data is on, or type them). For non-rev standby, add each option for the trip and mark the one you got on. It's followed live as a passenger (only while the month's flight data is under 80% used, so your work flights come first), shows in Days, and is never in pay or your work stats.
-- **Friends Trips:** everyone who shares "Your trips" with you, each in their own color, with a chip per friend when more than one shares. A Now card for each friend on a trip; their trips coming up below. A friend who also shares **Your flights** (flight numbers, cities and times; never pay, crew, hotels or notes) shows where they are: in the air and when they land, on a turn and their next flight, or on a layover and in which city. Their status comes from their own live flight data, so following them costs nothing. **Follow** sends a push when each of their flights lands.
+- **Friends Trips:** everyone who shares "Your Trips" with you, each in their own color, with a chip per friend when more than one shares. A Now card for each friend on a trip; their trips coming up below. A friend who also shares **Your Flights** (flight numbers, cities and times; never pay, crew, hotels or notes) shows where they are: in the air and when they land, on a turn and their next flight, or on a layover and in which city. Their status comes from their own live flight data, so following them costs nothing. **Follow** sends a push when each of their flights lands.
 - **Live pay:** once a flight has flown, the trip's pay follows it by the compensation rules: a leg pays the greater of its scheduled or actual block (a deadhead its scheduled block), a day the greatest of its legs, one hour for every two of actual duty, the 4:12 minimum day and its printed credit, and the trip the greater of its days and actual time away ÷ 4; per diem follows the actual time away and a cancelled leg keeps its credit. Pay never drops below the schedule's. The trip page says what changed, and Budget's payday forecast follows. (Entering holding is hidden for now.)
 - **Schedule:** import a month's SkedPlus+ schedule (the detailed text export, or the older CSV) and check its trips before confirming; past schedules by year, the newest open, each with its choices (reserve month, trips flown as overtime, dropped trips, paid entries), an updated upload and Remove. Your trips and the pay forecast come from these.
 - **Trips:** by month. Each trip's page has a map of its route (today's flights in blue, on top; the rest gray), then Credit, Pay (after taxes), Days and Aircraft, then the trip in the order it happens: the **Commute** out, each day (report first, each flight with its tail, aircraft and miles, the turn between two flights, or **Plane swap** when the next flight is on another plane, then release, duty and credit), each **Overnight** in its own card (the hotel, how long, and the van once you've typed it), and the **Commute Home** after the last flight. A 24+ hour overnight, which the schedule prints as a day at the hotel with a report and release for its pay, shows as one overnight that runs to the next report (its pay is unchanged). Then who you're flying with and the trip's pay, before and after taxes. After taxes uses the tax rates learned from your pay stubs, on what the trip adds to a typical check (per diem stays untaxed), or your flat net percent until you've added two stubs. Days opens trips here.
@@ -156,9 +156,9 @@ The gear on Home, for the whole app:
 - **People** are who you split costs and share with. They can have their own linked account or none, and each has a settle-up balance. A fixed contribution toward a bill, like part of the rent, is matched to their transfers.
   - With a linked person, a **Sharing** card turns on what you share: your trips (days with report and release times, never pay, crew or notes) and your calendar (your Days events, never the private ones). Nothing is shared until they accept, and what they share waits for your Accept or Decline; you can hide it again any time. Unlinking stops all of it. What others share shows in Days with their name.
 - **Appearance:** System, Light or Dark; the icons follow it, with charcoal outlines on light and white ones on dark.
-- **Home screen:** the order of Home's app widgets, and which ones show.
+- **Home Screen:** the order of Home's app widgets, and which ones show.
 - **Notifications** (Web Push), grouped by app: a switch for all of an app's, and one for each kind under it. Alerts about something that just happened come any time; reminders (paydays, due dates, the morning's care and tasks) wait for daytime. While you're on duty (report to release on a day you fly, with an hour's slack each side), only Flights' come through, and the rest wait until you're released.
-- Your account, and Sign out.
+- Your account, and Sign Out.
 
 ## Also
 
@@ -249,7 +249,7 @@ Re-importing an overlapping export is safe: rows already in the account are skip
 ### Connecting banks with Plaid
 
 1. Put your Plaid keys in `.env`: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `PLAID_ENV=sandbox`, and a `PLAID_TOKEN_KEY` (see `.env.example` for the one-line command that generates it).
-2. Open **Budget → Accounts → Bank connections**:
+2. Open **Budget → Accounts → Bank Connections**:
    - **Connect a bank** opens Plaid Link. In sandbox, sign in with Plaid's test login `user_good` / `pass_good`.
    - **Add Plaid's sandbox test bank (dev only)** links Plaid's test bank without the Link screen.
 3. Choose, for each account at the bank, **Import as a new account**, **Same as …** (pick the account you already imported CSVs into, so nothing is counted twice), or **Don't import**.

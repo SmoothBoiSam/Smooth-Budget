@@ -151,7 +151,7 @@ export default function FriendsScreen({ onSignedOut }: { onSignedOut: () => void
             </label>
           </form>
 
-          <p className="mt-4 px-1 text-xs text-ink-soft">Never your balances, accounts or spending.</p>
+          <p className="mt-4 px-1 text-xs text-ink-soft">Linked people never see your balances, accounts or spending.</p>
         </>
       )}
     </Page>

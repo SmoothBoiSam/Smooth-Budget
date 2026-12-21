@@ -50,10 +50,10 @@ export default function FriendSharing({ friendId, name, onChanged, onSignedOut }
 
   return (
     <section aria-labelledby="sharing-h" className="mt-6 rounded-3xl neu p-4 text-sm">
-      <h2 id="sharing-h" className="font-semibold">
+      <h2 id="sharing-h" className="font-bold">
         Sharing
       </h2>
-      <p className="mt-1 text-ink-soft">Nothing is shared until you turn it on and {name} accepts. Money requests work as before.</p>
+      <p className="mt-1 text-ink-soft">Nothing is shared until {name} accepts.</p>
       {error && <ErrorNotice message={error} />}
 
       <ul className="mt-3 space-y-3">

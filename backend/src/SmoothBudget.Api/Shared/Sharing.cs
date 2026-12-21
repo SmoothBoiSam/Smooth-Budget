@@ -38,9 +38,9 @@ public sealed class SharingService(AppDbContext db, TimeProvider clock)
     /// </summary>
     public static readonly IReadOnlyList<ShareableApp> Apps =
     [
-        new("flights", "Your trips", "Your trip days, with report and release times. Never pay, crew or notes.", "their trips"),
-        new("flightslive", "Your flights", "Your flight numbers, cities and times, so they can follow your flights live. Never pay, crew, hotels or notes.", "their flights"),
-        new("days", "Your calendar", "Your events in Days, with their times and places. Never the ones you mark private.", "their calendar"),
+        new("flights", "Your Trips", "Your trip days, with report and release times. Never pay, crew or notes.", "their trips"),
+        new("flightslive", "Your Flights", "Your flight numbers, cities and times, so they can follow your flights live. Never pay, crew, hotels or notes.", "their flights"),
+        new("days", "Your Calendar", "Your events in Days, with their times and places. Never the ones you mark private.", "their calendar"),
     ];
 
     public static ShareableApp? Find(string app) => Apps.FirstOrDefault(a => a.App == app);

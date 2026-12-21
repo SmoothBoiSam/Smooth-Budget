@@ -75,15 +75,13 @@ export default function FriendMoney({ friendId, who, reloadKey, onSignedOut }: {
 
       {o && (
         <>
-          <section aria-labelledby="fixed-h" className="mt-5">
-            <h2 id="fixed-h" className="px-1 text-sm font-semibold text-ink-soft">
-              Fixed contributions
+          <section aria-labelledby="fixed-h" className="mt-8">
+            <h2 id="fixed-h" className="px-1 text-base font-bold">
+              Fixed Contributions
             </h2>
-            <p className="px-1 text-xs text-ink-faint">What {who} sends each month toward a bill.</p>
             {o.contributions.length === 0 ? (
               <button type="button" onClick={() => setEditing(null)} className="mt-2 w-full rounded-2xl neu px-4 py-3 text-left text-sm">
-                <span className="font-medium">+ Add one</span>
-                <span className="block text-xs text-ink-soft">For example, $800 a month toward Rent.</span>
+                <span className="font-medium">+ Add One</span>
               </button>
             ) : (
               <ul className="mt-2 space-y-3">
@@ -106,16 +104,13 @@ export default function FriendMoney({ friendId, who, reloadKey, onSignedOut }: {
             )}
             {o.contributions.length > 0 && (
               <button type="button" onClick={() => setEditing(null)} className={`${smallBtn} mt-3 text-accent`}>
-                Add another
+                Add Another
               </button>
             )}
             {/* Sent early (DECISIONS.md 166): when she's paid before you, this month's money can land before the month starts. */}
             {o.earlyCandidates.length > 0 && (
               <div className="mt-3 rounded-2xl neu-inset px-4 py-3 text-sm text-ink">
                 <p className="font-medium">Did {who} send this month’s early?</p>
-                <p className="mt-0.5 text-xs">
-                  Money from just before this month started can count toward it.
-                </p>
                 <ul className="mt-2 space-y-1.5">
                   {o.earlyCandidates.map((d) => (
                     <li key={d.id}>
@@ -146,8 +141,8 @@ export default function FriendMoney({ friendId, who, reloadKey, onSignedOut }: {
           </section>
 
           {o.recent.length > 0 && (
-            <section aria-labelledby="recent-h" className="mt-6">
-              <h2 id="recent-h" className="px-1 text-sm font-semibold text-ink-soft">
+            <section aria-labelledby="recent-h" className="mt-8">
+              <h2 id="recent-h" className="px-1 text-base font-bold">
                 Recent
               </h2>
               <ul className="mt-2 divide-y divide-ink/[0.07] overflow-hidden rounded-2xl neu text-sm">
@@ -249,7 +244,7 @@ function ContributionSheet({
     <div className="fixed inset-0 z-20 flex items-end justify-center bg-slate-900/40" onClick={onClose}>
       <form role="dialog" aria-modal="true" aria-labelledby="contrib-h" onSubmit={submit} onClick={(e) => e.stopPropagation()} className={sheetCls}>
         <h2 id="contrib-h" className="text-lg font-semibold">
-          {existing ? 'Fixed contribution' : `Add what ${who} sends`}
+          {existing ? 'Fixed Contribution' : `Add What ${who} Sends`}
         </h2>
         <label className="mt-4 block">
           <span className="text-sm font-medium text-ink-soft">Toward</span>
@@ -269,12 +264,11 @@ function ContributionSheet({
           </div>
         </label>
         <fieldset className="mt-4">
-          <legend className="text-sm font-medium text-ink-soft">Usually arrives between</legend>
+          <legend className="text-sm font-medium text-ink-soft">Usually arrives between days</legend>
           <div className="mt-1 grid grid-cols-2 gap-3">
             <input aria-label="From day" value={from} onChange={(e) => setFrom(e.target.value)} inputMode="numeric" className={inputCls} />
             <input aria-label="To day" value={to} onChange={(e) => setTo(e.target.value)} inputMode="numeric" className={inputCls} />
           </div>
-          <p className="mt-1 text-xs text-ink-soft">The largest transfer from {who} in these days counts.</p>
         </fieldset>
         {err && (
           <p role="alert" className="mt-4 rounded-2xl neu-inset px-4 py-3 text-sm text-danger">
