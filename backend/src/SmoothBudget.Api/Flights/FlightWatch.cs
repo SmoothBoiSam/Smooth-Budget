@@ -241,9 +241,11 @@ public sealed class FlightWatchService(
         if (w.Cancelled || w.ActualInUtc is not null) return null;
         if (w.ActualOutUtc is not null)
         {
-            // In the air: once after it's due in, for the times as flown.
+            // Left the gate: every 15 minutes until it takes off (the free feed brings that sooner when it sees it), then
+            // once after it's due in, for the times as flown.
             var due = (w.EstimatedInUtc ?? w.ScheduledInUtc ?? dep.AddHours(3)).AddMinutes(10);
             if (now > due.AddHours(6)) return null;
+            if (w.ActualOffUtc is null && now < w.ActualOutUtc.Value.AddHours(2)) return Min(now.AddMinutes(15), due);
             return due > now ? due : now.AddMinutes(30);
         }
         var until = dep - now;
@@ -317,8 +319,10 @@ public sealed class FlightWatchService(
         w.Cancelled = f.Cancelled;
         w.OriginZone = f.Origin?.Timezone ?? w.OriginZone;
         w.DestinationZone = f.Destination?.Timezone ?? w.DestinationZone;
+        // Takeoff and landing the free feed saw (L13) stand until the service has its own.
         (w.ScheduledOutUtc, w.EstimatedOutUtc, w.ActualOutUtc, w.ActualOffUtc, w.ActualOnUtc, w.ScheduledInUtc, w.EstimatedInUtc, w.ActualInUtc) =
-            (U(f.ScheduledOut), U(f.EstimatedOut), U(f.ActualOut), U(f.ActualOff), U(f.ActualOn), U(f.ScheduledIn), U(f.EstimatedIn), U(f.ActualIn));
+            (U(f.ScheduledOut), U(f.EstimatedOut), U(f.ActualOut), U(f.ActualOff) ?? (f.ActualOut is null ? null : w.ActualOffUtc),
+             U(f.ActualOn) ?? (f.ActualOut is null ? null : w.ActualOnUtc), U(f.ScheduledIn), U(f.EstimatedIn), U(f.ActualIn));
         (w.EstimatedOffUtc, w.EstimatedOnUtc) = (U(f.EstimatedOff), U(f.EstimatedOn));
         // Gates (L13): kept as last known, since a later answer can leave one out.
         static string? G(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim().Length > 12 ? s.Trim()[..12] : s.Trim();

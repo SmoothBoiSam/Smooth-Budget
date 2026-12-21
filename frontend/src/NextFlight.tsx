@@ -4,14 +4,14 @@ import { ApiError, flightsApi, type Briefing, type CommutePlan, type LegLive, ty
 import { typeName } from './aircraft'
 import { shortDay } from './days'
 import { CommuteLine } from './Commute'
-import { LiveBadge, PhaseCard, ServiceCard, TurbulenceCard, WeatherCard, WeatherLayerToggles, type LayerState } from './FlightLive'
-import { clock, useSaveBriefings } from './legPhases'
-import FlightsMap, { type MapLine, type MapPin, type MapPlane, type MapWeather, type Spot } from './FlightsMap'
+import { LiveBadge, PhaseCard, ServiceCard, WeatherCard } from './FlightLive'
+import { clock, liveFlight, useLiveResume, useNow, usePlanePosition, useSaveBriefings } from './legPhases'
+import FlightsMap, { type MapLine, type MapPin, type MapPlane, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK } from './nav'
 import { RideCard } from './AltitudeGraph'
-import { saved, useOnline, useResume } from './offline'
+import { saved, useOnline } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Field } from './PetsParts'
 import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, sheetCls, smallBtn, smallBtnOn } from './ui'
@@ -34,11 +34,11 @@ function useFail(onSignedOut: () => void, setError: (s: string) => void) {
 }
 
 /** Where the flight is, in a few words. */
-function phaseText(l: LegLive) {
+function phaseText(l: LegLive, airborne = false) {
   if (l.cancelled) return { text: 'Cancelled', tone: 'danger' as const }
   if (l.phase === 'in') return { text: `In at ${l.actualIn}`, tone: 'good' as const }
   if (l.phase === 'landed') return { text: 'Landed', tone: 'good' as const }
-  if (l.phase === 'air') return { text: 'In the air', tone: 'good' as const }
+  if (l.phase === 'air' || airborne) return { text: 'In the air', tone: 'good' as const }
   if (l.phase === 'out') return { text: 'Left the gate', tone: 'good' as const }
   if (l.delayMinutes != null && l.delayMinutes >= 5) return { text: `${l.delayMinutes} min late`, tone: 'todo' as const }
   return { text: 'On time', tone: undefined }
@@ -128,42 +128,6 @@ function glide(p: PlanePosition, nowMs: number): Spot {
   const lat = p.lat + (nm * Math.cos(rad)) / 60
   const lon = p.lon + (nm * Math.sin(rad)) / (60 * Math.cos((p.lat * Math.PI) / 180))
   return { lat, lon }
-}
-
-/**
- * Holding (L13): unscheduled ground time over 30 minutes with passengers on board pays a flat rate by the minute, and
- * flight data can't tell when passengers are on board, so you enter it.
- */
-function HoldingCard({ leg, onSaved, onError }: { leg: LegLive; onSaved: () => void; onError: (e: unknown) => void }) {
-  const [value, setValue] = useState(leg.holdingMinutes ? String(leg.holdingMinutes) : '')
-  const [busy, setBusy] = useState(false)
-  async function save(e: FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    try {
-      const n = Number(value.replace(/\D/g, '')) || 0
-      await flightsApi.setHolding(leg.id, n > 0 ? n : null)
-      onSaved()
-    } catch (err) {
-      onError(err)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Card title="Holding">
-      <form onSubmit={(e) => void save(e)} className="px-5 pb-4">
-        <p className="text-xs text-ink-soft">Ground time over 30 minutes with passengers on board, past the first 30. It's paid at $15 an hour and adds to this trip's pay.</p>
-        <div className="mt-2 flex items-center gap-2">
-          <input inputMode="numeric" aria-label="Holding minutes" placeholder="0" value={value} onChange={(e) => setValue(e.target.value)} className={`${fieldCls} w-24`} />
-          <span className="text-sm text-ink-soft">min</span>
-          <Button type="submit" disabled={busy}>
-            Save
-          </Button>
-        </div>
-      </form>
-    </Card>
-  )
 }
 
 function TimesCard({ l }: { l: LegLive }) {
@@ -319,10 +283,8 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const [brief, setBrief] = useState<Briefing | null>(() => saved.briefing(id))
   const [live, setLive] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [pos, setPos] = useState<PlanePosition | null>(null)
-  const [now, setNow] = useState(() => Date.now())
+  const now = useNow(1_000)
   const [editTail, setEditTail] = useState(false)
-  const [layers, setLayers] = useState<LayerState>({ radar: true, areas: true, reports: true })
   const online = useOnline()
   const fail = useFail(onSignedOut, setError)
   const load = useCallback(
@@ -354,31 +316,18 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
     const t = window.setInterval(() => document.visibilityState === 'visible' && navigator.onLine && void load(), flying ? 60_000 : 120_000)
     return () => window.clearInterval(t)
   }, [load, flying, online])
-  useResume(load)
-  useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 5_000)
-    return () => window.clearInterval(tick)
-  }, [])
+  // Back in front however briefly: the briefing again, and the plane (its hook asks on its own), so the page agrees.
+  useLiveResume(load)
 
-  // The plane on the map: while yours is flying, or while the plane coming in for it is.
-  const track = !!l && !l.cancelled && (flying || (l.phase === 'before' && !!l.inbound?.left && !l.inbound.landed))
+  // The plane: while yours is flying, or while the plane coming in for it is. Every 30 seconds, shared with the Now section.
+  const track = !!l && !l.cancelled && (flying || l.phase === 'landed' || (l.phase === 'before' && !!l.inbound?.left && !l.inbound.landed))
+  const pos = usePlanePosition(id, track)
+  // The feed saw a takeoff or landing before the briefing did: the briefing again, for the new times.
+  const seenPhase = pos?.phase
+  const legPhase = l?.phase
   useEffect(() => {
-    if (!track) return
-    const ask = () => {
-      if (document.visibilityState !== 'visible') return
-      flightsApi
-        .position(id)
-        .then((p) => setPos(p ?? null))
-        .catch(() => undefined)
-    }
-    ask()
-    const every = window.setInterval(ask, 60_000)
-    const tick = window.setInterval(() => setNow(Date.now()), 2_000)
-    return () => {
-      window.clearInterval(every)
-      window.clearInterval(tick)
-    }
-  }, [track, id])
+    if (seenPhase && legPhase && seenPhase !== legPhase) void load()
+  }, [seenPhase, legPhase, load])
 
   if (!brief || !data || !l)
     return (
@@ -390,6 +339,8 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       </Page>
     )
 
+  // One picture of the flight (DECISIONS.md 440): the map, the phase card and the ride graph all read it.
+  const f = liveFlight(l, brief.timing, saved.sync(l.id), pos, now, brief.profile?.cruiseFeet)
   const from = spotOf(data.from)
   const to = spotOf(data.to)
   const inboundFrom = spotOf(data.inboundFrom)
@@ -397,28 +348,18 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const pins: MapPin[] = []
   const wxAt = (code: string) => brief.weather?.airports.find((a) => a.airport === code)?.now
   if (inboundFrom && from && l.phase === 'before') {
-    lines.push({ from: inboundFrom, to: from })
+    lines.push({ from: inboundFrom, to: from, kind: 'plan' })
     pins.push({ at: inboundFrom, label: data.inboundFrom!.code, kind: 'airport', title: `${data.inboundFrom!.code}: where your plane is coming from` })
   }
-  if (from && to) lines.push({ from, to, highlight: true })
+  // The flight plan, dotted gray; the trail it has flown, blue; the plane where it is now.
+  if (from && to) lines.push({ from, to, kind: 'plan' })
   if (from) pins.push({ at: from, label: l.origin, kind: 'airport', title: wxAt(l.origin) ? `${l.origin}: ${wxAt(l.origin)}` : undefined })
   if (to) pins.push({ at: to, label: l.destination, kind: 'airport', title: wxAt(l.destination) ? `${l.destination}: ${wxAt(l.destination)}` : undefined })
-  const shown = track && pos ? pos : null
-  const plane: MapPlane | null = shown ? { at: glide(shown, now), track: shown.track, label: `${l.tail ?? 'Your plane'} on the map` } : null
-  // Live weather on the map while online; offline the saved briefing has it as text.
-  const w = brief.weather
-  const mapWeather: MapWeather | null =
-    w && live
-      ? {
-          radar: layers.radar,
-          showAreas: layers.areas,
-          showReports: layers.reports,
-          areas: w.areas.map((a) => ({ area: a.area, rating: a.rating, text: a.text })),
-          reports: w.reports.map((r) => ({ lat: r.lat, lon: r.lon, rating: r.rating, text: r.raw })),
-        }
-      : null
-  const p = phaseText(l)
-  const seen = shown ? Math.max(0, Math.round((now - Date.parse(shown.seenUtc)) / 1000)) : 0
+  const trail: Spot[] = (pos?.trail ?? []).map((p) => ({ lat: p.lat, lon: p.lon }))
+  const plane: MapPlane | null = pos ? { at: glide(pos, now), track: pos.track, label: `${l.tail ?? 'Your plane'} on the map` } : null
+  if (plane && trail.length > 0 && f.airborne) trail.push(plane.at)
+  const p = phaseText(l, f.airborne)
+  const seen = pos ? Math.max(0, Math.round((now - Date.parse(pos.seenUtc)) / 1000)) : 0
 
   return (
     <Page>
@@ -430,21 +371,20 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
         {l.wifi === false && <span className="text-[11px] text-ink-soft">Saved on this phone for the flight.</span>}
       </div>
       <div className="mt-3">
-        <FlightsMap lines={lines} pins={pins} plane={plane} weather={mapWeather} height={260} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
-        {mapWeather && <WeatherLayerToggles value={layers} onChange={setLayers} />}
-        {shown ? (
+        <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar={live && online} height={260} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
+        {pos ? (
           <p className="mt-2 px-1 text-xs text-ink-soft">
             <span className="font-semibold text-ink">{l.tail}</span>
-            {shown.onGround ? ' on the ground' : shown.altitudeFeet ? ` at ${shown.altitudeFeet.toLocaleString()} ft` : ''}
-            {shown.speedKnots && !shown.onGround ? ` · ${shown.speedKnots} kt` : ''} · seen {seen < 60 ? `${seen} s` : `${Math.round(seen / 60)} min`} ago
-            {shown.source === 'feed' ? ' · free public feed' : ' · flight-data service'}
+            {pos.onGround ? ' on the ground' : pos.altitudeFeet ? ` at ${pos.altitudeFeet.toLocaleString()} ft` : ''}
+            {pos.speedKnots && !pos.onGround ? ` · ${pos.speedKnots} kt` : ''} · {pos.source === 'trail' ? 'last seen' : 'seen'} {seen < 60 ? `${seen} s` : `${Math.round(seen / 60)} min`} ago
+            {pos.source === 'feed' ? ' · free public feed' : pos.source === 'service' ? ' · flight-data service' : ''}
           </p>
         ) : track && live ? (
           <p className="mt-2 px-1 text-xs text-ink-soft">Looking for the plane… It shows here once a receiver picks it up.</p>
         ) : null}
       </div>
 
-      <Card>
+      <Card title="Aircraft">
         <div className="flex items-start justify-between gap-3 px-5 pt-4">
           <span>
             <span className="block text-2xl font-bold tracking-wide">{l.tail ?? 'Tail not known yet'}</span>
@@ -465,7 +405,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
         </div>
         <div className="px-5 pb-4">
           <InboundLine leg={l} />
-          {l.times.onKind === 'expected' && l.times.on && flying && (
+          {l.times.onKind && l.times.on && f.along != null && (
             <span className="mt-1 block text-xs">
               <span className="text-ink-soft">Expected landing: </span>
               <span className="font-semibold">{clock(Date.parse(l.times.on))}</span>
@@ -475,13 +415,18 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
         </div>
       </Card>
 
-      <PhaseCard key={l.id} leg={l} timing={brief.timing} plan={brief.service} now={now} live={live && online} />
+      <PhaseCard key={l.id} leg={l} timing={brief.timing} plan={brief.service} now={now} live={live && online} pos={pos} cruiseFeet={brief.profile?.cruiseFeet ?? null} />
+
+      {brief.profile && (
+        <RideCard
+          profile={brief.profile}
+          timing={brief.timing}
+          plan={l.deadhead ? null : brief.service}
+          live={f.along != null ? { along: f.along, feet: f.feet, track: pos?.trail?.map((t) => ({ utc: t.utc, feet: t.feet })) } : null}
+        />
+      )}
 
       <TimesCard l={l} />
-      {!l.deadhead && !l.cancelled && l.phase !== 'before' && <HoldingCard key={l.id} leg={l} onSaved={() => void load()} onError={fail} />}
-
-      {brief.profile && <RideCard profile={brief.profile} timing={brief.timing} plan={l.deadhead ? null : brief.service} />}
-      {w && <TurbulenceCard weather={w} now={now} />}
 
       <ServiceCard leg={l} plan={brief.service} onChanged={() => void load()} onError={fail} />
 
@@ -497,7 +442,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
         />
       )}
 
-      {w && <WeatherCard weather={w} conditions={data.conditions} now={now} />}
+      {brief.weather && <WeatherCard weather={brief.weather} conditions={data.conditions} now={now} />}
 
       {data.later.length > 0 && (
         <Card title="Your next legs">

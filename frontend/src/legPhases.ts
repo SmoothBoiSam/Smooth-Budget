@@ -1,7 +1,7 @@
 // The live flight (Smooth Life plan 5.4, L8; DECISIONS.md 413–414): the phase timers worked out from the leg's times, and
 // the briefings the phone keeps so the flight's screen works without wifi.
-import { useEffect } from 'react'
-import { flightsApi, type LegLive, type NextFlight, type Timing } from './api'
+import { useEffect, useState } from 'react'
+import { flightsApi, type LegLive, type NextFlight, type PlanePosition, type Timing } from './api'
 import { saved, type PhaseSync } from './offline'
 
 export type PhaseId = 'boarding' | 'doors' | 'taxiOut' | 'climb' | 'service' | 'descent' | 'taxiIn'
@@ -88,33 +88,222 @@ export function useSaveBriefings(next: NextFlight | null) {
   }, [ids])
 }
 
-/** The flight's phase in the eight steps flight attendants use, from the timers and, when it's known, the altitude. */
-export type FlightStep = 'taxiOut' | 'takeoff' | 'climbLow' | 'climbHigh' | 'cruise' | 'descent' | 'landing' | 'taxiIn'
-export const STEP_TEXT: Record<FlightStep, string> = {
-  taxiOut: 'Taxi out',
-  takeoff: 'Takeoff',
-  climbLow: 'Climb out · below 10,000',
-  climbHigh: 'Climb out · above 10,000',
-  cruise: 'Cruise',
-  descent: 'Descent',
-  landing: 'Landing',
-  taxiIn: 'Taxi in',
-}
-export function flightStep(l: LegLive, t: Timing, altitude: number | null, now: number): FlightStep | 'before' | 'in' {
-  if (l.phase === 'in') return 'in'
-  const ph = phasesOf(l, t, saved.sync(l.id))
-  const at = (id: string) => ph.find((p) => p.id === id)!
-  const taxi = at('taxiOut')
-  const climb = at('climb')
-  const cruise = at('service')
-  const descent = at('descent')
-  const taxiIn = at('taxiIn')
-  if (l.phase === 'before' && now < taxi.start) return 'before'
-  if (l.phase === 'landed' || now >= taxiIn.start) return 'taxiIn'
-  if (l.phase === 'out' || now < climb.start) return 'taxiOut'
-  if (now < climb.start + MIN) return 'takeoff'
-  if (now < climb.end) return altitude != null ? (altitude < 10_000 ? 'climbLow' : 'climbHigh') : now < climb.start + 6 * MIN ? 'climbLow' : 'climbHigh'
-  if (now < cruise.end) return 'cruise'
-  return now < descent.end - 4 * MIN ? 'descent' : 'landing'
+// ---------------------------------------------------------------- the live flight, one picture (L13, DECISIONS.md 440)
+
+/**
+ * The flight's steps, from boarding to the gate: the eight flight attendants use in the air, with boarding and doors
+ * before. Each also names the phase whose suggestion it shows from your service rules.
+ */
+export type StepId = 'boarding' | 'doors' | 'taxiOut' | 'takeoff' | 'climbLow' | 'climbHigh' | 'cruise' | 'descent' | 'landing' | 'taxiIn'
+export const STEP: Record<StepId, { title: string; phase: PhaseId }> = {
+  boarding: { title: 'Boarding', phase: 'boarding' },
+  doors: { title: 'Doors closed', phase: 'doors' },
+  taxiOut: { title: 'Taxi out', phase: 'taxiOut' },
+  takeoff: { title: 'Takeoff', phase: 'climb' },
+  climbLow: { title: 'Climb out · below 10,000', phase: 'climb' },
+  climbHigh: { title: 'Climb out · above 10,000', phase: 'climb' },
+  cruise: { title: 'Cruise', phase: 'service' },
+  descent: { title: 'Descent', phase: 'descent' },
+  landing: { title: 'Landing', phase: 'descent' },
+  taxiIn: { title: 'Taxi in', phase: 'taxiIn' },
 }
 
+export type LiveFlight = {
+  /** Where the flight is now; before boarding, or done at the gate. */
+  step: StepId | 'before' | 'done'
+  /** The next step and about when it starts, from the live altitude and climb when there are some, else the timers. */
+  next: { title: string; at: number } | null
+  phases: Phase[]
+  /** How high it is now, from the plane or its trail, when that's known. */
+  feet: number | null
+  /** How far along from takeoff (0) to landing (1), while it flies. */
+  along: number | null
+  /** The plane is seen in the air right now. */
+  airborne: boolean
+}
+
+const FRESH_POS_MS = 3 * MIN
+const ORDER: LegLive['phase'][] = ['before', 'out', 'air', 'landed', 'in']
+/** Seen in the air: not marked on the ground, and faster than a taxi. */
+export const isAirborne = (p: PlanePosition | null, now: number) =>
+  !!p && p.source !== 'trail' && now - Date.parse(p.seenUtc) < FRESH_POS_MS && !p.onGround && (p.speedKnots ?? 0) > 70
+
+/**
+ * The live flight as one picture (L13): the step it's in, the next one and when, how high and how far along. The map, the
+ * phase card and the altitude graph all read this, so they move together. The plane's altitude and climb, when the feed
+ * has them, decide the step in the air; without them, the timers do.
+ */
+export function liveFlight(l: LegLive, t: Timing, sync: PhaseSync, pos: PlanePosition | null, now: number, cruiseFeet?: number | null): LiveFlight {
+  const phases = phasesOf(l, t, sync)
+  const P = (id: PhaseId) => phases.find((p) => p.id === id)!
+  const off = P('climb').start
+  const on = P('taxiIn').start
+  const gate = P('taxiIn').end
+  const descentAt = P('descent').start
+  // The server's latest phase: the position's when it's further along (it saw a takeoff or landing first).
+  const phase = pos?.phase && ORDER.indexOf(pos.phase) > ORDER.indexOf(l.phase) ? pos.phase : l.phase
+  // Only once this flight has left the gate: before that, the tail is flying the one before it.
+  const airborne = (phase === 'out' || phase === 'air') && isAirborne(pos, now)
+  const fresh = !!pos && pos.source !== 'trail' && now - Date.parse(pos.seenUtc) < FRESH_POS_MS
+  const trailFeet = pos?.trail?.length ? pos.trail[pos.trail.length - 1].feet : null
+  const feet = airborne ? (pos!.altitudeFeet ?? trailFeet) : phase === 'air' ? (pos?.altitudeFeet ?? trailFeet) : null
+  const rate = airborne ? (pos!.climbFpm ?? null) : null
+  const inAir = airborne || phase === 'air'
+  const landed = phase === 'landed' || (fresh && !airborne && phase === 'air' && now > off + 5 * MIN)
+
+  let step: LiveFlight['step']
+  if (phase === 'in' || (!inAir && !landed && now >= gate && phase !== 'before' && phase !== 'out')) step = 'done'
+  else if (landed) step = 'taxiIn'
+  else if (inAir) {
+    const sinceOff = now - Math.min(off, now)
+    if (rate != null && rate < -300) step = now >= on - 4 * MIN || (feet != null && feet < 4000) ? 'landing' : 'descent'
+    else if (rate != null && rate > 300) step = sinceOff < 1.5 * MIN ? 'takeoff' : feet != null && feet < 10_000 ? 'climbLow' : 'climbHigh'
+    else if (rate != null) step = now >= descentAt ? 'descent' : feet != null && feet < 10_000 && sinceOff < 15 * MIN ? 'climbLow' : 'cruise'
+    // No climb rate: the timers, with the altitude for which side of 10,000.
+    else if (now < off + MIN) step = 'takeoff'
+    else if (now < P('climb').end) step = feet != null ? (feet < 10_000 ? 'climbLow' : 'climbHigh') : now < off + 6 * MIN ? 'climbLow' : 'climbHigh'
+    else if (now < descentAt) step = 'cruise'
+    else step = now >= on - 4 * MIN ? 'landing' : 'descent'
+  } else if (phase === 'out' || (now >= P('taxiOut').start && now < off)) step = 'taxiOut'
+  else if (now >= P('doors').start && now < P('doors').end) step = 'doors'
+  else if (now >= P('boarding').start && now < P('boarding').end) step = 'boarding'
+  else if (now < P('boarding').start) step = 'before'
+  else step = now >= gate ? 'done' : 'taxiOut'
+
+  const after = (ms: number) => Math.max(now, ms)
+  const climbTo = (target: number, fallback: number) => (rate != null && rate > 300 && feet != null && target > feet ? now + ((target - feet) / rate) * MIN : fallback)
+  const nextOf = (): LiveFlight['next'] => {
+    switch (step) {
+      case 'before':
+        return { title: 'Boarding', at: P('boarding').start }
+      case 'boarding':
+        return { title: 'Doors closed', at: P('doors').start }
+      case 'doors':
+        return { title: 'Taxi out', at: P('taxiOut').start }
+      case 'taxiOut':
+        return { title: 'Takeoff', at: after(off) }
+      case 'takeoff':
+        return { title: STEP.climbLow.title, at: after(off + 1.5 * MIN) }
+      case 'climbLow':
+        return { title: STEP.climbHigh.title, at: after(climbTo(10_000, off + 6 * MIN)) }
+      case 'climbHigh':
+        return { title: 'Cruise', at: after(climbTo(cruiseFeet ?? 0, P('climb').end)) }
+      case 'cruise':
+        return { title: 'Descent', at: after(descentAt) }
+      case 'descent':
+        return { title: 'Landing', at: after(rate != null && rate < -300 && feet != null && feet > 4000 ? Math.min(now + ((feet - 4000) / -rate) * MIN, on - 4 * MIN) : on - 4 * MIN) }
+      case 'landing':
+        return { title: 'Taxi in', at: after(on) }
+      case 'taxiIn':
+        return { title: 'At the gate', at: after(gate) }
+      default:
+        return null
+    }
+  }
+  const along = inAir && !landed ? Math.max(0, Math.min(1, (now - off) / Math.max(MIN, on - off))) : null
+  return { step, next: nextOf(), phases, feet, along, airborne }
+}
+
+// ---------------------------------------------------------------- the plane's position, shared
+
+type PosEntry = { pos: PlanePosition | null; listeners: Set<(p: PlanePosition | null) => void>; timer: number | null; asked: number }
+const positions = new Map<string, PosEntry>()
+const POS_EVERY_MS = 30_000
+
+function askPosition(id: string) {
+  const e = positions.get(id)
+  if (!e || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return
+  if (Date.now() - e.asked < 5_000) return
+  e.asked = Date.now()
+  flightsApi
+    .position(id)
+    .then((p) => {
+      e.pos = p ?? null
+      e.listeners.forEach((f) => f(e.pos))
+    })
+    .catch(() => undefined)
+}
+
+if (typeof document !== 'undefined') {
+  // Back in front, or back online: every flight on screen asks at once, so nothing shows where the plane was minutes ago.
+  const again = () => document.visibilityState === 'visible' && positions.forEach((_, id) => askPosition(id))
+  document.addEventListener('visibilitychange', again)
+  window.addEventListener('pageshow', again)
+  window.addEventListener('online', again)
+}
+
+/**
+ * The plane's position, asked every 30 seconds while the screen is in front and `on`, and at once when the app comes back.
+ * Every screen showing the same flight shares one answer.
+ */
+export function usePlanePosition(id: string | null, on: boolean) {
+  const [seen, setSeen] = useState<{ id: string | null; pos: PlanePosition | null }>({ id: null, pos: null })
+  useEffect(() => {
+    if (!id || !on) return
+    let e = positions.get(id)
+    if (!e) positions.set(id, (e = { pos: null, listeners: new Set(), timer: null, asked: 0 }))
+    const entry = e
+    const listen = (pos: PlanePosition | null) => setSeen({ id, pos })
+    entry.listeners.add(listen)
+    if (entry.timer === null) {
+      askPosition(id)
+      entry.timer = window.setInterval(() => askPosition(id), POS_EVERY_MS)
+    }
+    return () => {
+      entry.listeners.delete(listen)
+      if (entry.listeners.size === 0 && entry.timer !== null) {
+        window.clearInterval(entry.timer)
+        entry.timer = null
+      }
+    }
+  }, [id, on])
+  if (!on || !id) return null
+  return seen.id === id ? seen.pos : (positions.get(id)?.pos ?? null)
+}
+
+/** A countdown: "4:05" under an hour, "1:04:05" over. */
+export function countdown(ms: number) {
+  const t = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(t / 3600)
+  const m = Math.floor((t % 3600) / 60)
+  const sec = String(t % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/** The clock for a live screen: ticks every few seconds, and at once when the app comes back to the front. */
+export function useNow(everyMs: number) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const t = window.setInterval(tick, everyMs)
+    const back = () => document.visibilityState === 'visible' && tick()
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('pageshow', back)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('pageshow', back)
+    }
+  }, [everyMs])
+  return now
+}
+
+/** Runs `reload` each time the app comes back to the front or back online (for live screens, however short the time away). */
+export function useLiveResume(reload: () => void) {
+  useEffect(() => {
+    let last = 0
+    const go = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < 5_000) return
+      last = Date.now()
+      reload()
+    }
+    document.addEventListener('visibilitychange', go)
+    window.addEventListener('pageshow', go)
+    window.addEventListener('online', go)
+    return () => {
+      document.removeEventListener('visibilitychange', go)
+      window.removeEventListener('pageshow', go)
+      window.removeEventListener('online', go)
+    }
+  }, [reload])
+}

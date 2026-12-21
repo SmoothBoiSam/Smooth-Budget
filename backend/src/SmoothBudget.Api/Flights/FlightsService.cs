@@ -12,9 +12,12 @@ public sealed record AirportDto(string Code, double? Lat, double? Lon, string? C
 public sealed record LegDto(
     int Seq, string Flight, string Origin, string Destination, string Departure, string Arrival, int BlockMinutes, bool Deadhead,
     string? Tail, int? TurnMinutes, string? Aircraft, int? Miles, LegFlownDto? Flown = null);
-public sealed record OvernightRefDto(Guid Id, string Airport, string? City, string? Hotel, int? LayoverMinutes);
+/// <param name="Night">The night it starts; a 24+ hour overnight runs on to the next report (DECISIONS.md 439).</param>
+/// <param name="VanUtc">The van time you typed for it.</param>
+public sealed record OvernightRefDto(Guid Id, string Airport, string? City, string? Hotel, int? LayoverMinutes, DateOnly? Night = null, DateTime? VanUtc = null);
 public sealed record TripDayDto(
-    DateOnly Date, string Report, string Release, int DutyMinutes, int BlockMinutes, int CreditMinutes, IReadOnlyList<LegDto> Legs, OvernightRefDto? Overnight);
+    DateOnly Date, string Report, string Release, int DutyMinutes, int BlockMinutes, int CreditMinutes, IReadOnlyList<LegDto> Legs, OvernightRefDto? Overnight,
+    bool HotelDay = false);
 /// <param name="Review">Your review of them on this trip.</param>
 /// <param name="Past">Your latest review of them from an earlier trip (L6): "You flew with them in March".</param>
 public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether, CrewReviewDto? Review = null, CrewReviewDto? Past = null);
@@ -76,10 +79,32 @@ public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Droppe
     public DateOnly LastDay => Pairing.Days[^1].Date;
     public DateTime End => Pairing.Days[^1].Date.ToDateTime(Pairing.Days[^1].Release) is var e && e > Pairing.Start ? e : Pairing.End;
 
-    /// <summary>Each night away: the day's last arrival airport and the hotel printed after it (every day but the last).</summary>
-    public IEnumerable<(DateOnly Night, string Airport, string Hotel, int? Layover)> Nights =>
-        Pairing.Days.Take(Pairing.Days.Count - 1).Where(d => d.Legs.Count > 0)
-            .Select(d => (d.Date, d.Legs[^1].Destination.ToUpperInvariant(), d.Hotel ?? "", d.LayoverMinutes));
+    /// <summary>The days you work: a day at the hotel on a 24+ hour overnight is left out (DECISIONS.md 439).</summary>
+    public IReadOnlyList<DutyDay> Worked => Pairing.Days.Where(d => !d.IsHotelDay).ToList();
+
+    /// <summary>
+    /// Each overnight: the day's last arrival airport and the hotel printed after it (every worked day but the last). A 24+
+    /// hour overnight is one, from that release to the next report, with the hotel day's hotel when the first has none.
+    /// </summary>
+    public IEnumerable<(DateOnly Night, string Airport, string Hotel, int? Layover)> Nights
+    {
+        get
+        {
+            var days = Pairing.Days;
+            for (var i = 0; i < days.Count - 1; i++)
+            {
+                var d = days[i];
+                if (d.IsHotelDay || d.Legs.Count == 0) continue;
+                var (hotel, layover) = (d.Hotel ?? "", d.LayoverMinutes);
+                for (var j = i + 1; j < days.Count - 1 && days[j].IsHotelDay; j++)
+                {
+                    if (hotel.Length == 0) hotel = days[j].Hotel ?? "";
+                    layover = layover is { } l && days[j].LayoverMinutes is { } next ? l + days[j].DutyMinutes + next : null;
+                }
+                yield return (d.Date, d.Legs[^1].Destination.ToUpperInvariant(), hotel, layover);
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -243,7 +268,10 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         var now = await NowLocalAsync(householdId, ct);
         var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
         var flown = await FlownAsync(householdId, t.FirstDay, t.LastDay, ct);
-        var days = t.Pairing.Days.Select(d => Day(t, d, overnights, flown)).ToList();
+        // The van times you typed for its overnights (L13).
+        var vans = await db.VanTimes.AsNoTracking().Where(v => v.HouseholdId == householdId && v.Night >= t.FirstDay && v.Night <= t.LastDay)
+            .ToDictionaryAsync(v => v.Night, v => DateTime.SpecifyKind(v.VanUtc, DateTimeKind.Utc), ct);
+        var days = t.Pairing.Days.Select(d => Day(t, d, overnights, flown, vans)).ToList();
 
         var c = await pay.ContextAsync(householdId, ct);
         var overtime = c.Months.TryGetValue((year, month), out var m) && m.OvertimeKeys.Contains(key);
@@ -278,7 +306,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         });
     }
 
-    private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights, Dictionary<(DateOnly, string, string), LegFlownDto> flown)
+    private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights, Dictionary<(DateOnly, string, string), LegFlownDto> flown,
+        Dictionary<DateOnly, DateTime>? vans = null)
     {
         var legs = d.Legs.Select(l => new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
             l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.OwnType ? ServicePlanner.AircraftName(l.Aircraft) : null,
@@ -286,9 +315,10 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
             flown.GetValueOrDefault((d.Date, l.Flight, l.Origin.ToUpperInvariant())))).ToList();
         OvernightRefDto? night = null;
         if (t.Nights.FirstOrDefault(n => n.Night == d.Date) is { Airport: not null } n && overnights.TryGetValue((n.Airport, Cut(n.Hotel, 60)), out var o))
-            night = new OvernightRefDto(o.Id, n.Airport, Airports.Find(n.Airport)?.City, n.Hotel.Length > 0 ? n.Hotel : null, n.Layover);
+            night = new OvernightRefDto(o.Id, n.Airport, Airports.Find(n.Airport)?.City, n.Hotel.Length > 0 ? n.Hotel : null, n.Layover, n.Night,
+                vans is not null && vans.TryGetValue(n.Night, out var van) ? van : null);
         return new TripDayDto(d.Date, d.Report.ToString("HH:mm", CultureInfo.InvariantCulture), d.Release.ToString("HH:mm", CultureInfo.InvariantCulture),
-            d.DutyMinutes, d.BlockMinutes, d.CreditMinutes, legs, night);
+            d.DutyMinutes, d.BlockMinutes, d.CreditMinutes, legs, night, d.IsHotelDay);
     }
 
     // ---------------------------------------------------------------- crew (owner-only, DECISIONS.md 390)

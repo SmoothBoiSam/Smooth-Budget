@@ -18,7 +18,11 @@ public sealed class FlightDataOptions
 {
     public string? ApiKey { get; set; }
     public Uri BaseAddress { get; set; } = new("https://aeroapi.flightaware.com/aeroapi/");
-    public Uri LiveFeedAddress { get; set; } = new("https://api.airplanes.live/v2/");
+    /// <summary>
+    /// The free position feeds, asked in order, each a URL with {0} for the tail (DECISIONS.md 438): adsb.fi first, then
+    /// adsb.lol (which allows about 500 asks a day). airplanes.live needs a paid key since late 2026.
+    /// </summary>
+    public string[] LiveFeeds { get; set; } = ["https://opendata.adsb.fi/api/v2/registration/{0}", "https://api.adsb.lol/v2/reg/{0}"];
     public int MonthlyCapDollars { get; set; } = 15;
     /// <summary>The service's own limit (10 result sets a minute on its personal tier).</summary>
     public int PerMinute { get; set; } = 10;
@@ -203,13 +207,20 @@ public sealed class AeroApiClient(HttpClient http, FlightDataOptions options, Fl
 }
 
 /// <summary>Where a plane is: from the free feed or the paid service.</summary>
-public sealed record PlanePosition(double Lat, double Lon, int? AltitudeFeet, int? SpeedKnots, int? Track, DateTime SeenUtc, bool OnGround, string Source);
+/// <param name="ClimbFpm">Feet a minute, up or (below zero) down, when the feed has it.</param>
+public sealed record PlanePosition(double Lat, double Lon, int? AltitudeFeet, int? SpeedKnots, int? Track, DateTime SeenUtc, bool OnGround, string Source, int? ClimbFpm = null);
+/// <summary>A point on the flight's trail (L13): where and how high it was.</summary>
+public sealed record TrailPointDto(DateTime Utc, double Lat, double Lon, int Feet);
+/// <summary>The plane now, the trail it has flown, and the leg's phase after what the feed saw.</summary>
+public sealed record PositionDto(
+    double Lat, double Lon, int? AltitudeFeet, int? SpeedKnots, int? Track, DateTime SeenUtc, bool OnGround, string Source, int? ClimbFpm,
+    string Phase, IReadOnlyList<TrailPointDto> Trail);
 
 /// <summary>
-/// The free public feed of aircraft positions (non-commercial use, no key, about one request a second): asked by tail, at
-/// most once every 20 seconds per tail. Nothing but the tail is sent.
+/// The free public feeds of aircraft positions (non-commercial use, no key, about one request a second): asked by tail, at
+/// most once every 30 seconds per tail, the next feed when one doesn't see the plane. Nothing but the tail is sent.
 /// </summary>
-public sealed class LiveFeedClient(HttpClient http, TimeProvider clock, ILogger<LiveFeedClient> log)
+public sealed class LiveFeedClient(HttpClient http, FlightDataOptions options, TimeProvider clock, ILogger<LiveFeedClient> log)
 {
     private static readonly ConcurrentDictionary<string, (DateTime At, PlanePosition? Where)> Cache = new();
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
@@ -221,6 +232,8 @@ public sealed class LiveFeedClient(HttpClient http, TimeProvider clock, ILogger<
         [property: JsonPropertyName("alt_baro")] JsonElement? AltBaro,
         [property: JsonPropertyName("gs")] double? Gs,
         [property: JsonPropertyName("track")] double? Track,
+        [property: JsonPropertyName("baro_rate")] double? BaroRate,
+        [property: JsonPropertyName("geom_rate")] double? GeomRate,
         [property: JsonPropertyName("seen_pos")] double? SeenPos);
 
     private sealed record Answer([property: JsonPropertyName("ac")] IReadOnlyList<Aircraft>? Ac);
@@ -228,32 +241,44 @@ public sealed class LiveFeedClient(HttpClient http, TimeProvider clock, ILogger<
     public async Task<PlanePosition?> ByTailAsync(string tail, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        if (Cache.TryGetValue(tail, out var hit) && now - hit.At < TimeSpan.FromSeconds(20)) return hit.Where;
+        if (Cache.TryGetValue(tail, out var hit) && now - hit.At < TimeSpan.FromSeconds(30)) return hit.Where;
         await OneAtATime.WaitAsync(ct);
         try
         {
-            using var res = await http.GetAsync($"reg/{Uri.EscapeDataString(tail)}", ct);
             PlanePosition? where = null;
-            if (res.IsSuccessStatusCode && await res.Content.ReadFromJsonAsync<Answer>(ct) is { Ac: { } list }
-                && list.FirstOrDefault(a => a.Lat is not null && a.Lon is not null) is { } a)
-            {
-                var ground = a.AltBaro is { ValueKind: JsonValueKind.String };
-                int? alt = a.AltBaro is { ValueKind: JsonValueKind.Number } n ? n.GetInt32() : null;
-                where = new PlanePosition(a.Lat!.Value, a.Lon!.Value, alt, a.Gs is { } g ? (int)Math.Round(g) : null,
-                    a.Track is { } t ? (int)Math.Round(t) : null, now.AddSeconds(-(a.SeenPos ?? 0)), ground, "feed");
-            }
+            foreach (var feed in options.LiveFeeds)
+                if ((where = await AskAsync(string.Format(CultureInfo.InvariantCulture, feed, Uri.EscapeDataString(tail)), now, ct)) is not null) break;
             Cache[tail] = (now, where);
             return where;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested)
-        {
-            log.LogInformation("The live position feed didn't answer: {Error}", ex.GetType().Name);
-            Cache[tail] = (now, null);
-            return null;
         }
         finally
         {
             OneAtATime.Release();
+        }
+    }
+
+    private async Task<PlanePosition?> AskAsync(string url, DateTime now, CancellationToken ct)
+    {
+        try
+        {
+            using var res = await http.GetAsync(url, ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                log.LogInformation("A live position feed answered {Status}", (int)res.StatusCode);
+                return null;
+            }
+            if (await res.Content.ReadFromJsonAsync<Answer>(ct) is not { Ac: { } list } || list.FirstOrDefault(a => a.Lat is not null && a.Lon is not null) is not { } a)
+                return null;
+            var ground = a.AltBaro is { ValueKind: JsonValueKind.String };
+            int? alt = a.AltBaro is { ValueKind: JsonValueKind.Number } n ? (int)Math.Round(n.GetDouble()) : null;
+            var rate = a.BaroRate ?? a.GeomRate;
+            return new PlanePosition(a.Lat!.Value, a.Lon!.Value, alt, a.Gs is { } g ? (int)Math.Round(g) : null,
+                a.Track is { } t ? (int)Math.Round(t) : null, now.AddSeconds(-(a.SeenPos ?? 0)), ground, "feed", rate is { } r ? (int)Math.Round(r) : null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException && !ct.IsCancellationRequested)
+        {
+            log.LogInformation("A live position feed didn't answer: {Error}", ex.GetType().Name);
+            return null;
         }
     }
 }

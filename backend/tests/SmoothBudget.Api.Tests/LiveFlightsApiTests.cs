@@ -203,7 +203,7 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         app.LiveFeed.Rules["reg/N100AA"] = """{"ac":[{"r":"N100AA","lat":39.3,"lon":-104.7,"alt_baro":17000,"gs":310.4,"track":176.2,"seen_pos":2.0}],"now":0,"total":1}""";
         var feed = (await c.GetFromJsonAsync<PlanePosition>($"/api/flights/legs/{leg.Id}/position", Json))!;
         Assert.Equal(("feed", 39.3, 17000, 310, false), (feed.Source, feed.Lat, feed.AltitudeFeet, feed.SpeedKnots, feed.OnGround));
-        Assert.Equal(0, app.FlightData.Count("/position"));
+        Assert.Equal(0, app.FlightData.Count("TST1101-1/position"));
 
         // The feed can't see it (and asks again only after 20 seconds): the service's position, in hundreds of feet.
         app.LiveFeed.Rules["reg/N100AA"] = """{"ac":[],"now":0,"total":0}""";
@@ -215,6 +215,48 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 4, 20, 22, 0, TimeSpan.Zero));
         await c.GetFromJsonAsync<PlanePosition>($"/api/flights/legs/{leg.Id}/position", Json);
         Assert.Equal(1, app.FlightData.Count("TST1101-1/position"));
+    }
+
+    [Fact]
+    public async Task The_feed_seeing_the_plane_take_off_and_land_moves_the_phase_and_keeps_a_trail()
+    {
+        // Left the gate at 20:01Z, and the service doesn't have the takeoff yet.
+        var (c, household, _) = await UserAsync(new DateTimeOffset(2027, 2, 4, 20, 5, 0, TimeSpan.Zero));
+        app.FlightData.Rules["flights/TST1101?"] = Flights(Flight("TST1101", "TST1101-7", Den, Cos, "2027-02-04T20:00:00Z", "2027-02-04T20:50:00Z", "N300CC",
+            actualOut: "2027-02-04T20:01:00Z"));
+        await RunAsync(household);
+        var leg = (await NextAsync(c))!.Leg!;
+        Assert.Equal("out", leg.Phase);
+
+        // The feed sees it climbing: in the air now, with the first point of its trail, and the service is due at once.
+        app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 4, 20, 16, 0, TimeSpan.Zero));
+        app.LiveFeed.Rules["reg/N300CC"] = """{"ac":[{"r":"N300CC","lat":39.5,"lon":-104.8,"alt_baro":9000,"gs":250.0,"track":170.0,"baro_rate":2100,"seen_pos":1.0}]}""";
+        var up = (await c.GetFromJsonAsync<PositionDto>($"/api/flights/legs/{leg.Id}/position", Json))!;
+        Assert.Equal(("air", 2100, 1), (up.Phase, up.ClimbFpm, up.Trail.Count));
+        Assert.Equal("air", (await NextAsync(c))!.Leg!.Phase);
+        using (var scope = app.Services.CreateScope())
+        {
+            var w = await scope.ServiceProvider.GetRequiredService<AppDbContext>().LegWatches.AsNoTracking().SingleAsync(x => x.Id == leg.Id);
+            Assert.True(w.NextCheckUtc <= new DateTime(2027, 2, 4, 20, 16, 0, DateTimeKind.Utc));
+        }
+        // The service still has no takeoff on its next check: the one the feed saw stands.
+        await RunAsync(household);
+        Assert.Equal("air", (await NextAsync(c))!.Leg!.Phase);
+
+        // Higher up 30 seconds later: a second point. Then nothing sees it: where the trail last had it.
+        app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 4, 20, 16, 40, TimeSpan.Zero));
+        app.LiveFeed.Rules["reg/N300CC"] = """{"ac":[{"r":"N300CC","lat":39.3,"lon":-104.75,"alt_baro":15000,"gs":300.0,"track":170.0,"seen_pos":1.0}]}""";
+        Assert.Equal(2, (await c.GetFromJsonAsync<PositionDto>($"/api/flights/legs/{leg.Id}/position", Json))!.Trail.Count);
+        app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 4, 20, 17, 20, TimeSpan.Zero));
+        app.LiveFeed.Rules["reg/N300CC"] = """{"ac":[]}""";
+        app.FlightData.Rules["flights/TST1101-7/position"] = """{"fa_flight_id":"TST1101-7"}""";
+        var gone = (await c.GetFromJsonAsync<PositionDto>($"/api/flights/legs/{leg.Id}/position", Json))!;
+        Assert.Equal(("trail", 39.3, 15000), (gone.Source, gone.Lat, gone.AltitudeFeet));
+
+        // On the ground at the other end: landed.
+        app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 4, 20, 45, 0, TimeSpan.Zero));
+        app.LiveFeed.Rules["reg/N300CC"] = """{"ac":[{"r":"N300CC","lat":38.8,"lon":-104.7,"alt_baro":"ground","gs":12.0,"track":90.0,"seen_pos":1.0}]}""";
+        Assert.Equal("landed", (await c.GetFromJsonAsync<PositionDto>($"/api/flights/legs/{leg.Id}/position", Json))!.Phase);
     }
 
     [Fact]
@@ -233,6 +275,9 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(dep - FlightWatchService.Visible, At(dep.AddDays(-3)));
         w.ActualOutUtc = dep;
         w.ScheduledInUtc = dep.AddMinutes(50);
+        // Left the gate (L13): every 15 minutes until it takes off, then once after it's due in.
+        Assert.Equal(dep.AddMinutes(35), At(dep.AddMinutes(20)));
+        w.ActualOffUtc = dep.AddMinutes(12);
         Assert.Equal(dep.AddMinutes(60), At(dep.AddMinutes(20)));
         w.ActualInUtc = dep.AddMinutes(48);
         Assert.Null(At(dep.AddMinutes(60)));

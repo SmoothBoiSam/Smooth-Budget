@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { flightsApi, type AirportConditions, type LegLive, type LegWeather, type Rating, type ServicePlan, type ServiceSettings, type Timing } from './api'
-import { clock, phaseNow, phasesOf, untilText, type PhaseId } from './legPhases'
+import { flightsApi, type AirportConditions, type LegLive, type LegWeather, type PlanePosition, type ServicePlan, type ServiceSettings, type Timing } from './api'
+import { clock, countdown, liveFlight, STEP } from './legPhases'
 import { saved, type PhaseSync } from './offline'
 import { fieldCls } from './pets'
 import { Field } from './PetsParts'
 import { Button, Card, ErrorNotice, Loading, Pill, Rows, sheetCls, smallBtn, smallBtnOn } from './ui'
 
-// The live flight's cards (Smooth Life plan 5.4, L8; DECISIONS.md 413–414): the Live / Offline badge, weather at both ends,
-// turbulence along the route, the suggested service with catering, and the phase timers.
+// The live flight's cards (Smooth Life plan 5.4, L8; DECISIONS.md 413–414, 440): the Live / Offline badge, weather at both
+// ends, the suggested service with catering, and the phase of flight with a countdown to the next.
 
 const ago = (iso: string, now: number) => {
   const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000))
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`
 }
 
-const rateText: Record<Rating, string> = { smooth: 'Smooth', light: 'Light', moderate: 'Moderate or worse' }
-const rateTone = (r: Rating) => (r === 'moderate' ? ('danger' as const) : r === 'light' ? ('todo' as const) : ('good' as const))
 
 /** "Live (updated just now)" or "Offline: from 08:12". */
 export function LiveBadge({ live, savedUtc, now }: { live: boolean; savedUtc: string | null; now: number }) {
@@ -30,26 +28,6 @@ export function LiveBadge({ live, savedUtc, now }: { live: boolean; savedUtc: st
     <span className="inline-flex items-center gap-1.5 rounded-full bg-ink/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-ink-soft">
       Offline: from {clock(Date.parse(savedUtc))}
     </span>
-  )
-}
-
-export type LayerState = { radar: boolean; areas: boolean; reports: boolean }
-
-export function WeatherLayerToggles({ value, onChange }: { value: LayerState; onChange: (v: LayerState) => void }) {
-  const chip = (key: keyof LayerState, label: string) => (
-    <button type="button" aria-pressed={value[key]} className={value[key] ? smallBtnOn : smallBtn} onClick={() => onChange({ ...value, [key]: !value[key] })}>
-      {label}
-    </button>
-  )
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 px-1" role="group" aria-label="Weather on the map">
-      {chip('radar', 'Radar')}
-      {chip('areas', 'Turbulence areas')}
-      {chip('reports', 'Pilot reports')}
-      <span className="text-[11px] text-ink-soft">
-        <span className="text-good">●</span> smooth <span className="text-gold-ink">●</span> light <span className="text-danger">●</span> moderate+
-      </span>
-    </div>
   )
 }
 
@@ -95,45 +73,6 @@ export function WeatherCard({ weather, conditions, now }: { weather: LegWeather;
         })}
       </Rows>
       <p className="px-5 pb-4 text-xs text-ink-soft">From NOAA's Aviation Weather Center. Times on your phone's clock.</p>
-    </Card>
-  )
-}
-
-/** Turbulence along the route: the worst of the pilot reports and advisories that touch it. */
-export function TurbulenceCard({ weather, now }: { weather: LegWeather; now: number }) {
-  const reports = weather.reports.filter((r) => r.onRoute && r.rating !== 'smooth').slice(0, 8)
-  const areas = weather.areas.filter((a) => a.onRoute)
-  return (
-    <Card title="Turbulence along the route">
-      <div className="px-5 pt-4">
-        <p className="flex flex-wrap items-center gap-2 text-sm">
-          <Pill tone={rateTone(weather.turbulence)}>{rateText[weather.turbulence]}</Pill>
-          <span className="text-xs text-ink-soft">{weather.summary}</span>
-        </p>
-      </div>
-      {(areas.length > 0 || reports.length > 0) && (
-        <ul className="mt-3 divide-y divide-ink/[0.07] border-t border-ink/[0.07]">
-          {areas.map((a) => (
-            <li key={a.id} className="px-5 py-2.5 text-xs">
-              <span className="font-semibold">{a.text}</span>
-              <span className="text-ink-soft">
-                {a.levels ? ` · ${a.levels}` : ''}
-                {a.untilUtc ? ` · until ${clock(Date.parse(a.untilUtc))}` : ''}
-              </span>
-            </li>
-          ))}
-          {reports.map((r) => (
-            <li key={`${r.lat},${r.lon},${r.seenUtc}`} className="px-5 py-2.5 text-xs">
-              <span className={`font-semibold ${r.rating === 'moderate' ? 'text-danger' : 'text-gold-ink'}`}>{rateText[r.rating]}</span>
-              <span className="text-ink-soft">
-                {r.level ? ` at ${r.level}` : ''}
-                {r.aircraft ? ` · ${r.aircraft}` : ''} · {ago(r.seenUtc, now)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="px-5 py-4 text-xs text-ink-soft">Pilot reports from the last 2 hours within 50 miles of the route, and current advisories.</p>
     </Card>
   )
 }
@@ -296,8 +235,27 @@ export function ServiceCard({ leg, plan, onChanged, onError }: { leg: LegLive; p
   )
 }
 
-/** What you should be doing now, and when the next phase starts; tap to sync when there are no live times. */
-export function PhaseCard({ leg, timing, plan, now, live }: { leg: LegLive; timing: Timing; plan: ServicePlan; now: number; live: boolean }) {
+/**
+ * The phase of flight (L13, DECISIONS.md 440): where the flight is now, big, and a countdown to the next phase, both from
+ * the live plane when the feed sees it, else the timers. Tap to sync when there are no live times.
+ */
+export function PhaseCard({
+  leg,
+  timing,
+  plan,
+  now,
+  live,
+  pos,
+  cruiseFeet,
+}: {
+  leg: LegLive
+  timing: Timing
+  plan: ServicePlan
+  now: number
+  live: boolean
+  pos: PlanePosition | null
+  cruiseFeet: number | null
+}) {
   // The page keys this card by the leg, so another leg starts from its own taps.
   const [sync, setSync] = useState<PhaseSync>(() => saved.sync(leg.id))
   const keep = (s: PhaseSync) => {
@@ -305,49 +263,43 @@ export function PhaseCard({ leg, timing, plan, now, live }: { leg: LegLive; timi
     saved.setSync(leg.id, s)
   }
   if (leg.cancelled) return null
-  const phases = phasesOf(leg, timing, sync)
-  const cur = phaseNow(phases, now)
+  const f = liveFlight(leg, timing, sync, pos, now, cruiseFeet)
+  const cur = f.step
   const ron = leg.ron && leg.ron.state !== 'no' ? leg.ron : null
   const catering = plan.catering && plan.catering.provides !== 'none'
-  const text = (id: PhaseId) => plan.phases[id] ?? ''
-  const nextOf = (id: PhaseId) => phases[phases.findIndex((p) => p.id === id) + 1]
-  const canPush = leg.times.outKind !== 'actual' && !sync.pushed && (cur === 'before' || (typeof cur !== 'string' && ['boarding', 'doors', 'taxiOut'].includes(cur.id)))
-  const canAir = leg.times.offKind !== 'actual' && !sync.airborne && typeof cur !== 'string' && ['doors', 'taxiOut', 'climb'].includes(cur.id)
+  const phase = cur === 'before' || cur === 'done' ? null : STEP[cur].phase
+  const title = cur === 'before' ? 'Before boarding' : cur === 'done' ? 'At the gate' : STEP[cur].title
+  const canPush = leg.times.outKind !== 'actual' && !f.airborne && !sync.pushed && ['before', 'boarding', 'doors', 'taxiOut'].includes(cur)
+  const canAir = leg.times.offKind !== 'actual' && !f.airborne && !sync.airborne && ['doors', 'taxiOut', 'takeoff', 'climbLow'].includes(cur)
+  const service = f.phases.find((p) => p.id === 'service')
   return (
     <Card title="Phases">
-      <div className="px-5 pt-4">
-        {cur === 'before' ? (
-          <p className="text-sm">
-            <span className="font-semibold">Boarding in {untilText(phases[0].start - now)}</span>
-            <span className="text-ink-soft"> · at {clock(phases[0].start)}</span>
+      <div className="p-5">
+        <div className="flex items-start justify-between gap-4">
+          <span className="min-w-0">
+            <span className="block text-xs text-ink-soft">Now</span>
+            <span className="block text-2xl font-bold leading-tight">{title}</span>
+          </span>
+          {f.next && (
+            <span className="shrink-0 text-right">
+              <span className="block text-xs text-ink-soft">{f.next.title}</span>
+              <span className="block text-2xl font-bold tabular-nums leading-tight">{countdown(f.next.at - now)}</span>
+            </span>
+          )}
+        </div>
+        {phase && plan.phases[phase] && <p className="mt-3 text-sm">{plan.phases[phase]}</p>}
+        {phase === 'service' && service && plan.cabins.length > 0 && (
+          <p className="mt-1 text-xs text-ink-soft">
+            Until {clock(service.end)}: {plan.cabins.map((c) => `${c.title.toLowerCase()} ${c.items.map((i) => i.name.toLowerCase()).join(', ')}`).join('; ')}.
           </p>
-        ) : cur === 'done' ? (
-          <p className="text-sm font-semibold">At the gate.</p>
-        ) : (
-          <>
-            <p className="flex flex-wrap items-baseline justify-between gap-2">
-              <span className="text-lg font-bold">{cur.title}</span>
-              {nextOf(cur.id) && (
-                <span className="text-xs text-ink-soft">
-                  {nextOf(cur.id).title} in <span className="font-semibold tabular-nums text-ink">{untilText(nextOf(cur.id).start - now)}</span>
-                </span>
-              )}
-            </p>
-            <p className="mt-1 text-sm">{text(cur.id)}</p>
-            {cur.id === 'service' && plan.cabins.length > 0 && (
-              <p className="mt-1 text-xs text-ink-soft">
-                {untilText(cur.end - now)} left: {plan.cabins.map((c) => `${c.title.toLowerCase()} ${c.items.map((i) => i.name.toLowerCase()).join(', ')}`).join('; ')}.
-              </p>
-            )}
-            {cur.id === 'descent' && ron && (
-              <div className="mt-2 rounded-2xl bg-gold/15 px-3 py-2.5 text-xs">
-                <span className="font-semibold text-gold-ink">{ron.state === 'yes' ? 'The plane stays the night: ' : 'RON likely: '}</span>
-                {ron.checklist.filter((c) => !ron.checked.includes(c)).join(', ') || 'checklist done'}.
-              </div>
-            )}
-            {cur.id === 'descent' && catering && <p className="mt-2 text-xs font-semibold">Get the galley ready for the caterers at {leg.destination}.</p>}
-          </>
         )}
+        {phase === 'descent' && ron && (
+          <div className="mt-2 rounded-2xl bg-gold/15 px-3 py-2.5 text-xs">
+            <span className="font-semibold text-gold-ink">{ron.state === 'yes' ? 'The plane stays the night: ' : 'RON likely: '}</span>
+            {ron.checklist.filter((c) => !ron.checked.includes(c)).join(', ') || 'checklist done'}.
+          </div>
+        )}
+        {phase === 'descent' && catering && <p className="mt-2 text-xs font-semibold">Get the galley ready for the caterers at {leg.destination}.</p>}
         {(canPush || canAir || sync.pushed || sync.airborne) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {canPush && (
@@ -368,11 +320,11 @@ export function PhaseCard({ leg, timing, plan, now, live }: { leg: LegLive; timi
           </div>
         )}
       </div>
-      <ol className="mt-3 divide-y divide-ink/[0.07] border-t border-ink/[0.07]">
-        {phases
+      <ol className="divide-y divide-ink/[0.07] border-t border-ink/[0.07]">
+        {f.phases
           .filter((p) => p.end > p.start)
           .map((p) => (
-            <li key={p.id} className={`flex justify-between gap-2 px-5 py-2 text-xs ${typeof cur !== 'string' && cur.id === p.id ? 'bg-primary/10 font-semibold' : now >= p.end ? 'text-ink-soft' : ''}`}>
+            <li key={p.id} className={`flex justify-between gap-2 px-5 py-2 text-xs ${phase === p.id ? 'bg-primary/10 font-semibold' : now >= p.end ? 'text-ink-soft' : ''}`}>
               <span>{p.title}</span>
               <span className="tabular-nums">
                 {clock(p.start)}–{clock(p.end)}
@@ -381,7 +333,11 @@ export function PhaseCard({ leg, timing, plan, now, live }: { leg: LegLive; timi
           ))}
       </ol>
       <p className="px-5 py-4 text-xs text-ink-soft">
-        {live && (leg.times.outKind === 'actual' || leg.times.onKind) ? 'Following the real times and the expected landing. ' : 'From the schedule and your settings; tap when you push back or take off and the rest moves. '}
+        {f.airborne
+          ? 'Following the plane: its altitude and climb, and the expected landing. '
+          : live && (leg.times.outKind === 'actual' || leg.times.onKind)
+            ? 'Following the real times and the expected landing. '
+            : 'From the schedule and your settings; tap when you push back or take off and the rest moves. '}
         Times on your phone's clock.
       </p>
     </Card>

@@ -2342,9 +2342,26 @@ export type NextFlight = {
   conditions: AirportConditions[]
   data: FlightDataStatus
 }
-export type PlanePosition = { lat: number; lon: number; altitudeFeet: number | null; speedKnots: number | null; track: number | null; seenUtc: string; onGround: boolean; source: 'feed' | 'service' }
+export type PlanePosition = {
+  lat: number
+  lon: number
+  altitudeFeet: number | null
+  speedKnots: number | null
+  track: number | null
+  seenUtc: string
+  onGround: boolean
+  /** trail: nothing sees it now, so where the trail last had it. */
+  source: 'feed' | 'service' | 'trail'
+  /** Feet a minute, up or (below zero) down. */
+  climbFpm?: number | null
+  /** The leg's phase after what the feed saw (L13): a takeoff or landing it saw shows here first. */
+  phase?: LegLive['phase']
+  /** Where your flight has flown (L13). */
+  trail?: { utc: string; lat: number; lon: number; feet: number }[]
+}
 export type LiveSettings = { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number; data: FlightDataStatus }
-export type OvernightRef = { id: string; airport: string; city: string | null; hotel: string | null; layoverMinutes: number | null }
+/** night: the night it starts (a 24+ hour overnight runs on to the next report); vanUtc: the van time you typed. */
+export type OvernightRef = { id: string; airport: string; city: string | null; hotel: string | null; layoverMinutes: number | null; night?: string | null; vanUtc?: string | null }
 export type TripDay = {
   date: string
   report: string
@@ -2354,6 +2371,8 @@ export type TripDay = {
   creditMinutes: number
   legs: FlightLeg[]
   overnight: OvernightRef | null
+  /** A day at the hotel on a 24+ hour overnight, printed for its pay (DECISIONS.md 439): shown as part of the overnight. */
+  hotelDay?: boolean
 }
 export type TripStatus = 'upcoming' | 'now' | 'done'
 export type TripSummary = {

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { flightsApi, tripHref, type LegLive, type NextFlight, type NowInfo, type NowNight, type PlanePosition, type Timing } from './api'
+import { flightsApi, tripHref, type LegLive, type NextFlight, type NowInfo, type NowNight, type Timing } from './api'
 import { typeName } from './aircraft'
 import { RideCard } from './AltitudeGraph'
 import { CommuteLine } from './Commute'
@@ -7,7 +7,7 @@ import { shortDay } from './days'
 import FlightsMap, { type MapLine, type MapPin, type MapPlane, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
-import { clock, flightStep, STEP_TEXT, untilText } from './legPhases'
+import { clock, liveFlight, STEP, untilText, useNow, usePlanePosition } from './legPhases'
 import { NextFlightCard } from './NextFlight'
 import { saved } from './offline'
 import { fieldCls } from './pets'
@@ -78,10 +78,21 @@ function Countdown({ label, at, now }: { label: string; at: number; now: number 
   )
 }
 
-/** The altitude graph and ride from the briefing kept on the phone, when there is one (L13). */
-function Ride({ l }: { l: LegLive }) {
+/** The altitude graph and ride from the briefing kept on the phone, when there is one (L13), with the plane on it while it flies. */
+function Ride({ l, now }: { l: LegLive; now: number }) {
   const b = saved.briefing(l.id)
-  return b?.profile ? <RideCard profile={b.profile} timing={b.timing} plan={l.deadhead ? null : b.service} /> : null
+  const flying = !l.cancelled && (l.phase === 'out' || l.phase === 'air')
+  const pos = usePlanePosition(l.id, flying)
+  if (!b?.profile) return null
+  const f = liveFlight(l, b.timing, saved.sync(l.id), pos, now, b.profile.cruiseFeet)
+  return (
+    <RideCard
+      profile={b.profile}
+      timing={b.timing}
+      plan={l.deadhead ? null : b.service}
+      live={f.along != null ? { along: f.along, feet: f.feet, track: pos?.trail?.map((t) => ({ utc: t.utc, feet: t.feet })) } : null}
+    />
+  )
 }
 
 /** At the airport before departure (L13): the gate, the plane coming in when it's late, and boarding then departure. */
@@ -135,36 +146,39 @@ function AirportCard({ next, l, now }: { next: NextFlight; l: LegLive; now: numb
 }
 
 /** In the air (L13): the map with the plane, the phase, and where it lands. */
-function FlyingCard({ next, l, now }: { next: NextFlight; l: LegLive; now: number }) {
-  const [pos, setPos] = useState<PlanePosition | null>(null)
+function FlyingCard({ next, l, now, onPhase }: { next: NextFlight; l: LegLive; now: number; onPhase: () => void }) {
+  const pos = usePlanePosition(l.id, true)
+  // The feed saw a takeoff or landing first: Flights again, for the new times.
+  const seenPhase = pos?.phase
   useEffect(() => {
-    const ask = () => document.visibilityState === 'visible' && flightsApi.position(l.id).then((p) => setPos(p ?? null)).catch(() => undefined)
-    void ask()
-    const t = window.setInterval(() => void ask(), 60_000)
-    return () => window.clearInterval(t)
-  }, [l.id])
-  const t = saved.briefing(l.id)?.timing ?? FALLBACK
-  const step = flightStep(l, t, pos && !pos.onGround ? pos.altitudeFeet : null, now)
+    if (seenPhase && seenPhase !== l.phase) onPhase()
+  }, [seenPhase, l.phase, onPhase])
+  const b = saved.briefing(l.id)
+  const f = liveFlight(l, b?.timing ?? FALLBACK, saved.sync(l.id), pos, now, b?.profile?.cruiseFeet)
+  const step = f.step
   const from = spotOf(next.from)
   const to = spotOf(next.to)
-  const lines: MapLine[] = from && to ? [{ from, to, highlight: true }] : []
+  // The same as the flight's page: the plan dotted gray, the trail blue, the plane where it is.
+  const lines: MapLine[] = from && to ? [{ from, to, kind: 'plan' }] : []
   const pins: MapPin[] = [...(from ? [{ at: from, label: l.origin, kind: 'airport' as const }] : []), ...(to ? [{ at: to, label: l.destination, kind: 'airport' as const }] : [])]
   const plane: MapPlane | null = pos ? { at: { lat: pos.lat, lon: pos.lon }, track: pos.track, label: `${l.tail ?? 'Your plane'} on the map` } : null
+  const trail: Spot[] = (pos?.trail ?? []).map((p) => ({ lat: p.lat, lon: p.lon }))
+  if (plane && trail.length > 0 && f.airborne) trail.push(plane.at)
   const lands = Date.parse(l.times.on ?? l.times.in)
   return (
-    <Card title={l.personal ? 'Your own flight' : l.deadhead ? 'Deadheading' : 'In the air'}>
-      <div className="px-3 pt-1">
-        <FlightsMap lines={lines} pins={pins} plane={plane} height={200} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
+    <Card title={l.personal ? 'Your own flight' : l.deadhead ? 'Deadheading' : f.airborne || l.phase === 'air' ? 'In the air' : 'Your flight'}>
+      <div className="px-3 pt-3">
+        <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar height={200} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
       </div>
       <a href={`#/flights/leg/${l.id}`} className="block p-5 pt-3">
         <span className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-semibold">
             {l.flight} · {l.origin} → {l.destination}
           </span>
-          {step !== 'before' && step !== 'in' && <Pill tone="good">{STEP_TEXT[step]}</Pill>}
+          {step !== 'before' && step !== 'done' && <Pill tone="good">{STEP[step].title}</Pill>}
         </span>
         <span className="mt-1 block text-sm">
-          {pos && !pos.onGround && pos.altitudeFeet ? `${pos.altitudeFeet.toLocaleString()} ft · ` : ''}
+          {f.airborne && pos?.altitudeFeet ? `${pos.altitudeFeet.toLocaleString()} ft · ` : ''}
           Lands {clock(lands)}
           {l.arrivalGate ? ` · gate ${l.arrivalGate}` : ''}
           <span className="text-ink-soft"> · {untilText(lands - now)}</span>
@@ -417,7 +431,7 @@ function CommuteCardNow({ now: n, next }: { now: NowInfo; next: NextFlight | nul
 }
 
 /** On duty (L13): the flight you're on or the next one, at the airport or in the air; between flights, the next one. */
-function WorkCard({ now: n, next, nowMs }: { now: NowInfo; next: NextFlight | null; nowMs: number }) {
+function WorkCard({ now: n, next, nowMs, onChanged }: { now: NowInfo; next: NextFlight | null; nowMs: number; onChanged: () => void }) {
   const l = next?.leg
   if (!next || !l || l.date > (n.day?.date ?? l.date))
     return (
@@ -430,23 +444,19 @@ function WorkCard({ now: n, next, nowMs }: { now: NowInfo; next: NextFlight | nu
     )
   return (
     <>
-      {l.phase === 'before' || l.cancelled ? <AirportCard next={next} l={l} now={nowMs} /> : <FlyingCard next={next} l={l} now={nowMs} />}
-      {!l.cancelled && <Ride l={l} />}
+      {l.phase === 'before' || l.cancelled ? <AirportCard next={next} l={l} now={nowMs} /> : <FlyingCard next={next} l={l} now={nowMs} onPhase={onChanged} />}
+      {!l.cancelled && <Ride l={l} now={nowMs} />}
     </>
   )
 }
 
 export function NowSection({ now, next, onChanged, onError }: { now: NowInfo; next: NextFlight | null; onChanged: () => void; onError: (e: unknown) => void }) {
-  const [nowMs, setNowMs] = useState(() => Date.now())
-  useEffect(() => {
-    const t = window.setInterval(() => setNowMs(Date.now()), 15_000)
-    return () => window.clearInterval(t)
-  }, [])
+  const nowMs = useNow(5_000)
   switch (now.state) {
     case 'commute':
       return <CommuteCardNow now={now} next={next} />
     case 'work':
-      return <WorkCard now={now} next={next} nowMs={nowMs} />
+      return <WorkCard now={now} next={next} nowMs={nowMs} onChanged={onChanged} />
     case 'layover':
       return now.night ? <LayoverCard key={now.night.night} night={now.night} now={nowMs} onChanged={onChanged} onError={onError} /> : <OffCard now={now} />
     case 'done':
@@ -457,7 +467,7 @@ export function NowSection({ now, next, onChanged, onError }: { now: NowInfo; ne
       const soon = l?.personal && !l.cancelled && l.phase !== 'in' && Date.parse(l.departureUtc) - nowMs < 16 * 60 * MIN
       return (
         <>
-          {soon && next && l && (l.phase === 'before' ? <AirportCard next={next} l={l} now={nowMs} /> : <FlyingCard next={next} l={l} now={nowMs} />)}
+          {soon && next && l && (l.phase === 'before' ? <AirportCard next={next} l={l} now={nowMs} /> : <FlyingCard next={next} l={l} now={nowMs} onPhase={onChanged} />)}
           <OffCard now={now} />
         </>
       )

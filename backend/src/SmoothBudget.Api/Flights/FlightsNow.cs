@@ -65,7 +65,8 @@ public sealed partial class FlightsService
         var current = trips.FirstOrDefault(t => t.Pairing.Start <= now && now <= t.End);
         if (current is not null)
         {
-            var days = current.Pairing.Days;
+            // A day at the hotel on a 24+ hour overnight isn't duty here: the overnight runs to the next report (DECISIONS.md 439).
+            var days = current.Worked;
             var flown = await FlownAsync(householdId, current.FirstDay, current.LastDay, ct);
             if (days.FirstOrDefault(d => Window(d) is var w && w.Report <= now && now <= w.Release) is { } on)
                 return new NowDto("work", Summary(current, now, planes), Day(current, on, overnights, flown), null, null, null, null, null);
@@ -131,7 +132,7 @@ public sealed partial class FlightsService
         var trips = (await TripsAsync(householdId, ct)).Where(t => !t.Dropped).ToList();
         var trip = trips.FirstOrDefault(t => t.Nights.Any(n => n.Night == req.Night));
         if (trip is null) return (false, null);
-        var days = trip.Pairing.Days;
+        var days = trip.Worked;
         var i = days.ToList().FindIndex(d => d.Date == req.Night);
         if (i < 0 || i + 1 >= days.Count) return (false, null);
         var zone = await HomeZoneAsync(householdId, ct);

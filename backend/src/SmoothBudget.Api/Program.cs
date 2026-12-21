@@ -197,10 +197,9 @@ builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AeroApiClient>((sp, http
     http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.FlightDataOptions>().BaseAddress;
     http.Timeout = TimeSpan.FromSeconds(20);
 });
-builder.Services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>((sp, http) =>
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>(http =>
 {
-    http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.FlightDataOptions>().LiveFeedAddress;
-    http.Timeout = TimeSpan.FromSeconds(10);
+    http.Timeout = TimeSpan.FromSeconds(6);
     http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
 });
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightWatchService>();

@@ -1,50 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl'
 
-// Flights' maps (plan 5.4, D9, DECISIONS.md 392): MapLibre GL with OpenFreeMap's free vector tiles (no key, no cost), in a
-// light or dark style to match the app. The library loads only when a map is on screen, so the rest of the app stays light.
+// Flights' maps (plan 5.4, D9, DECISIONS.md 392, 440): MapLibre GL with OpenFreeMap's free vector tiles (no key, no cost), in
+// color: the Liberty style, darkened with its hues kept in dark mode. Never satellite.
+// The library loads only when a map is on screen, so the rest of the app stays light.
 
 export type Spot = { lat: number; lon: number }
-export type MapLine = { from: Spot; to: Spot; highlight?: boolean; times?: number }
+/**
+ * A flight between two airports. today: today's flights on a trip (blue, drawn on top); other: the trip's other days
+ * (gray); plan: a flight's planned route (gray, dotted); route: a route on the stats map (blue, wider for more flights).
+ */
+export type MapLine = { from: Spot; to: Spot; kind?: 'today' | 'other' | 'plan' | 'route'; times?: number }
 /** A plane on the map (L7): it moves without redrawing anything else. */
 export type MapPlane = { at: Spot; track: number | null; label: string }
-type Rating = 'smooth' | 'light' | 'moderate'
-/**
- * Live weather on the map (L8): the US radar mosaic, turbulence and thunderstorm areas shaded by how rough, and pilot
- * reports as dots by how rough. Each layer can be off.
- */
-export type MapWeather = {
-  radar: boolean
-  areas: { area: [number, number][]; rating: Rating; text: string }[]
-  reports: { lat: number; lon: number; rating: Rating; text: string }[]
-  showAreas: boolean
-  showReports: boolean
-}
 
 // Iowa State's free NEXRAD radar mosaic tiles (Iowa Environmental Mesonet), credited on the map.
 const RADAR = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png'
-const RATE_COLOR = ['match', ['get', 'rating'], 'moderate', '#e0533d', 'light', '#F2B533', '#3fa56b'] as unknown as string
+const BLUE = '#2f74ec'
+const GRAY = '#8d93a1'
+const KIND_ORDER = { other: 0, plan: 1, route: 2, today: 3 } as const
 
-function weatherData(w: MapWeather | null) {
-  return {
-    areas: {
-      type: 'FeatureCollection' as const,
-      features: (w?.areas ?? []).map((a) => ({
-        type: 'Feature' as const,
-        properties: { rating: a.rating, text: a.text },
-        geometry: { type: 'Polygon' as const, coordinates: [a.area[0] === a.area[a.area.length - 1] ? a.area : [...a.area, a.area[0]]] },
-      })),
-    },
-    reports: {
-      type: 'FeatureCollection' as const,
-      features: (w?.reports ?? []).map((r) => ({
-        type: 'Feature' as const,
-        properties: { rating: r.rating, text: r.text },
-        geometry: { type: 'Point' as const, coordinates: [r.lon, r.lat] },
-      })),
-    },
-  }
-}
 export type MapPin = {
   at: Spot
   label: string
@@ -55,17 +30,91 @@ export type MapPin = {
   title?: string
 }
 
-const STYLE = { light: 'https://tiles.openfreemap.org/styles/positron', dark: 'https://tiles.openfreemap.org/styles/dark' }
+const STYLE = 'https://tiles.openfreemap.org/styles/liberty'
+
+// Dark mode (DECISIONS.md 440): the same color style, each color made dark with its hue kept, so water stays blue and parks
+// green. Fills and the ground go very dark, lines a little lighter so roads and borders show, labels light on a dark halo.
+const scratch = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
+function hsl(color: string): [number, number, number, number] | null {
+  if (!scratch || typeof CSS === 'undefined' || !CSS.supports('color', color)) return null
+  scratch.fillStyle = '#000'
+  scratch.fillStyle = color
+  const v = scratch.fillStyle // "#rrggbb" or "rgba(r, g, b, a)"
+  const n = v.startsWith('#') ? [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16)).concat(1) : (v.match(/[\d.]+/g) ?? []).map(Number)
+  if (n.length < 3) return null
+  const [r, g, b] = n.slice(0, 3).map((x) => x / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  const d = max - min
+  const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1))
+  const h = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4)
+  return [(h + 360) % 360, sat, l, n[3] ?? 1]
+}
+function night(value: unknown, kind: 'fill' | 'line' | 'text' | 'halo'): unknown {
+  if (typeof value === 'string') {
+    const c = hsl(value)
+    if (!c) return value
+    const [h, sat, l, alpha] = c
+    const L = kind === 'fill' ? 0.07 + 0.13 * l : kind === 'line' ? 0.16 + 0.24 * l : kind === 'text' ? 0.78 : 0.07
+    const S = Math.min(kind === 'text' ? 0.15 : 0.55, sat)
+    return `hsla(${h.toFixed(0)}, ${(S * 100).toFixed(0)}%, ${(L * 100).toFixed(0)}%, ${alpha})`
+  }
+  if (Array.isArray(value)) return value.map((x, i) => (i === 0 && typeof x === 'string' ? x : night(x, kind)))
+  // An older zoom function: { stops: [[zoom, color], …] }.
+  if (value && typeof value === 'object' && 'stops' in value) {
+    const fn = value as { stops: [unknown, unknown][] }
+    return { ...fn, stops: fn.stops.map(([z, c]) => [z, night(c, kind)]) }
+  }
+  return value
+}
+const NIGHT_PAINT: [string, 'fill' | 'line' | 'text' | 'halo'][] = [
+  ['background-color', 'fill'],
+  ['fill-color', 'fill'],
+  ['fill-outline-color', 'fill'],
+  ['fill-extrusion-color', 'fill'],
+  ['line-color', 'line'],
+  ['text-color', 'text'],
+  ['text-halo-color', 'halo'],
+  ['icon-color', 'text'],
+]
+function darken(m: MapLibreMap) {
+  for (const layer of m.getStyle().layers ?? []) {
+    try {
+      if (layer.type === 'raster') {
+        m.setPaintProperty(layer.id, 'raster-brightness-max', 0.3)
+        continue
+      }
+      for (const [prop, kind] of NIGHT_PAINT) {
+        const v = (layer.paint as Record<string, unknown> | undefined)?.[prop]
+        if (v !== undefined) m.setPaintProperty(layer.id, prop as 'fill-color', night(v, kind) as string, { validate: false })
+      }
+    } catch (e) {
+      console.warn('map layer', layer.id, e)
+    }
+  }
+}
 const isDark = () => document.documentElement.classList.contains('dark')
 
 function lineData(lines: MapLine[]) {
   return {
     type: 'FeatureCollection' as const,
-    features: lines.map((l) => ({
-      type: 'Feature' as const,
-      properties: { highlight: l.highlight ? 1 : 0, width: Math.min(6, 1.5 + (l.times ?? 1) * 0.35) },
-      geometry: { type: 'LineString' as const, coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, // straight, airport to airport
-    })),
+    // Later features draw on top: today's flights last.
+    features: [...lines]
+      .sort((a, b) => KIND_ORDER[a.kind ?? 'route'] - KIND_ORDER[b.kind ?? 'route'])
+      .map((l) => ({
+        type: 'Feature' as const,
+        properties: { kind: l.kind ?? 'route', width: Math.min(6, 1.5 + (l.times ?? 1) * 0.35) },
+        geometry: { type: 'LineString' as const, coordinates: [[l.from.lon, l.from.lat], [l.to.lon, l.to.lat]] }, // straight, airport to airport
+      })),
+  }
+}
+
+/** Where the plane has flown (L13): one line through the points. */
+function trailData(trail: Spot[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: trail.length < 2 ? [] : [{ type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates: trail.map((p) => [p.lon, p.lat]) } }],
   }
 }
 
@@ -97,21 +146,10 @@ function pinElement(p: MapPin, onOpen?: (href: string) => void) {
   return el
 }
 
-function drawWeather(m: MapLibreMap, w: MapWeather | null) {
-  if (!m.getSource('wx-areas')) return
-  const d = weatherData(w)
-  ;(m.getSource('wx-areas') as GeoJSONSource).setData(d.areas)
-  ;(m.getSource('wx-reports') as GeoJSONSource).setData(d.reports)
-  const show = (id: string, on: boolean) => m.getLayer(id) && m.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none')
-  show('radar', !!w?.radar)
-  show('wx-areas', !!w?.showAreas)
-  show('wx-areas-edge', !!w?.showAreas)
-  show('wx-reports', !!w?.showReports)
-}
-
 /**
- * An interactive map: pan, zoom and rotate like a maps app. Lines are flights (gold when highlighted), pins are airports,
- * the hotel and saved places. With onPick, a tap on the map picks a spot (to pin a place or the hotel).
+ * An interactive map: pan, zoom and rotate like a maps app. Lines are flights, pins are airports, the hotel and saved places;
+ * a flight's map adds the radar, the plane and the trail it has flown. With onPick, a tap on the map picks a spot (to pin a
+ * place or the hotel).
  */
 export default function FlightsMap({
   lines = [],
@@ -122,7 +160,8 @@ export default function FlightsMap({
   onPick,
   label,
   plane,
-  weather = null,
+  trail = [],
+  radar = false,
 }: {
   lines?: MapLine[]
   pins?: MapPin[]
@@ -132,7 +171,8 @@ export default function FlightsMap({
   onPick?: (s: Spot) => void
   label: string
   plane?: MapPlane | null
-  weather?: MapWeather | null
+  trail?: Spot[]
+  radar?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
@@ -143,15 +183,17 @@ export default function FlightsMap({
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const data = JSON.stringify({ lines, pins })
   const drawn = useRef(data)
-  const wx = JSON.stringify(weather)
-  const wxDrawn = useRef(wx)
+  const trailKey = JSON.stringify(trail)
+  const trailDrawn = useRef(trailKey)
+  const radarOn = useRef(radar)
   const start = useRef({ center, zoom })
 
   useEffect(() => {
     pick.current = onPick
     drawn.current = data
-    wxDrawn.current = wx
-  }, [onPick, data, wx])
+    trailDrawn.current = trailKey
+    radarOn.current = radar
+  }, [onPick, data, trailKey, radar])
 
   // Make the map once; it follows the app's light or dark theme.
   useEffect(() => {
@@ -166,7 +208,7 @@ export default function FlightsMap({
         let dark = isDark()
         const created = new m.Map({
           container: box.current,
-          style: dark ? STYLE.dark : STYLE.light,
+          style: STYLE,
           center: start.current.center ? [start.current.center.lon, start.current.center.lat] : [-104.67, 39.86],
           zoom: start.current.zoom ?? 4,
           attributionControl: { compact: true },
@@ -179,21 +221,10 @@ export default function FlightsMap({
         })
         created.on('style.load', () => {
           // Again after a theme change, which swaps the style and its layers.
+          if (dark) darken(created)
           if (!created.getSource('radar')) {
             created.addSource('radar', { type: 'raster', tiles: [RADAR], tileSize: 256, attribution: 'Radar: Iowa Environmental Mesonet' })
-            created.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.55 }, layout: { visibility: 'none' } })
-            const empty = weatherData(null)
-            created.addSource('wx-areas', { type: 'geojson', data: empty.areas })
-            created.addLayer({ id: 'wx-areas', type: 'fill', source: 'wx-areas', paint: { 'fill-color': RATE_COLOR, 'fill-opacity': 0.18 }, layout: { visibility: 'none' } })
-            created.addLayer({ id: 'wx-areas-edge', type: 'line', source: 'wx-areas', paint: { 'line-color': RATE_COLOR, 'line-width': 1.2, 'line-opacity': 0.7 }, layout: { visibility: 'none' } })
-            created.addSource('wx-reports', { type: 'geojson', data: empty.reports })
-            created.addLayer({
-              id: 'wx-reports',
-              type: 'circle',
-              source: 'wx-reports',
-              paint: { 'circle-color': RATE_COLOR, 'circle-radius': 5, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
-              layout: { visibility: 'none' },
-            })
+            created.addLayer({ id: 'radar', type: 'raster', source: 'radar', paint: { 'raster-opacity': 0.6 }, layout: { visibility: radarOn.current ? 'visible' : 'none' } })
           }
           if (!created.getSource('legs')) {
             created.addSource('legs', { type: 'geojson', data: lineData([]) })
@@ -203,14 +234,23 @@ export default function FlightsMap({
               source: 'legs',
               layout: { 'line-cap': 'round', 'line-join': 'round' },
               paint: {
-                'line-color': ['case', ['==', ['get', 'highlight'], 1], '#F2B533', '#4a8af4'],
-                'line-width': ['case', ['==', ['get', 'highlight'], 1], 4, ['get', 'width']],
-                'line-opacity': 0.9,
+                'line-color': ['match', ['get', 'kind'], 'other', GRAY, 'plan', GRAY, BLUE],
+                'line-width': ['match', ['get', 'kind'], 'today', 3.5, 'other', 2.5, 'plan', 2.5, ['get', 'width']],
+                'line-dasharray': ['match', ['get', 'kind'], 'plan', ['literal', [1.5, 2]], ['literal', [1, 0]]],
+                'line-opacity': 0.95,
               },
+            })
+            created.addSource('trail', { type: 'geojson', data: trailData([]) })
+            created.addLayer({
+              id: 'trail',
+              type: 'line',
+              source: 'trail',
+              layout: { 'line-cap': 'round', 'line-join': 'round' },
+              paint: { 'line-color': BLUE, 'line-width': 3.5, 'line-opacity': 0.95 },
             })
           }
           ;(created.getSource('legs') as GeoJSONSource).setData(lineData((JSON.parse(drawn.current) as { lines: MapLine[] }).lines))
-          drawWeather(created, JSON.parse(wxDrawn.current) as MapWeather | null)
+          ;(created.getSource('trail') as GeoJSONSource).setData(trailData(JSON.parse(trailDrawn.current) as Spot[]))
           setState('ready')
         })
         // The credit line opens itself as the map loads; fold it once the map settles, so it doesn't cover a small map.
@@ -220,7 +260,8 @@ export default function FlightsMap({
         observer = new MutationObserver(() => {
           if (isDark() === dark) return
           dark = isDark()
-          created.setStyle(dark ? STYLE.dark : STYLE.light)
+          // The style again, then darkened (or not) when it loads.
+          created.setStyle(STYLE, { diff: false })
         })
         observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
       })
@@ -260,12 +301,17 @@ export default function FlightsMap({
     }
   }, [data, state, center, zoom])
 
-  // The weather layers, redrawn when they change or are turned on or off.
+  // The trail and the radar change without moving the map.
   useEffect(() => {
     const m = map.current
     if (!m || state !== 'ready') return
-    drawWeather(m, JSON.parse(wx) as MapWeather | null)
-  }, [wx, state])
+    ;(m.getSource('trail') as GeoJSONSource | undefined)?.setData(trailData(JSON.parse(trailKey) as Spot[]))
+  }, [trailKey, state])
+  useEffect(() => {
+    const m = map.current
+    if (!m || state !== 'ready' || !m.getLayer('radar')) return
+    m.setLayoutProperty('radar', 'visibility', radar ? 'visible' : 'none')
+  }, [radar, state])
 
   // The plane: one marker, moved and turned in place.
   const planeAt = plane ? `${plane.at.lat},${plane.at.lon},${plane.track ?? 0},${plane.label}` : ''
@@ -281,7 +327,7 @@ export default function FlightsMap({
     const [lat, lon, track, ...name] = planeAt.split(',')
     if (!planeMarker.current) {
       const el = document.createElement('div')
-      el.className = 'text-gold drop-shadow'
+      el.className = 'text-accent drop-shadow'
       el.innerHTML =
         '<svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" stroke="#fff" stroke-width="1"><path d="M12 2c.8 0 1.4.7 1.4 1.6v5.3l7.6 4.6v2l-7.6-2.4v4.6l2.2 1.7v1.6L12 20l-3.6 1v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.6-4.6V3.6C10.6 2.7 11.2 2 12 2z"/></svg>'
       planeMarker.current = new L.Marker({ element: el, anchor: 'center', rotationAlignment: 'map' }).setLngLat([+lon, +lat]).addTo(m)

@@ -216,21 +216,56 @@ public sealed partial class FlightLiveService(
     /// The plane's position: from the free feed by its tail, or, when the feed can't see it and it's flying, from the paid
     /// service at most every 5 minutes per leg.
     /// </summary>
-    public async Task<PlanePosition?> PositionAsync(Guid householdId, Guid id, CancellationToken ct)
+    public async Task<PositionDto?> PositionAsync(Guid householdId, Guid id, CancellationToken ct)
     {
-        var w = await db.LegWatches.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
+        var w = await db.LegWatches.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
         if (w is null || FlightWatchService.Tail(w).Tail is not { } tail) return null;
         var p = await FindAsync(w, tail, ct);
-        // Your own flight in the air: kept for the altitude graph's live line (L13).
-        if (p is { OnGround: false, AltitudeFeet: { } feet } && w.ActualOffUtc is not null && w.ActualOnUtc is null
+        var now = clock.GetUtcNow().UtcDateTime;
+        // This leg is the one flying (it left the gate and isn't in): what the feed sees is your flight, not the one before.
+        var yours = w.ActualOutUtc is not null && w.ActualInUtc is null && !w.Cancelled;
+        var changed = false;
+        if (yours && p is not null && p.Source == "feed")
+        {
+            if (Airborne(p) && w.ActualOffUtc is null)
+            {
+                // Seen in the air before the paid service said it took off (L13): it has, about now. The service is asked
+                // within the minute for the real time, which replaces this one.
+                w.ActualOffUtc = p.SeenUtc < w.ActualOutUtc!.Value ? now : p.SeenUtc;
+                w.NextCheckUtc = now;
+                changed = true;
+            }
+            else if (!Airborne(p) && w.ActualOffUtc is { } off && w.ActualOnUtc is null && p.SeenUtc > off.AddMinutes(5))
+            {
+                w.ActualOnUtc = p.SeenUtc;
+                w.NextCheckUtc = now;
+                changed = true;
+            }
+        }
+        // Your own flight in the air: kept for the map's trail and the altitude graph's live line (L13).
+        if (yours && p is { OnGround: false, AltitudeFeet: { } feet } && w.ActualOffUtc is not null && w.ActualOnUtc is null
             && !await db.LegTrackPoints.AnyAsync(x => x.LegWatchId == w.Id && x.SeenUtc == p.SeenUtc, ct)
             && await db.LegTrackPoints.CountAsync(x => x.LegWatchId == w.Id, ct) < MaxTrackPoints)
         {
             db.LegTrackPoints.Add(new LegTrackPoint { Id = Guid.NewGuid(), LegWatchId = w.Id, SeenUtc = p.SeenUtc, AltitudeFeet = feet, Lat = p.Lat, Lon = p.Lon });
-            await db.SaveChangesAsync(ct);
+            changed = true;
         }
-        return p;
+        if (changed) await db.SaveChangesAsync(ct);
+        var trail = yours || w.ActualInUtc is not null
+            ? await db.LegTrackPoints.AsNoTracking().Where(x => x.LegWatchId == w.Id).OrderBy(x => x.SeenUtc)
+                .Select(x => new TrailPointDto(x.SeenUtc, x.Lat, x.Lon, x.AltitudeFeet)).ToListAsync(ct)
+            : [];
+        var phase = w.ActualInUtc is not null ? "in" : w.ActualOnUtc is not null ? "landed" : w.ActualOffUtc is not null ? "air" : w.ActualOutUtc is not null ? "out" : "before";
+        // Nothing sees it right now: where the trail last had it, if there's a trail.
+        if (p is null)
+            return trail is [.., var last] && w.ActualOnUtc is null
+                ? new PositionDto(last.Lat, last.Lon, last.Feet, null, null, last.Utc, false, "trail", null, phase, trail)
+                : null;
+        return new PositionDto(p.Lat, p.Lon, p.AltitudeFeet, p.SpeedKnots, p.Track, p.SeenUtc, p.OnGround, p.Source, p.ClimbFpm, phase, trail);
     }
+
+    /// <summary>In the air by the feed: not marked on the ground, and moving faster than a taxi.</summary>
+    public static bool Airborne(PlanePosition p) => !p.OnGround && p.SpeedKnots is > 70;
 
     /// <summary>
     /// Holding you entered on a leg (L13): unscheduled ground time over 30 minutes with passengers on board. Only the
@@ -250,7 +285,7 @@ public sealed partial class FlightLiveService(
     private async Task<PlanePosition?> FindAsync(LegWatch w, string tail, CancellationToken ct)
     {
         if (await feed.ByTailAsync(tail, ct) is { } seen) return seen;
-        var flying = w.ActualOffUtc is not null && w.ActualOnUtc is null ? w.FaFlightId
+        var flying = w.ActualOutUtc is not null && w.ActualOnUtc is null && w.ActualInUtc is null ? w.FaFlightId
             : w.InboundActualOffUtc is not null && w.InboundActualInUtc is null ? w.InboundFaFlightId : null;
         if (flying is null || !options.IsConfigured) return null;
         var now = clock.GetUtcNow().UtcDateTime;

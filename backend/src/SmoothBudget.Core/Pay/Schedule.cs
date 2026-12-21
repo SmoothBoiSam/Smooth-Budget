@@ -29,6 +29,12 @@ public record DutyDay(
     IReadOnlyList<ScheduleLeg> Legs, string? Hotel = null, int? LayoverMinutes = null)
 {
     public int RevenueLegs => Legs.Count(l => l.IsRevenue);
+
+    /// <summary>
+    /// A day spent at the hotel on a 24+ hour overnight (DECISIONS.md 439): the schedule prints it with a report, a release
+    /// and a code like CDT from the city to itself, for its pay. Only the pay reads it; Flights shows one long overnight.
+    /// </summary>
+    public bool IsHotelDay => Legs.Count > 0 && Legs.All(l => !l.IsRevenue && !l.Deadhead && l.BlockMinutes == 0 && string.Equals(l.Origin, l.Destination, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <param name="Key">Stable within a month ("N1459 11/06"), for your overtime choice to survive a re-import.</param>

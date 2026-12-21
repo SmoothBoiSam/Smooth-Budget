@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   ApiError,
@@ -20,6 +20,7 @@ import {
   type OvernightInfo,
   type OvernightListItem,
   type OvernightPlace,
+  type OvernightRef,
   type PlaceKind,
   type StatsRange,
   type TripDay,
@@ -464,7 +465,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {friends && friends.length > 0 && (
         <Card title="Coming up">
           {coming.length === 0 ? (
-            <p className="px-5 pb-4 text-sm text-ink-soft">No trips coming up{only === 'all' ? '' : ` for ${shown[0]?.name}`}.</p>
+            <p className="p-5 text-sm text-ink-soft">No trips coming up{only === 'all' ? '' : ` for ${shown[0]?.name}`}.</p>
           ) : (
             <Rows>
               {coming.map(({ f, t }) => (
@@ -488,13 +489,19 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
  * One flight. Its turn (the time on the ground before the next flight) sits centered on the line under it, between the two
  * flights it separates (DECISIONS.md 405); not under the last row, where there's no line.
  */
-function LegRow({ leg, highlight = false, last = false }: { leg: FlightLeg; highlight?: boolean; last?: boolean }) {
+/** The tail a leg flies: the live one once it's known, else the schedule's. */
+const tailOf = (l: FlightLeg) => l.flown?.tail ?? l.tail
+
+function LegRow({ leg, next, after = false }: { leg: FlightLeg; next: FlightLeg | null; after?: boolean }) {
   // The plane's type once its tail is known (L13), else the planned one.
   const type = aircraftName(leg.flown?.aircraft ?? leg.aircraft)
   const f = leg.flown
-  const tail = f?.tail ?? leg.tail
+  const tail = tailOf(leg)
+  // A turn before the next flight (L13): roomier rows around it, and "Plane swap" when the next one is on another plane.
+  const turn = next && leg.turnMinutes != null ? leg.turnMinutes : null
+  const swap = turn != null && !!tail && !!tailOf(next!) && tail !== tailOf(next!)
   return (
-    <li className={`relative flex items-start gap-3 px-5 py-3 text-sm ${highlight ? 'bg-gold/10' : ''}`}>
+    <li className={`relative flex items-start gap-3 px-5 text-sm ${after ? 'pt-6' : 'pt-3.5'} ${turn != null ? 'pb-6' : 'pb-3.5'}`}>
       {f && <a href={`#/flights/leg/${f.id}`} className="absolute inset-0" aria-label={`Flight ${leg.flight}: live details`} />}
       <span className="w-12 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-soft">{leg.flight}</span>
       <span className="min-w-0 flex-1">
@@ -527,28 +534,52 @@ function LegRow({ leg, highlight = false, last = false }: { leg: FlightLeg; high
           <span className="mt-1 inline-block rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-bold text-gold-ink">{f.ron === 'yes' ? 'RON' : 'RON likely'}</span>
         )}
       </span>
-      {leg.turnMinutes != null && !last && (
-        <span className="absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 whitespace-nowrap rounded-full bg-surface px-2.5 py-0.5 text-[11px] tabular-nums text-ink-soft ring-1 ring-ink/[0.07]">
-          Turn {hm(leg.turnMinutes)}
+      {turn != null && (
+        <span
+          className={`absolute bottom-0 left-1/2 z-10 -translate-x-1/2 translate-y-1/2 whitespace-nowrap rounded-full px-3 py-1 text-[11px] tabular-nums ring-1 ${swap ? 'bg-gold/20 font-semibold text-gold-ink ring-gold/30' : 'bg-surface text-ink-soft ring-ink/[0.07]'}`}
+        >
+          {swap ? 'Plane swap' : 'Turn'} {hm(turn)}
         </span>
       )}
     </li>
   )
 }
 
-function OvernightRow({ night }: { night: { id: string; airport: string; city: string | null; hotel: string | null; layoverMinutes: number | null } }) {
+/**
+ * An overnight in its own card (L13, DECISIONS.md 441): the city, the hotel and how long, the van once you've typed it,
+ * and, for a 24+ hour overnight, the report it runs to.
+ */
+function OvernightCard({ night, until }: { night: OvernightRef; until: TripDay | null }) {
+  const long = until && night.night && until.date > addDays(night.night, 1)
   return (
-    <Row
-      icon={icons.hotel}
-      label={
-        <span>
-          Overnight · <span className="font-semibold">{night.city ? `${night.city} (${night.airport})` : night.airport}</span>
+    <Card title={`Overnight · ${night.city ? `${night.city} (${night.airport})` : night.airport}`}>
+      <a href={`#/flights/overnight/${night.id}`} className="flex items-start gap-3 p-5">
+        <span className="w-7 shrink-0">{icons.hotel}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">{night.hotel ?? 'Hotel not listed yet'}</span>
+          <span className="mt-0.5 block text-xs text-ink-soft">
+            {night.layoverMinutes ? `${hm(night.layoverMinutes)} layover` : 'Layover'}
+            {long && until ? ` · until ${shortDay(until.date)}, report ${until.report}` : ''}
+          </span>
+          {night.vanUtc && (
+            <span className="mt-1.5 block text-sm">
+              Van <span className="font-semibold">{new Date(night.vanUtc).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+              {night.vanUtc && <span className="text-xs text-ink-soft"> · {shortDay(night.vanUtc.slice(0, 10))}</span>}
+            </span>
+          )}
         </span>
-      }
-      hint={`${night.hotel ?? 'Hotel not listed yet'}${night.layoverMinutes ? ` · ${hm(night.layoverMinutes)} layover` : ''}`}
-      href={`#/flights/overnight/${night.id}`}
-    />
+        <span className="text-ink-soft" aria-hidden>
+          ›
+        </span>
+      </a>
+    </Card>
   )
+}
+
+const addDays = (date: string, n: number) => {
+  const d = new Date(date + 'T12:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
 }
 
 function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month: number; tripKey: string; onSignedOut: () => void }) {
@@ -590,7 +621,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
     d.legs.flatMap((l) => {
       const from = at(l.origin)
       const to = at(l.destination)
-      return from && to && l.origin !== l.destination ? [{ from, to, highlight: t.status === 'now' && d.date === today }] : []
+      // Today's flights blue and on top, the rest gray (L13).
+      return from && to && l.origin !== l.destination ? [{ from, to, kind: t.status === 'now' && d.date === today ? ('today' as const) : ('other' as const) }] : []
     }),
   )
   const pins: MapPin[] = trip.airports.flatMap((a) => {
@@ -598,6 +630,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
     return s ? [{ at: s, label: a.code, kind: 'airport' as const, title: a.city ? `${a.code}, ${a.city}` : a.code }] : []
   })
   const missing = trip.airports.filter((a) => !spotOf(a)).map((a) => a.code)
+  const worked = trip.days.filter((d) => !d.hotelDay)
   const p = trip.pay
   // What you're flying (L13): each leg's plane where its tail is known, else its planned type; deadheads left out. A trip
   // with a swapped plane lists both.
@@ -610,7 +643,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
 
   return (
     <Page>
-      <PageHeader title={`Trip ${t.code}`} sub={`${dayRange(t.firstDay, t.lastDay)} · ${t.days} ${t.days === 1 ? 'day' : 'days'}`} back={{ href: '#/flights/trips', label: 'My Trips' }} />
+      <PageHeader title={`Trip ${t.code}`} sub={dayRange(t.firstDay, t.lastDay)} back={{ href: '#/flights/trips', label: 'My Trips' }} />
       {t.dropped && (
         <p className="mt-3 rounded-2xl bg-ink/[0.06] px-4 py-3 text-xs text-ink-soft">You dropped this trip, so it's left out of your pay and everywhere else.</p>
       )}
@@ -647,11 +680,18 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
         </section>
       )}
 
-      {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} />}
+      {/* In the order it happens (L13, DECISIONS.md 441): the commute, each day and its overnight, the commute home. A day at
+          the hotel on a 24+ hour overnight is part of that overnight. */}
+      {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="out" />}
 
-      {trip.days.map((d) => (
-        <TripDayCard key={d.date} day={d} isToday={d.date === today} />
+      {worked.map((d, i) => (
+        <Fragment key={d.date}>
+          <TripDayCard day={d} isToday={d.date === today} />
+          {d.overnight && <OvernightCard night={d.overnight} until={worked[i + 1] ?? null} />}
+        </Fragment>
       ))}
+
+      {t.status !== 'done' && !t.dropped && <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="home" />}
 
       {trip.crew.length > 0 && (
         <Card
@@ -692,7 +732,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
       {p && (
         <Card title="Pay for this trip">
           {p.live && p.scheduledTotalCents != null && (
-            <p className="mx-5 mb-1 rounded-2xl bg-good/10 px-3 py-2 text-xs font-semibold text-good">
+            <p className="mx-5 mt-4 mb-1 rounded-2xl bg-good/10 px-3 py-2 text-xs font-semibold text-good">
               Updated from your flights' real times: {p.totalCents >= p.scheduledTotalCents ? '+' : '−'}
               {formatCents(Math.abs(p.totalCents - p.scheduledTotalCents))} before taxes. Your payday forecast follows.
             </p>
@@ -735,26 +775,28 @@ const wholeDollars = (cents: number) => '$' + Math.round(cents / 100).toLocaleSt
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="neu rounded-2xl px-2 py-3">
-      <span className="block text-base font-bold tabular-nums">{value}</span>
       <span className="block text-[11px] text-ink-soft">{label}</span>
+      <span className="block text-base font-bold tabular-nums">{value}</span>
       {sub && <span className="block text-[10px] text-ink-soft">{sub}</span>}
     </div>
   )
 }
 
+/** A day of the trip (L13): report first, the flights, then release, duty and credit after the last one. */
 function TripDayCard({ day, isToday }: { day: TripDay; isToday: boolean }) {
   return (
     <Card title={`${isToday ? 'Today · ' : ''}${new Date(day.date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}`}>
-      <p className="px-5 pt-4 text-xs text-ink-soft">
-        Report <span className="font-semibold text-ink">{day.report}</span> · Release <span className="font-semibold text-ink">{day.release}</span> · Duty {hm(day.dutyMinutes)} · Credit{' '}
-        {hm(day.creditMinutes)}
+      <p className="px-5 pt-4 pb-1 text-sm">
+        Report <span className="font-semibold tabular-nums">{day.report}</span>
       </p>
       <Rows>
         {day.legs.map((l, i, all) => (
-          <LegRow key={l.seq} leg={l} last={i === all.length - 1 && !day.overnight} />
+          <LegRow key={l.seq} leg={l} next={all[i + 1] ?? null} after={i > 0 && all[i - 1].turnMinutes != null} />
         ))}
-        {day.overnight && <OvernightRow night={day.overnight} />}
       </Rows>
+      <p className="border-t border-ink/[0.07] px-5 py-3.5 text-xs text-ink-soft">
+        Release <span className="font-semibold text-ink tabular-nums">{day.release}</span> · Duty {hm(day.dutyMinutes)} · Credit {hm(day.creditMinutes)}
+      </p>
     </Card>
   )
 }

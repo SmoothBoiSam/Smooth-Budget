@@ -19,6 +19,26 @@ namespace SmoothBudget.Api.Tests;
 /// </summary>
 public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
 {
+    [Fact]
+    public void A_day_at_the_hotel_on_a_long_overnight_is_part_of_one_overnight()
+    {
+        // Out to PIR on the 21st; the 22nd is printed as CDT PIR-PIR 13:00-14:00 for its pay; home on the 23rd.
+        static SmoothBudget.Core.Pay.ScheduleLeg Leg(int seq, string flight, string from, string to, int block) =>
+            new(seq, flight, from, to, new TimeOnly(13, 0), new TimeOnly(14, 0), block, block, false);
+        var days = new List<SmoothBudget.Core.Pay.DutyDay>
+        {
+            new(new DateOnly(2027, 2, 21), new TimeOnly(18, 0), new TimeOnly(20, 43), 83, 83, 300, 163, [Leg(1, "9101", "DEN", "PIR", 83)], "Riverside Suites", 917),
+            new(new DateOnly(2027, 2, 22), new TimeOnly(13, 0), new TimeOnly(14, 0), 0, 0, 252, 60, [Leg(2, "CDT", "PIR", "PIR", 0)], null, 1035),
+            new(new DateOnly(2027, 2, 23), new TimeOnly(6, 15), new TimeOnly(14, 0), 102, 102, 276, 465, [Leg(3, "9102", "PIR", "DEN", 102)]),
+        };
+        Assert.True(days[1].IsHotelDay);
+        Assert.False(days[0].IsHotelDay);
+        var trip = new FlownTrip(2027, 2, new SmoothBudget.Core.Pay.Pairing("N1 02/21", "N1", new DateTime(2027, 2, 21, 18, 0, 0), 185, 828, 3600, days), false);
+        // One overnight, from the 21st's release to the 23rd's report, with the first night's hotel; the 22nd isn't worked.
+        Assert.Equal([(new DateOnly(2027, 2, 21), "PIR", "Riverside Suites", (int?)(917 + 60 + 1035))], trip.Nights.ToList());
+        Assert.Equal([new DateOnly(2027, 2, 21), new DateOnly(2027, 2, 23)], trip.Worked.Select(d => d.Date).ToList());
+    }
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
     private static readonly TimeZoneInfo Denver = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
 

@@ -30,8 +30,11 @@ export function CommuteLine({ plan, className = '' }: { plan: CommutePlan; class
   )
 }
 
-/** A trip's commute, short: when to leave home and which train; the backup in a line; the train home. */
-export function CommuteCard({ year, month, tripKey }: { year: number; month: number; tripKey: string }) {
+/**
+ * A trip's commute, one way (L13, DECISIONS.md 441): "out" at the top of the trip (when to leave home, which train, the
+ * backup), "home" after its last flight (the train home). The trip page shows each where it falls in the trip.
+ */
+export function CommuteCard({ year, month, tripKey, part }: { year: number; month: number; tripKey: string; part: 'out' | 'home' }) {
   const [plan, setPlan] = useState<CommutePlan | null | undefined>(undefined)
   useEffect(() => {
     flightsApi
@@ -42,32 +45,42 @@ export function CommuteCard({ year, month, tripKey }: { year: number; month: num
   if (!plan) return null
   const o = plan.out
   const h = plan.home
+  if (part === 'out' && !o && !plan.note) return null
+  if (part === 'home' && !h) return null
   return (
-    <Card title="Commute">
-      <div className="divide-y divide-ink/10">
-        {o && (
+    <Card title={part === 'out' ? 'Commute' : 'Commute home'}>
+      {part === 'out' ? (
+        <div className="px-5 py-4">
+          {o ? (
+            <>
+              <p className="text-xs text-ink-soft">{shortDay(o.date)}</p>
+              <p className="text-lg font-bold text-gold-ink">Leave home by {o.leaveBy}</p>
+              <p className="text-sm">
+                Take the <b>{o.train.departs}</b> {o.train.route} from {plan.station}
+                <Status t={o.train} />
+              </p>
+              {o.change && <p className="mt-2 rounded-2xl bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-ink">{o.change}</p>}
+              {o.backup && <p className="mt-1 text-xs text-ink-soft">Backup: the {o.backup.departs}</p>}
+            </>
+          ) : (
+            <p className="text-sm text-ink-soft">{plan.note}</p>
+          )}
+        </div>
+      ) : (
+        h && (
           <div className="px-5 py-4">
-            <p className="text-xs text-ink-soft">{shortDay(o.date)}</p>
-            <p className="text-lg font-bold text-gold-ink">Leave home by {o.leaveBy}</p>
-            <p className="text-sm">
-              Take the <b>{o.train.departs}</b> {o.train.route} from {plan.station}
-              <Status t={o.train} />
+            <p className="text-xs text-ink-soft">
+              {shortDay(h.date)} · released {h.release}
             </p>
-            {o.change && <p className="mt-2 rounded-2xl bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-ink">{o.change}</p>}
-            {o.backup && <p className="mt-1 text-xs text-ink-soft">Backup: the {o.backup.departs}</p>}
-          </div>
-        )}
-        {plan.note && <p className="px-5 py-4 text-sm text-ink-soft">{plan.note}</p>}
-        {h && (
-          <div className="px-5 py-4">
-            <p className="text-xs text-ink-soft">{shortDay(h.date)} · home</p>
+            <p className="text-lg font-bold">Train home at {h.train.departs}</p>
             <p className="text-sm">
-              Take the <b>{h.train.departs}</b> {h.train.route} from {plan.airport}
+              The {h.train.route} from {plan.airport}
               <Status t={h.train} />
             </p>
+            {h.home && <p className="mt-1 text-xs text-ink-soft">Home about {h.home}</p>}
           </div>
-        )}
-      </div>
+        )
+      )}
     </Card>
   )
 }
