@@ -92,6 +92,18 @@ public static class PartnerEndpoints
         });
 
         // Her contribution sent early (DECISIONS.md 166): a transfer from just before this budget month counts toward it.
+        // A friend's money that's late (DECISIONS.md 458): is it still coming? Yes by a day, or no.
+        p.MapGet("/late", async (HttpContext ctx, LateContributionService late, CancellationToken ct) => Results.Ok(await late.OpenAsync(ctx.User.HouseholdId(), ct)));
+        p.MapGet("/late/{arrangementId:guid}", async (Guid arrangementId, DateOnly month, HttpContext ctx, LateContributionService late, CancellationToken ct) =>
+            await late.OneAsync(ctx.User.HouseholdId(), arrangementId, month, ct) is { } one ? Results.Ok(one) : Results.NotFound());
+        p.MapPut("/late/{arrangementId:guid}", async (Guid arrangementId, LateAnswerRequest req, HttpContext ctx, LateContributionService late, CancellationToken ct) =>
+            await late.AnswerAsync(ctx.User.HouseholdId(), arrangementId, req, ct) switch
+            {
+                (false, _) => Results.NotFound(),
+                (_, { } problem) => Results.ValidationProblem(new Dictionary<string, string[]> { ["comingBy"] = [problem] }),
+                _ => Results.NoContent(),
+            });
+
         p.MapPost("/early/{id:guid}", async (Guid id, HttpContext ctx, AppDbContext db, Budget.BudgetMonthService months,
             CategorizationService categorization, Budget.AutoBudgetService auto, CancellationToken ct) =>
         {

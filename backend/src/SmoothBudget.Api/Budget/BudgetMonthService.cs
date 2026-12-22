@@ -250,7 +250,11 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
         // Only a month still open: a closed one keeps the numbers it closed with (DECISIONS.md 429).
         var earlier = row.ClosedUtc is null && !perMonth.Any(p => p.ClosingLimitCents is not null)
             ? await CardWindow.EarlierAsync(db, householdId, range, (await ContextAsync(householdId, ct)).Today, ct) : 0;
-        return new MonthData(row, range, categories, transactions, carried, contributions, contributions.Sum(c => c.ShortfallCents), earlier);
+        // A friend's money you said was coming late, then said wasn't, after its month had closed (DECISIONS.md 458): it
+        // comes out of the month you said so in.
+        var lateNo = await db.ContributionDelays.Where(d => d.HouseholdId == householdId && d.Declined && d.CarryCents > 0
+            && d.DeclinedOn >= range.Start && d.DeclinedOn <= range.End).SumAsync(d => d.CarryCents, ct);
+        return new MonthData(row, range, categories, transactions, carried, contributions, contributions.Sum(c => c.ShortfallCents) + lateNo, earlier);
     }
 
     /// <summary>
@@ -369,10 +373,15 @@ public class BudgetMonthService(AppDbContext db, TimeProvider clock)
         var arrangements = await db.PartnerArrangements.AsNoTracking()
             .Where(a => a.HouseholdId == householdId && a.StartsOn <= range.End)
             .OrderBy(a => a.CreatedUtc)
-            .Select(a => new { a.FriendId, Arrangement = new ContributionArrangement(a.Id, a.CategoryId, a.AmountCents, a.WindowFromDay, a.WindowToDay) })
+            .Select(a => new { a.FriendId, Arrangement = new ContributionArrangement(a.Id, a.CategoryId, a.AmountCents, a.WindowFromDay, a.WindowToDay, null, false) })
             .ToListAsync(ct);
         if (arrangements.Count == 0)
             return [];
+        // Your answers for this month: still coming by a day, or not coming (DECISIONS.md 458).
+        var delays = await db.ContributionDelays.AsNoTracking().Where(d => d.HouseholdId == householdId && d.MonthStart == range.Start)
+            .ToDictionaryAsync(d => d.ArrangementId, ct);
+        arrangements = arrangements.Select(x => delays.TryGetValue(x.Arrangement.Id, out var d)
+            ? new { x.FriendId, Arrangement = x.Arrangement with { ComingBy = d.ComingBy, Declined = d.Declined } } : x).ToList();
         var deposits = await db.Transactions.AsNoTracking()
             .Where(t => t.HouseholdId == householdId && t.IsPartnerTransfer && t.AmountCents < 0 && !t.IsTransfer
                         && ((t.Date >= range.Start && t.Date <= range.End) || t.CountsForMonthStart == range.Start))

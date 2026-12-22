@@ -316,10 +316,12 @@ public class NotificationService(
                 $"{i.Name} went up{(i.PreviousAmountCents is { } was ? $" from {PayEngine.Dollars(was)}" : "")} to {PayEngine.Dollars(i.AmountCents)}.", "#/budget", "price")));
 
         // Each friend's own, opening their page (DECISIONS.md 211).
-        foreach (var c in (h.Contributions ?? []).Where(c => c.State == "late"))
-            list.Add(("partner", $"partnerlate:{c.WindowStart:yyyy-MM-dd}:{c.ArrangementId}", new PushMessage("Contribution late",
-                $"{c.FriendName ?? "Your friend"}'s {PayEngine.Dollars(c.ExpectedCents)} toward {c.CategoryName} hasn't arrived. Left to Spend counts without it for now.",
-                c.FriendId is { } fid ? $"#/friends/{fid}" : "#/friends", "partner")));
+        // Once each time it's due and doesn't come: the window, then each day you said it was coming by (DECISIONS.md 458).
+        var late = services.GetRequiredService<Transactions.LateContributionService>();
+        foreach (var c in await late.OpenAsync(householdId, ct))
+            list.Add(("partner", $"partnerlate:{c.MonthStart:yyyy-MM-dd}:{c.ArrangementId}:{c.DueBy:yyyy-MM-dd}", new PushMessage("Is it still coming?",
+                $"{c.FriendName}'s {PayEngine.Dollars(c.MissingCents)} toward {c.CategoryName} hasn't arrived. Left to Spend counts without it until you say it's still coming.",
+                $"#/money/{c.ArrangementId}/{c.MonthStart:yyyy-MM-dd}", "partner")));
 
         // A bank that stopped syncing: weekly until it's fixed (the week is part of the key).
         var week = System.Globalization.ISOWeek.GetYear(today.ToDateTime(TimeOnly.MinValue)) * 100 + System.Globalization.ISOWeek.GetWeekOfYear(today.ToDateTime(TimeOnly.MinValue));

@@ -658,16 +658,19 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         DateOnly PaydayBefore(DateOnly pay) => PaydayService.PaydayBefore(pay, c.Rules);
         // A friend's fixed contribution that has already arrived is sitting in the account, waiting for its bill
         // (DECISIONS.md 253): by budget month, what each contribution has received.
-        var arrivedByMonth = new Dictionary<DateOnly, Dictionary<Guid, long>>();
+        var arrivedByMonth = new Dictionary<DateOnly, Dictionary<Guid, ContributionStatus>>();
         if (arrangements.Count > 0)
             foreach (var day in checks.SelectMany(x => new[] { x.Period.PayDate, PayCalendar.PeriodContaining(x.Period.End.AddDays(1), c.Rules).PayDate.AddDays(-1) }).Append(c.Today))
             {
                 var m = c.Calendar.MonthContaining(day);
                 if (!arrivedByMonth.ContainsKey(m.Start))
-                    arrivedByMonth[m.Start] = (await months.ContributionsAsync(householdId, m, ct)).ToDictionary(s => s.ArrangementId, s => s.ReceivedCents);
+                    arrivedByMonth[m.Start] = (await months.ContributionsAsync(householdId, m, ct)).ToDictionary(s => s.ArrangementId);
             }
-        long Arrived(Guid arrangementId, DateOnly due) =>
-            arrivedByMonth.TryGetValue(c.Calendar.MonthContaining(due).Start, out var got) && got.TryGetValue(arrangementId, out var cents) ? cents : 0;
+        ContributionStatus? StatusOf(Guid arrangementId, DateOnly due) =>
+            arrivedByMonth.TryGetValue(c.Calendar.MonthContaining(due).Start, out var got) && got.TryGetValue(arrangementId, out var s) ? s : null;
+        long Arrived(Guid arrangementId, DateOnly due) => StatusOf(arrangementId, due)?.ReceivedCents ?? 0;
+        // You said it isn't coming this month (DECISIONS.md 458): the bill counts as yours, less what came.
+        bool NotComing(Guid arrangementId, DateOnly due) => StatusOf(arrangementId, due)?.Declined == true;
         // Income you said is coming, like a bonus (DECISIONS.md 263): it's money for the check it lands with, from that
         // payday to the next, until it lands (then it's in the balance) or is late. Without it, a small check before a big
         // bonus asked the check before it to hold back money the bonus would cover.
@@ -809,16 +812,20 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
             var from = current ? c.Today : pay;
             var offsetUsed = new HashSet<Guid>();
             var friendsComing = new List<ComingDto>();
-            var bills = items.Where(b => b.NextExpected >= from && b.NextExpected < next).OrderBy(b => b.NextExpected).Select(b =>
+            // A bill past its usual day that hasn't come out yet stays on the check you're on until it does (DECISIONS.md 458),
+            // rolling over to the next check if it's still unpaid then, until it's late enough to look canceled (a third of
+            // its cycle, at least 5 days), when it drops out of the bills as possibly canceled.
+            var bills = items.Where(b => (current || b.NextExpected >= from) && b.NextExpected < next).OrderBy(b => b.NextExpected).Select(b =>
             {
                 var toward = b.CategoryId is { } cat && offsetUsed.Add(cat)
                     ? arrangements.Where(a => a.CategoryId == cat && a.StartsOn <= b.NextExpected).ToList() : [];
-                var covered = Math.Min(b.AmountCents, toward.Sum(a => a.AmountCents));
+                var covered = Math.Min(b.AmountCents, toward.Sum(a => NotComing(a.Id, b.NextExpected) ? Math.Min(a.AmountCents, Arrived(a.Id, b.NextExpected)) : a.AmountCents));
                 // A friend's part that hasn't arrived yet (DECISIONS.md 277), expected from the start of their usual window.
                 foreach (var a in toward)
-                    if (a.AmountCents - Math.Min(a.AmountCents, Arrived(a.Id, b.NextExpected)) is var left and > 0)
+                    if (!NotComing(a.Id, b.NextExpected) && a.AmountCents - Math.Min(a.AmountCents, Arrived(a.Id, b.NextExpected)) is var left and > 0)
                         friendsComing.Add(new ComingDto($"{a.Friend.Name} sends {PayEngine.Dollars(left)}", left,
-                            PartnerContributions.Window(c.Calendar.MonthContaining(b.NextExpected), a.WindowFromDay, a.WindowToDay).Start));
+                            StatusOf(a.Id, b.NextExpected)?.ComingBy
+                            ?? PartnerContributions.Window(c.Calendar.MonthContaining(b.NextExpected), a.WindowFromDay, a.WindowToDay).Start));
                 // Whoever sends toward it (DECISIONS.md 211): "Jane sends", "Jane and Alex send".
                 var senders = toward.Select(a => a.Friend.Name).Distinct().ToList();
                 var who = $"{Shared.SharedService.JoinNames(senders) ?? "Your friend"} {(senders.Count > 1 ? "send" : "sends")}";

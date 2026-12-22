@@ -15,6 +15,7 @@ import PetsApp from './PetsApp'
 import DaysApp from './DaysApp'
 import QuestsApp from './QuestsApp'
 import FlightsApp from './FlightsApp'
+import LateMoneyScreen from './LateMoneyScreen'
 import { inViewTransition, reducedMotion } from './motion'
 import { saved, useOnline } from './offline'
 import { ConfirmHost, DemoBar, OfflineBar } from './ui'
@@ -23,7 +24,7 @@ import { ConfirmHost, DemoBar, OfflineBar } from './ui'
  * Where you are (DECISIONS.md 337): Home at the bare address; Budget's home page at #/home; Breakdown at #/budget;
  * Settings at #/more. The addresses are older than the names, and are kept so links keep working.
  */
-type Route = 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'paysetup' | 'more' | 'friends' | 'friend' | 'pets' | 'days' | 'quests' | 'flights'
+type Route = 'latemoney' | 'home' | 'budgethome' | 'transactions' | 'breakdown' | 'review' | 'paytasks' | 'paysetup' | 'more' | 'friends' | 'friend' | 'pets' | 'days' | 'quests' | 'flights'
 
 const noop = () => undefined
 
@@ -88,6 +89,8 @@ function currentRoute(): Route {
   if (hash === 'quests' || hash.startsWith('quests/') || hash.startsWith('quests?')) return 'quests'
   // Smooth Flights, under #/flights (DECISIONS.md 390).
   if (hash === 'flights' || hash.startsWith('flights/') || hash.startsWith('flights?')) return 'flights'
+  // A friend's money that's late: is it still coming? (DECISIONS.md 458)
+  if (hash.startsWith('money/')) return 'latemoney'
   if (hash === 'transactions' || hash.startsWith('transactions?')) return 'transactions' // all transactions and search (DECISIONS.md 171, 259)
   if (hash === 'tasks/payday') return 'paytasks'
   if (hash.startsWith('tasks/')) return 'review' // tasks/transactions
@@ -176,6 +179,7 @@ export default function App() {
       {route === 'flights' && <FlightsApp onSignedOut={signedOut} />}
       {route === 'friends' && <FriendsScreen onSignedOut={signedOut} />}
       {route === 'friend' && <FriendScreen key={window.location.hash} id={window.location.hash.slice('#/friends/'.length)} onSignedOut={signedOut} />}
+      {route === 'latemoney' && <LateMoneyScreen key={window.location.hash} onSignedOut={signedOut} />}
       {route === 'more' && <MoreScreen me={me} onChanged={noop} onSignedOut={signedOut} />}
       </div>
       {/* The pets (DECISIONS.md 295, 297): now and then Lola asleep on a card, or Draco coiled round a bar. */}

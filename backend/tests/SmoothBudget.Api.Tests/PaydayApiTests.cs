@@ -10,6 +10,7 @@ using SmoothBudget.Api.Auth;
 using SmoothBudget.Api.Data;
 using SmoothBudget.Api.Home;
 using SmoothBudget.Api.Import;
+using SmoothBudget.Api.Life;
 using SmoothBudget.Api.Payday;
 using SmoothBudget.Api.Savings;
 using SmoothBudget.Api.Transactions;
@@ -1102,6 +1103,65 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
         // Home's one warning shows (DECISIONS.md 275), even with nothing left to spend: checking is short, so Safe to Spend is
         // below zero by that much (408).
         Assert.True((await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.SafeToSpend!.SafeCents < 0);
+    }
+
+    [Fact]
+    public async Task A_friends_late_money_asks_if_its_still_coming_and_counts_until_the_day_you_say()
+    {
+        // DECISIONS.md 458. Feb 26, 2027: the friend's $800 toward rent didn't come in its window (Feb 18-24).
+        var c = await NewUserAsync(new DateTimeOffset(2027, 2, 26, 19, 0, 0, TimeSpan.Zero));
+        var me = (await c.GetFromJsonAsync<MeResponse>("/api/auth/me", Json))!;
+        var (arrangementId, friendId, checkingId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var h = me.HouseholdId;
+            var rent = new Category { Id = Guid.NewGuid(), HouseholdId = h, Name = "Rent", Type = SmoothBudget.Core.Budgeting.CategoryType.FixedBill, MonthlyLimitCents = 1_650_00 };
+            db.AddRange(rent, new Friend { Id = friendId, HouseholdId = h, Name = "Test Friend", TransferName = "TEST FRIEND" },
+                new Account { Id = checkingId, HouseholdId = h, Name = "Test Checking", Mask = "1111", Type = AccountType.Checking, Source = DataSource.Plaid, PlaidAccountId = "test-chk-late", CurrentBalanceCents = 1_000_00, CreatedUtc = DateTime.UtcNow },
+                new PartnerArrangement { Id = arrangementId, HouseholdId = h, FriendId = friendId, CategoryId = rent.Id, AmountCents = 800_00, StartsOn = new DateOnly(2027, 2, 8), CreatedUtc = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        async Task<List<LateContributionDto>> Open() => (await c.GetFromJsonAsync<List<LateContributionDto>>("/api/partner/late", Json))!;
+        async Task<long> Shortfall() => (await c.GetFromJsonAsync<HomeSummaryDto>("/api/home/summary", Json))!.PartnerShortfallCents;
+        async Task<List<string>> Asks() => (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!.Where(t => t.Key.StartsWith("money:")).Select(t => t.Title).ToList();
+
+        // Late: left out of Left to Spend, and asked about.
+        var late = Assert.Single(await Open());
+        Assert.Equal((800_00L, false), (late.MissingCents, late.AskedBefore));
+        Assert.Equal(800_00L, await Shortfall());
+        Assert.Equal(["Is Test Friend’s $800.00 for Rent still coming?"], await Asks());
+
+        // Too far out, or not after today: no.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/partner/late/{arrangementId}", new LateAnswerRequest(late.MonthStart, new DateOnly(2027, 2, 26), false), Json)).StatusCode);
+        // Still coming by Mar 10, after the budget month ends: counted again, and not asked about.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/partner/late/{arrangementId}", new LateAnswerRequest(late.MonthStart, new DateOnly(2027, 3, 10), false), Json)).StatusCode);
+        Assert.Empty(await Open());
+        Assert.Equal(0L, await Shortfall());
+        Assert.Empty(await Asks());
+
+        // It lands Mar 9, in the next budget month: it counts for the month it was for.
+        var paid = Guid.NewGuid();
+        app.Clock.SetUtcNow(new DateTimeOffset(2027, 3, 9, 19, 0, 0, TimeSpan.Zero));
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.Transactions.Add(new Transaction
+            {
+                Id = paid, HouseholdId = me.HouseholdId, AccountId = checkingId, Date = new DateOnly(2027, 3, 9), AmountCents = -800_00, Merchant = "TEST FRIEND",
+                Description = "ZELLE FROM TEST FRIEND", Kind = TransactionKind.PartnerTransfer, IsPartnerTransfer = true, FriendId = friendId, Source = DataSource.Csv, CreatedUtc = DateTime.UtcNow,
+            });
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<CategorizationService>().MatchContributionsAsync(me.HouseholdId, default);
+        }
+        using (var scope = app.Services.CreateScope())
+            Assert.Equal(late.MonthStart, (await scope.ServiceProvider.GetRequiredService<AppDbContext>().Transactions.SingleAsync(t => t.Id == paid)).CountsForMonthStart);
+        var month = (await c.GetFromJsonAsync<LateContributionDto>($"/api/partner/late/{arrangementId}?month={late.MonthStart:yyyy-MM-dd}", Json))!;
+        Assert.Equal(0L, month.MissingCents);
+
+        // "No" for a month: out of it, and not asked again.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/partner/late/{arrangementId}", new LateAnswerRequest(late.MonthStart, null, true), Json)).StatusCode);
+        Assert.DoesNotContain(await Open(), x => x.MonthStart == late.MonthStart);
     }
 
     [Fact]

@@ -225,6 +225,26 @@ public class CategorizationService(AppDbContext db, TimeProvider clock)
             .Where(t => t.HouseholdId == householdId && t.IsPartnerTransfer && t.AmountCents < 0 && !t.IsTransfer && (t.Date >= from || t.CountsForMonthStart >= from))
             .ToListAsync(ct);
 
+        // Paid late, after its month ended (DECISIONS.md 458): with a month's contribution still coming by a day you said,
+        // her biggest payment after that month, up to that day, counts for it (oldest month first). Not one you said was
+        // something else, one already moved to a month, or when the month already has hers in full.
+        var delays = await db.ContributionDelays.AsNoTracking().Where(d => d.HouseholdId == householdId).ToListAsync(ct);
+        foreach (var d in delays.Where(d => !d.Declined && d.ComingBy is not null).OrderBy(d => d.MonthStart))
+        {
+            if (arrangements.FirstOrDefault(x => x.Id == d.ArrangementId) is not { } a) continue;
+            var m = calendar.MonthContaining(d.MonthStart);
+            var hers = rows.Where(t => t.FriendId == a.FriendId).ToList();
+            bool CountsThere(Transaction t) => t.CountsForMonthStart is { } c ? c == m.Start : m.Contains(t.Date);
+            if (hers.Any(t => CountsThere(t) && -t.AmountCents >= a.AmountCents && !(t.CategorySource == CategorySource.User && t.Kind != TransactionKind.PartnerContribution)))
+                continue;
+            var paid = hers.Where(t => t.CountsForMonthStart is null && t.Date > m.End && t.Date <= d.ComingBy
+                    && !(t.CategorySource == CategorySource.User && t.Kind != TransactionKind.PartnerContribution))
+                .OrderBy(t => t.AmountCents).ThenBy(t => t.Date).FirstOrDefault();
+            if (paid is not null) paid.CountsForMonthStart = m.Start;
+        }
+        DateOnly? By(Guid arrangement, DateOnly month) => delays.FirstOrDefault(d => d.ArrangementId == arrangement && d.MonthStart == month)?.ComingBy;
+        bool No(Guid arrangement, DateOnly month) => delays.Any(d => d.ArrangementId == arrangement && d.MonthStart == month && d.Declined);
+
         // Each friend's transfers, month by month. A transfer sent early counts in the month you moved it to (DECISIONS.md 166).
         foreach (var month in rows.GroupBy(t => (t.FriendId, Month: t.CountsForMonthStart is { } m ? calendar.MonthContaining(m) : calendar.MonthContaining(t.Date))))
         {
@@ -233,7 +253,8 @@ public class CategorizationService(AppDbContext db, TimeProvider clock)
                 continue;
             var first = active[0].Friend.Name;
             var statuses = PartnerContributions.Match(
-                active.Select(a => new ContributionArrangement(a.Id, a.CategoryId, a.AmountCents, a.WindowFromDay, a.WindowToDay)).ToList(),
+                active.Select(a => new ContributionArrangement(a.Id, a.CategoryId, a.AmountCents, a.WindowFromDay, a.WindowToDay,
+                    By(a.Id, month.Key.Month.Start), No(a.Id, month.Key.Month.Start))).ToList(),
                 month.Key.Month,
                 month.Select(t => new PartnerDeposit(t.Id, t.Date, -t.AmountCents,
                     t.CategorySource == CategorySource.User && t.Kind == TransactionKind.PartnerContribution,

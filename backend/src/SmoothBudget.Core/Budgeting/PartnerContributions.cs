@@ -4,7 +4,10 @@ namespace SmoothBudget.Core.Budgeting;
 /// A fixed contribution from the partner toward one category (SPEC section 3: "$800 a month toward rent"). It arrives
 /// between <see cref="WindowFromDay"/> and <see cref="WindowToDay"/> of the budget month (Appendix D: the 18th to 24th).
 /// </summary>
-public sealed record ContributionArrangement(Guid Id, Guid CategoryId, long ExpectedCents, int WindowFromDay = 18, int WindowToDay = 24);
+/// <param name="ComingBy">You said this month's is coming late, by this day (DECISIONS.md 458): it counts until then.</param>
+/// <param name="Declined">You said this month's isn't coming.</param>
+public sealed record ContributionArrangement(Guid Id, Guid CategoryId, long ExpectedCents, int WindowFromDay = 18, int WindowToDay = 24,
+    DateOnly? ComingBy = null, bool Declined = false);
 
 /// <summary>Money in from the partner. <see cref="LabeledContribution"/>: you said it's her contribution; <see cref="LabeledOther"/>: you said it isn't.</summary>
 /// <param name="CountsForMonthStart">
@@ -31,9 +34,11 @@ public enum ContributionState
 }
 
 /// <param name="ShortfallCents">What Left to Spend loses: the missing amount once the window has passed (0 before then).</param>
+/// <param name="ComingBy">Coming late, by this day, as you said (DECISIONS.md 458).</param>
+/// <param name="Declined">You said it isn't coming this month.</param>
 public sealed record ContributionStatus(
     Guid ArrangementId, Guid CategoryId, ContributionState State, long ExpectedCents, long ReceivedCents, Guid? MatchedDepositId,
-    DateOnly WindowStart, DateOnly WindowEnd, long ShortfallCents);
+    DateOnly WindowStart, DateOnly WindowEnd, long ShortfallCents, DateOnly? ComingBy = null, bool Declined = false);
 
 /// <summary>
 /// Matches the partner's fixed contributions for one budget month (SPEC section 3 and Appendix D):
@@ -58,22 +63,29 @@ public static class PartnerContributions
         foreach (var a in arrangements)
         {
             var (start, end) = Window(month, a.WindowFromDay, a.WindowToDay);
+            // Coming late, as you said (DECISIONS.md 458): it still counts until that day, and her biggest payment from the
+            // window's start to then is the one, over a smaller one you marked as hers.
+            var late = !a.Declined && a.ComingBy is { } by && by > end ? by : (DateOnly?)null;
+            var until = late ?? end;
             var inMonth = deposits.Where(d => d.CountsIn(month) && !used.Contains(d.Id) && d.AmountCents > 0).ToList();
-            var match = inMonth.Where(d => d.LabeledContribution || d.CountsForMonthStart is not null)
-                            .OrderByDescending(d => d.AmountCents).ThenBy(d => d.Date).FirstOrDefault()
-                        ?? inMonth.Where(d => !d.LabeledOther && d.Date >= start && d.Date <= end)
-                            .OrderByDescending(d => d.AmountCents).ThenBy(d => d.Date).FirstOrDefault();
-            var passed = today > end;
+            var match = late is not null
+                ? inMonth.Where(d => d.LabeledContribution || d.CountsForMonthStart is not null || (!d.LabeledOther && d.Date >= start && d.Date <= until))
+                    .OrderByDescending(d => d.AmountCents).ThenBy(d => d.Date).FirstOrDefault()
+                : inMonth.Where(d => d.LabeledContribution || d.CountsForMonthStart is not null)
+                      .OrderByDescending(d => d.AmountCents).ThenBy(d => d.Date).FirstOrDefault()
+                  ?? inMonth.Where(d => !d.LabeledOther && d.Date >= start && d.Date <= end)
+                      .OrderByDescending(d => d.AmountCents).ThenBy(d => d.Date).FirstOrDefault();
+            var passed = today > until || (a.Declined && today > end);
             if (match is null)
             {
                 result.Add(new ContributionStatus(a.Id, a.CategoryId, passed ? ContributionState.Late : ContributionState.Expected,
-                    a.ExpectedCents, 0, null, start, end, passed ? a.ExpectedCents : 0));
+                    a.ExpectedCents, 0, null, start, end, passed ? a.ExpectedCents : 0, late, a.Declined));
                 continue;
             }
             used.Add(match.Id);
             var state = match.AmountCents == a.ExpectedCents ? ContributionState.Received : ContributionState.DifferentAmount;
             var shortfall = passed ? Math.Max(0, a.ExpectedCents - match.AmountCents) : 0; // the rest may still come until the window ends
-            result.Add(new ContributionStatus(a.Id, a.CategoryId, state, a.ExpectedCents, match.AmountCents, match.Id, start, end, shortfall));
+            result.Add(new ContributionStatus(a.Id, a.CategoryId, state, a.ExpectedCents, match.AmountCents, match.Id, start, end, shortfall, late, a.Declined));
         }
         return result;
     }

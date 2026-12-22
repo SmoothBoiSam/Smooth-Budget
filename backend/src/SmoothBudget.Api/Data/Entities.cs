@@ -490,6 +490,28 @@ public class RecurringItem
 /// A fixed contribution from the partner toward one category (SPEC 3 and 4.8; the data model's PartnerArrangement).
 /// It belongs to the household, so a partner login can be added later without moving it.
 /// </summary>
+/// <summary>
+/// Your answer when a friend's contribution for a budget month didn't come in its window (DECISIONS.md 458): it's still
+/// coming, by <see cref="ComingBy"/>, or it isn't (<see cref="Declined"/>). One per contribution and month.
+/// </summary>
+public class ContributionDelay
+{
+    public Guid Id { get; set; }
+    public Guid HouseholdId { get; set; }
+    public Guid ArrangementId { get; set; }
+    /// <summary>The budget month it's for (its first day).</summary>
+    public DateOnly MonthStart { get; set; }
+    public DateOnly? ComingBy { get; set; }
+    public bool Declined { get; set; }
+    /// <summary>
+    /// Said "No" after that month had closed counting it as still coming: the missing amount comes out of the month you
+    /// said it in (<see cref="DeclinedOn"/>), so it isn't lost.
+    /// </summary>
+    public long CarryCents { get; set; }
+    public DateOnly? DeclinedOn { get; set; }
+    public DateTime UpdatedUtc { get; set; }
+}
+
 public class PartnerArrangement
 {
     public Guid Id { get; set; }

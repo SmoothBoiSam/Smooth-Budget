@@ -90,6 +90,7 @@ builder.Services.AddScoped<DemoSeeder>();
 builder.Services.AddScoped<TransferDetectionService>();
 builder.Services.AddScoped<ImportService>();
 builder.Services.AddScoped<CategorizationService>();
+builder.Services.AddScoped<SmoothBudget.Api.Transactions.LateContributionService>();
 builder.Services.AddScoped<CategoryDiscoveryService>();
 builder.Services.AddScoped<SmoothBudget.Api.Debt.DebtService>();
 builder.Services.AddScoped<SmoothBudget.Api.Debt.CardInterestService>();

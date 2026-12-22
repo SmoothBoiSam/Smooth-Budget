@@ -826,6 +826,46 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.ToTable("ConnectionShares");
                 });
 
+            modelBuilder.Entity("SmoothBudget.Api.Data.ContributionDelay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ArrangementId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("CarryCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateOnly?>("ComingBy")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Declined")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("DeclinedOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("MonthStart")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId");
+
+                    b.HasIndex("ArrangementId", "MonthStart")
+                        .IsUnique();
+
+                    b.ToTable("ContributionDelays");
+                });
+
             modelBuilder.Entity("SmoothBudget.Api.Data.CrewAlias", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3147,6 +3187,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.HasOne("SmoothBudget.Api.Data.HouseholdLink", null)
                         .WithMany()
                         .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("SmoothBudget.Api.Data.ContributionDelay", b =>
+                {
+                    b.HasOne("SmoothBudget.Api.Data.PartnerArrangement", null)
+                        .WithMany()
+                        .HasForeignKey("ArrangementId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

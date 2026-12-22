@@ -104,7 +104,7 @@ public sealed class PayTaskSource(PaydayService payday, Quests.PayPeriodQuests p
 /// money that's late or short, and a month with no income figure. Leftover moves are already pay period tasks, and
 /// transactions to confirm are Review's.
 /// </summary>
-public sealed class BudgetNoticeTaskSource(Home.HomeSummaryService home) : ITaskSource
+public sealed class BudgetNoticeTaskSource(Home.HomeSummaryService home, Transactions.LateContributionService late) : ITaskSource
 {
     public async Task<IReadOnlyList<TaskItem>> ItemsAsync(Guid householdId, Guid viewerUserId, CancellationToken ct)
     {
@@ -113,13 +113,11 @@ public sealed class BudgetNoticeTaskSource(Home.HomeSummaryService home) : ITask
         if (s.Sync.State is "stale" or "error")
             items.Add(new TaskItem("budget", "sync", s.Sync.State == "error" ? "Reconnect a bank" : "Bank data is out of date",
                 s.Sync.Message ?? "Bank sync needs a look", null, "todo", null, "#/more/banks", false, 1));
-        foreach (var c in (s.Contributions ?? []).Where(c => c.State == "late" || (c.State == "differentAmount" && c.ShortfallCents > 0)))
-        {
-            var what = $"{(c.FriendName is { } name ? $"{name}’s money" : "Money")} for {c.CategoryName}";
-            items.Add(new TaskItem("budget", $"money:{c.ArrangementId}", c.State == "late" ? $"{what} hasn’t come" : $"{what} came up short",
-                c.State == "late" ? $"{Money(c.ExpectedCents)} expected by {c.WindowEnd.ToString("MMM d", CultureInfo.InvariantCulture)}" : $"{Money(c.ReceivedCents)} of {Money(c.ExpectedCents)} came",
-                c.WindowEnd, "todo", null, c.FriendId is { } f ? $"#/friends/{f}" : "#/friends", false));
-        }
+        // A friend's money that's late or short, this month's or last month's (DECISIONS.md 458): is it still coming?
+        foreach (var c in await late.OpenAsync(householdId, ct))
+            items.Add(new TaskItem("budget", $"money:{c.ArrangementId}:{c.MonthStart:yyyy-MM-dd}", $"Is {c.FriendName}’s {Money(c.MissingCents)} for {c.CategoryName} still coming?",
+                $"{c.MonthLabel}’s, expected by {c.DueBy.ToString("MMM d", CultureInfo.InvariantCulture)}", c.DueBy, "todo", null,
+                $"#/money/{c.ArrangementId}/{c.MonthStart:yyyy-MM-dd}", false));
         if (s.IncomeUnknown)
             items.Add(new TaskItem("budget", "income", "Set this month’s income", "So Left to Spend can check the plan against your money", null, "todo", null, "#/budget/plan", false, 1));
         return items;

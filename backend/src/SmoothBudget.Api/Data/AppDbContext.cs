@@ -22,6 +22,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<DebtAccount> DebtAccounts => Set<DebtAccount>();
     public DbSet<RecurringItem> RecurringItems => Set<RecurringItem>();
     public DbSet<PartnerArrangement> PartnerArrangements => Set<PartnerArrangement>();
+    public DbSet<ContributionDelay> ContributionDelays => Set<ContributionDelay>();
     public DbSet<SavingsGoal> SavingsGoals => Set<SavingsGoal>();
     public DbSet<PayProfile> PayProfiles => Set<PayProfile>();
     public DbSet<ScheduleMonth> ScheduleMonths => Set<ScheduleMonth>();
@@ -517,6 +518,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Friend).WithMany().HasForeignKey(x => x.FriendId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.HouseholdId);
+        });
+
+        b.Entity<ContributionDelay>(e =>
+        {
+            e.HasOne<PartnerArrangement>().WithMany().HasForeignKey(x => x.ArrangementId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ArrangementId, x.MonthStart }).IsUnique();
             e.HasIndex(x => x.HouseholdId);
         });
 

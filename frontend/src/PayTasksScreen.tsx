@@ -229,6 +229,7 @@ function TaskCard({ c, onSkip }: { c: PayCheck; onSkip: (item: PlanItem, skipped
  */
 function PlanRow({ item, live, onSkip }: { item: PlanItem; live: boolean; onSkip: (item: PlanItem, skipped: boolean) => void }) {
   const [billsOpen, setBillsOpen] = useState(false)
+  const [today] = useState(() => new Date().toLocaleDateString('en-CA'))
   const keeps = item.kind === 'keep' || item.kind === 'hold'
   // Skipping is gone (Payback on each charge decides, DECISIONS.md 397); one skipped before can still be undone.
   const skippable = (item.parts ?? [item]).filter((p) => p.skippable && p.skipped && !p.done)
@@ -251,7 +252,9 @@ function PlanRow({ item, live, onSkip }: { item: PlanItem; live: boolean; onSkip
                 {item.bills.map((b) => (
                   <li key={b.name + b.due} className="flex justify-between gap-3 py-1">
                     <span>
-                      {b.name} <span className="text-ink-faint">· {formatDay(b.due)}</span>
+                      {b.name}{' '}
+                      {/* Past its usual day and not out yet: still held for (DECISIONS.md 458). */}
+                      {b.due < today ? <span className="font-semibold text-gold-ink">· late, was due {formatDay(b.due)}</span> : <span className="text-ink-faint">· {formatDay(b.due)}</span>}
                     </span>
                     <span className="tabular-nums">{formatCents(b.cents)}</span>
                   </li>

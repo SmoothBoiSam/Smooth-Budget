@@ -1146,6 +1146,21 @@ export function joinToken(): string | null {
   return m ? m[1] : null
 }
 
+/** A friend's money that didn't come in its window (DECISIONS.md 458). */
+export type LateContribution = {
+  arrangementId: string
+  monthStart: string
+  monthLabel: string
+  friendId: string
+  friendName: string
+  categoryName: string
+  missingCents: number
+  expectedCents: number
+  dueBy: string
+  askedBefore: boolean
+  comingBy?: string | null
+  declined?: boolean
+}
 export const partnerPlanApi = {
   /** One friend's money: their fixed contributions and recent transfers (DECISIONS.md 211). */
   overview: (friendId: string) => request<PartnerOverview>('GET', `/partner?friendId=${encodeURIComponent(friendId)}`),
@@ -1156,6 +1171,10 @@ export const partnerPlanApi = {
   removeContribution: (id: string) => request<void>('DELETE', `/partner/contributions/${id}`),
   /** Her transfer from just before this budget month counts toward this month's contribution (DECISIONS.md 166). */
   countEarly: (transactionId: string) => request<void>('POST', `/partner/early/${transactionId}`),
+  /** A friend's money that's late (DECISIONS.md 458): one month's, and your answer, still coming by a day or not. */
+  late: (arrangementId: string, month: string) => request<LateContribution>('GET', `/partner/late/${arrangementId}?month=${month}`),
+  answerLate: (arrangementId: string, month: string, comingBy: string | null, declined: boolean) =>
+    request<void>('PUT', `/partner/late/${arrangementId}`, { month, comingBy, declined }),
   undoEarly: (transactionId: string) => request<void>('DELETE', `/partner/early/${transactionId}`),
 }
 

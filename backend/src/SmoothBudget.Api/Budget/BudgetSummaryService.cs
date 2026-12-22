@@ -45,14 +45,14 @@ public record CardInterestDto(string Card, long Cents, int AprBps);
 /// <param name="FriendId">Who sends it, and <paramref name="FriendName"/> their name (DECISIONS.md 211).</param>
 public record ContributionStatusDto(
     Guid ArrangementId, Guid CategoryId, string CategoryName, string State, long ExpectedCents, long ReceivedCents,
-    DateOnly WindowStart, DateOnly WindowEnd, long ShortfallCents, Guid? FriendId = null, string? FriendName = null)
+    DateOnly WindowStart, DateOnly WindowEnd, long ShortfallCents, Guid? FriendId = null, string? FriendName = null, DateOnly? ComingBy = null, bool Declined = false)
 {
     public static List<ContributionStatusDto> From(IReadOnlyList<ContributionStatus>? statuses, IReadOnlyList<MonthCategory> categories,
         IReadOnlyDictionary<Guid, (Guid FriendId, string Name)>? senders = null) =>
         (statuses ?? []).Select(s => new ContributionStatusDto(s.ArrangementId, s.CategoryId,
             categories.FirstOrDefault(c => c.Id == s.CategoryId)?.Name ?? "", char.ToLowerInvariant(s.State.ToString()[0]) + s.State.ToString()[1..],
             s.ExpectedCents, s.ReceivedCents, s.WindowStart, s.WindowEnd, s.ShortfallCents,
-            senders?.GetValueOrDefault(s.ArrangementId).FriendId, senders?.GetValueOrDefault(s.ArrangementId).Name)).ToList();
+            senders?.GetValueOrDefault(s.ArrangementId).FriendId, senders?.GetValueOrDefault(s.ArrangementId).Name, s.ComingBy, s.Declined)).ToList();
 }
 
 public record BudgetGroupDto(

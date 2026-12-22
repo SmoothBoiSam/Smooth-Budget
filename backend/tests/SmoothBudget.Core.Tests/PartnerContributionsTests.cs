@@ -106,4 +106,38 @@ public class PartnerContributionsTests
         var dec = new BudgetMonthCalendar().MonthOf(2026, 12); // Dec 7 - Jan 6
         Assert.Equal((new DateOnly(2026, 12, 18), new DateOnly(2026, 12, 24)), PartnerContributions.Window(dec, 18, 24));
     }
+
+    // ---- DECISIONS.md 458: still coming late, by a day you said ------------------------------------------
+
+    private static ContributionStatus Late(DateOnly today, DateOnly? by, bool no, params PartnerDeposit[] deposits) =>
+        Assert.Single(PartnerContributions.Match([RentFromPartner with { ComingBy = by, Declined = no }], Nov, deposits, today));
+
+    [Fact]
+    public void Coming_late_it_counts_until_the_day_you_said_then_is_late_again()
+    {
+        var by = new DateOnly(2026, 12, 2);
+        var s = Late(new DateOnly(2026, 11, 28), by, false);
+        Assert.Equal((ContributionState.Expected, 0L, (DateOnly?)by), (s.State, s.ShortfallCents, s.ComingBy));
+        // The day passes with nothing: late again, and missing from Left to Spend.
+        s = Late(new DateOnly(2026, 12, 3), by, false);
+        Assert.Equal((ContributionState.Late, 800_00L), (s.State, s.ShortfallCents));
+    }
+
+    [Fact]
+    public void Coming_late_her_bigger_payment_by_then_is_the_one_over_a_small_one_marked_hers()
+    {
+        var rent = D(11, 30, 800_00);
+        var s = Late(new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), false, D(11, 8, 25_00, contribution: true), rent);
+        Assert.Equal((ContributionState.Received, rent.Id, 0L), (s.State, s.MatchedDepositId!.Value, s.ShortfallCents));
+        // Without your answer, the one you marked is hers, and the rest is missing once the window has passed.
+        s = Late(new DateOnly(2026, 12, 1), null, false, D(11, 8, 25_00, contribution: true), D(11, 30, 800_00));
+        Assert.Equal((ContributionState.DifferentAmount, 775_00L), (s.State, s.ShortfallCents));
+    }
+
+    [Fact]
+    public void Not_coming_it_is_late_once_the_window_has_passed()
+    {
+        var s = Late(new DateOnly(2026, 11, 26), new DateOnly(2026, 12, 2), true);
+        Assert.Equal((ContributionState.Late, 800_00L, true, (DateOnly?)null), (s.State, s.ShortfallCents, s.Declined, s.ComingBy));
+    }
 }
