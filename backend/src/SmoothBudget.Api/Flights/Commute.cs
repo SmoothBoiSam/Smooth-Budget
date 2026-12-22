@@ -336,7 +336,7 @@ public sealed class CommuteService(
         var months = await db.ScheduleMonths.AsNoTracking()
             .Where(m => m.HouseholdId == householdId && m.Year * 12 + m.Month >= a.Year * 12 + a.Month && m.Year * 12 + m.Month <= b.Year * 12 + b.Month)
             .ToListAsync(ct);
-        return months.Select(PaydayService.Input).SelectMany(i => i.Schedule.Pairings.Where(p => p.Days.Count > 0 && i.DroppedKeys?.Contains(p.Key) != true)).ToList();
+        return CarryOver.Unique(months.ToDictionary(m => (m.Year, m.Month), PaydayService.Input)).Where(t => !t.Dropped && t.Pairing.Days.Count > 0).Select(t => t.Pairing).ToList();
     }
 
     private static TimeZoneInfo Zone(string id) => ScheduleCsvParser.FindZone(id) ?? TimeZoneInfo.Utc;

@@ -2,11 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection;
 using SmoothBudget.Api.Auth;
+using SmoothBudget.Api.Data;
 using SmoothBudget.Api.Days;
 using SmoothBudget.Api.Life;
 using SmoothBudget.Api.Pets;
 using SmoothBudget.Api.Shared;
+using SmoothBudget.Core.Pay;
 using SmoothBudget.Core.Recurrence;
 
 namespace SmoothBudget.Api.Tests;
@@ -201,6 +204,28 @@ public class DaysApiTests(TestApp app) : IClassFixture<TestApp>
         });
         // A trip someone shares with you has its days, never its flights.
         Assert.All(items.Where(i => i.Kind == "trip" && i.Source == "people"), t => Assert.Null(t.Parts));
+    }
+
+    [Fact]
+    public async Task A_trip_into_the_next_month_is_on_the_calendar_once()
+    {
+        var (c, household) = await UserAsync("Casey");
+        // Nov 29 – Dec 1: November's schedule has it, and so does December's (DECISIONS.md 460).
+        DutyDay Day(DateOnly d) => new(d, new(8, 0), new(16, 0), 120, 150, 252, 480, [new ScheduleLeg(1, "1234", "AAA", "BBB", new(9, 0), new(11, 0), 120, 150, false)]);
+        var trip = new Pairing("T100 11/29", "T100", new DateTime(2026, 11, 29, 8, 0, 0), 360, 756, 3_360, [Day(new(2026, 11, 29)), Day(new(2026, 11, 30)), Day(new(2026, 12, 1))]);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            foreach (var month in new[] { 11, 12 })
+                db.ScheduleMonths.Add(new ScheduleMonth
+                {
+                    Id = Guid.NewGuid(), HouseholdId = household, Year = 2026, Month = month, Source = "text", ImportedUtc = DateTime.UtcNow,
+                    Json = JsonSerializer.Serialize(new ParsedSchedule(2026, month, "text", [], [trip], [], []), Payday.PaydayService.Json),
+                });
+            await db.SaveChangesAsync();
+        }
+        var trips = (await TimelineAsync(c)).Where(i => i.Kind == "trip" && i.Source == "budget").ToList();
+        Assert.Equal(new DateTime(2026, 11, 29, 8, 0, 0), Assert.Single(trips).Start);
     }
 
     [Fact]

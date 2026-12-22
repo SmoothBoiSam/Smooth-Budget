@@ -164,6 +164,7 @@ function MonthBody({ m, onOvertime, onPaid, onDropped }: { m: ScheduleMonth; onO
               {formatCents(t.perDiemCents)}
             </p>
             <p className="text-xs text-ink-faint">{t.days.map((d) => `${formatDay(d.date)} ${d.route} (${hm(d.creditMinutes)})`).join(' · ')}</p>
+            {t.note && <p className="text-xs text-ink-soft">{t.note}</p>}
             {onOvertime && (
               <label className="mt-1 flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={t.overtime} onChange={() => onOvertime(t.key)} className="accent-accent" />

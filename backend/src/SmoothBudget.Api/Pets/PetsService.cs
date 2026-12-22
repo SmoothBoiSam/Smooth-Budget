@@ -331,7 +331,8 @@ public sealed partial class PetsService(AppDbContext db, TimeProvider clock)
                         && (m.Year * 12 + m.Month) >= first.Year * 12 + first.Month && (m.Year * 12 + m.Month) <= last.Year * 12 + last.Month)
             .ToListAsync(ct);
         var inputs = months.Select(PaydayService.Input).ToList();
-        var trips = inputs.SelectMany(i => i.Flown).Select(p => new AwayTrip(p.Start, p.End));
+        var trips = SmoothBudget.Core.Pay.CarryOver.Unique(months.ToDictionary(m => (m.Year, m.Month), PaydayService.Input)).Where(t => !t.Dropped)
+            .Select(t => new AwayTrip(t.Pairing.Start, t.Pairing.End));
         var reserve = inputs.Where(i => i.Reserve).SelectMany(i => i.Schedule.Entries)
             .SelectMany(e => Days(DateOnly.FromDateTime(e.Start), DateOnly.FromDateTime(e.End)));
         // Days events marked Away count as away, like trips (DECISIONS.md 372).

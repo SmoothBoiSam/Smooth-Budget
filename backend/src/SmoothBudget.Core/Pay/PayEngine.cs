@@ -76,6 +76,9 @@ public record PeriodGross(PayPeriod Period, bool HasSchedule, IReadOnlyList<Gros
 }
 
 /// <summary>What one trip is expected to pay (SPEC 5.2: "each trip's expected pay").</summary>
+/// <summary>What one month pays of a trip: all of it, or (Whole false) the days a carried-over trip flies in that month.</summary>
+public record TripPart(TripPay Pay, int CreditMinutes, int AwayMinutes, int RevenueLegs, bool Whole);
+
 public record TripPay(string Key, long CreditCents, long OvertimeCents, long BoardingCents, long PerDiemCents, long HoldingCents = 0)
 {
     public long TotalCents => CreditCents + OvertimeCents + BoardingCents + PerDiemCents + HoldingCents;
@@ -179,6 +182,23 @@ public static class PayEngine
         p.RevenueLegs * BoardingPerLeg(profile.RateCentsPerHour, rules), Hm.Pay(p.TafbMinutes, rules.PerDiemCentsPerHour));
 
     /// <summary>
+    /// The part of a trip that one month's schedule pays (DECISIONS.md 460): its days in that month, the guarantee top-up
+    /// if its last day is there, and its time away inside the month. A trip that's all in the month is all of it.
+    /// </summary>
+    public static TripPart PartIn(Pairing p, ParsedSchedule month, bool overtime, PayProfileInput profile, PayRules rules)
+    {
+        var days = p.Days.Where(d => CarryOver.InMonth(month, d.Date)).ToList();
+        if (days.Count == p.Days.Count) return new TripPart(Trip(p, overtime, profile, rules), p.CreditMinutes, p.TafbMinutes, p.RevenueLegs, true);
+        var credit = days.Sum(d => d.CreditMinutes) + (days.Count > 0 && days[^1].Date == p.Days[^1].Date ? p.CreditMinutes - p.DayCreditSum : 0);
+        var start = new DateTime(month.Year, month.Month, 1);
+        var away = Overlap(p.Start, p.End, start, start.AddMonths(1));
+        var legs = days.Sum(d => d.RevenueLegs);
+        var rate = profile.RateCentsPerHour;
+        return new TripPart(new TripPay(p.Key, Hm.Pay(credit, rate), overtime ? Hm.Pay(credit, rate, rules.OvertimeMultiplier - 1m) : 0,
+            legs * BoardingPerLeg(rate, rules), Hm.Pay(away, rules.PerDiemCentsPerHour)), credit, away, legs, false);
+    }
+
+    /// <summary>
     /// A trip's pay after taxes (DECISIONS.md 405). Its taxes are what it adds to a typical check's, the latest pay stub's,
     /// through the withholding model: per diem stays untaxed, and taxes that are the same every check aren't charged to it.
     /// Deductions (insurance, a 401(k)) aren't taxes, so they stay in. With no model yet, it's your flat net percent of it.
@@ -194,15 +214,21 @@ public static class PayEngine
         return trip.TotalCents - Math.Max(0, taxes);
     }
 
+    /// <summary>
+    /// The month's credit: only its own days, so a trip carried into the next month counts there for the days it flies
+    /// there (and its guarantee top-up with its last day), not in both months (DECISIONS.md 460).
+    /// </summary>
     public static int MonthCreditMinutes(ScheduleMonthInput month, DateOnly? through = null)
     {
+        var s = month.Schedule;
+        bool Counts(DateOnly d) => CarryOver.InMonth(s, d) && (through is null || d <= through);
         var total = 0;
         foreach (var p in month.Flown)
         {
-            total += p.Days.Where(d => through is null || d.Date <= through).Sum(d => d.CreditMinutes);
-            if (through is null || p.Days[^1].Date <= through) total += p.CreditMinutes - p.DayCreditSum;
+            total += p.Days.Where(d => Counts(d.Date)).Sum(d => d.CreditMinutes);
+            if (Counts(p.Days[^1].Date)) total += p.CreditMinutes - p.DayCreditSum;
         }
-        total += month.Schedule.Entries.Where(e => month.PaidEntryKeys.Contains(e.Key) && (through is null || DateOnly.FromDateTime(e.Start) <= through)).Sum(e => e.CreditMinutes);
+        total += s.Entries.Where(e => month.PaidEntryKeys.Contains(e.Key) && Counts(DateOnly.FromDateTime(e.Start))).Sum(e => e.CreditMinutes);
         return total;
     }
 

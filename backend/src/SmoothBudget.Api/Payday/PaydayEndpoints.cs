@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,7 @@ namespace SmoothBudget.Api.Payday;
 
 public record DayDto(DateOnly Date, string Report, string Release, int CreditMinutes, int DutyMinutes, int Legs, string Route);
 public record TripDto(string Key, string Code, DateOnly Start, DateOnly End, int CreditMinutes, int TafbMinutes, int RevenueLegs, bool Overtime, bool Dropped,
-    long PayCents, long CreditPayCents, long BoardingCents, long PerDiemCents, IReadOnlyList<DayDto> Days);
+    long PayCents, long CreditPayCents, long BoardingCents, long PerDiemCents, IReadOnlyList<DayDto> Days, string? Note = null);
 public record EntryDto(string Key, string Code, DateTime Start, DateTime End, int CreditMinutes, bool Paid);
 
 /// <param name="ShortfallMinutes">Below the line guarantee (information only: no top-up is assumed).</param>
@@ -234,7 +235,9 @@ public static class PaydayEndpoints
             var householdId = ctx.User.HouseholdId();
             var c = await svc.ContextAsync(householdId, ct);
             var rows = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).OrderByDescending(m => m.Year).ThenByDescending(m => m.Month).ToListAsync(ct);
-            return rows.Select(r => MonthDto(PaydayService.Input(r), r.ImportedUtc, c)).ToList();
+            // A trip carried into the next month shows its overtime and dropped marks in both (DECISIONS.md 460).
+            var shared = CarryOver.Shared(rows.ToDictionary(r => (r.Year, r.Month), PaydayService.Input));
+            return rows.Select(r => MonthDto(shared[(r.Year, r.Month)], r.ImportedUtc, c)).ToList();
         });
 
         g.MapPut("/schedule/{year:int}/{month:int}", async (int year, int month, ScheduleChoicesRequest req, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
@@ -246,6 +249,22 @@ public static class PaydayEndpoints
             m.OvertimeKeys = string.Join('\n', req.Overtime.Where(k => parsed.Pairings.Any(p => p.Key == k)).Distinct());
             m.PaidEntryKeys = string.Join('\n', req.PaidEntries.Where(k => parsed.Entries.Any(e => e.Key == k)).Distinct());
             m.DroppedKeys = string.Join('\n', (req.Dropped ?? []).Where(k => parsed.Pairings.Any(p => p.Key == k)).Distinct());
+            // A trip carried into (or out of) this month is the same trip in the other month's schedule: it follows (DECISIONS.md 460).
+            var (overtime, dropped) = (PaydayService.Keys(m.OvertimeKeys), PaydayService.Keys(m.DroppedKeys));
+            var mine = parsed.Pairings.GroupBy(CarryOver.Id).ToDictionary(g => g.Key, g => g.First().Key);
+            var (before, after) = (new DateOnly(year, month, 1).AddMonths(-1), new DateOnly(year, month, 1).AddMonths(1));
+            foreach (var other in await db.ScheduleMonths.Where(x => x.HouseholdId == m.HouseholdId
+                         && (x.Year == before.Year && x.Month == before.Month || x.Year == after.Year && x.Month == after.Month)).ToListAsync(ct))
+            {
+                var (ot, dr) = (PaydayService.Keys(other.OvertimeKeys), PaydayService.Keys(other.DroppedKeys));
+                foreach (var p in PaydayService.Input(other).Schedule.Pairings)
+                    if (mine.TryGetValue(CarryOver.Id(p), out var key))
+                    {
+                        if (overtime.Contains(key)) ot.Add(p.Key); else ot.Remove(p.Key);
+                        if (dropped.Contains(key)) dr.Add(p.Key); else dr.Remove(p.Key);
+                    }
+                (other.OvertimeKeys, other.DroppedKeys) = (string.Join('\n', ot), string.Join('\n', dr));
+            }
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -356,6 +375,16 @@ public static class PaydayEndpoints
         return null;
     }
 
+    /// <summary>"Jan 1 is paid with January." for a trip carried across the month's end.</summary>
+    private static string PartNote(Pairing p, ParsedSchedule s)
+    {
+        var other = p.Days.Where(d => !CarryOver.InMonth(s, d.Date)).Select(d => d.Date).ToList();
+        if (other.Count == 0) return "Only this month's days are counted here.";
+        string Day(DateOnly d) => d.ToString("MMM d", CultureInfo.InvariantCulture);
+        var days = other.Count == 1 ? Day(other[0]) : $"{Day(other[0])}–{Day(other[^1])}";
+        return $"Only this month's days are counted here. {days} {(other.Count == 1 ? "is" : "are")} paid with {other[0].ToString("MMMM", CultureInfo.InvariantCulture)}.";
+    }
+
     private static ScheduleMonthDto MonthDto(ScheduleMonthInput m, DateTime? imported, PayContext c)
     {
         var s = m.Schedule;
@@ -365,11 +394,13 @@ public static class PaydayEndpoints
             Math.Max(0, credit - c.Rules.OverrideAboveHours * 60),
             s.Pairings.Select(p =>
             {
-                var pay = PayEngine.Trip(p, m.OvertimeKeys.Contains(p.Key), c.InputOn(DateOnly.FromDateTime(p.Start)), c.Rules);
-                return new TripDto(p.Key, p.Code, DateOnly.FromDateTime(p.Start), p.Days[^1].Date, p.CreditMinutes, p.TafbMinutes, p.RevenueLegs,
+                // A trip carried into the next month: only this month's part of it (DECISIONS.md 460).
+                var part = PayEngine.PartIn(p, s, m.OvertimeKeys.Contains(p.Key), c.InputOn(DateOnly.FromDateTime(p.Start)), c.Rules);
+                var pay = part.Pay;
+                return new TripDto(p.Key, p.Code, DateOnly.FromDateTime(p.Start), p.Days[^1].Date, part.CreditMinutes, part.AwayMinutes, part.RevenueLegs,
                     m.OvertimeKeys.Contains(p.Key), m.DroppedKeys?.Contains(p.Key) == true, pay.TotalCents, pay.CreditCents + pay.OvertimeCents, pay.BoardingCents, pay.PerDiemCents,
                     p.Days.Select(d => new DayDto(d.Date, d.Report.ToString("HH:mm"), d.Release.ToString("HH:mm"), d.CreditMinutes, d.DutyMinutes, d.Legs.Count,
-                        string.Join("–", d.Legs.Select(l => l.Origin).Append(d.Legs.LastOrDefault()?.Destination ?? "")))).ToList());
+                        string.Join("–", d.Legs.Select(l => l.Origin).Append(d.Legs.LastOrDefault()?.Destination ?? "")))).ToList(), part.Whole ? null : PartNote(p, s));
             }).ToList(),
             s.Entries.Select(e => new EntryDto(e.Key, e.Code, e.Start, e.End, e.CreditMinutes, m.PaidEntryKeys.Contains(e.Key))).ToList(),
             s.Checks, s.Warnings);

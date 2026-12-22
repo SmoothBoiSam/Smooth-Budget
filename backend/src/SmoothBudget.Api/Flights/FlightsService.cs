@@ -126,17 +126,9 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     public async Task<List<FlownTrip>> TripsAsync(Guid householdId, CancellationToken ct)
     {
         var months = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct);
-        return months.SelectMany(m =>
-        {
-            var input = PaydayService.Input(m);
-            return input.Schedule.Pairings.Where(p => p.Days.Count > 0)
-                .Select(p => new FlownTrip(m.Year, m.Month, p, input.DroppedKeys?.Contains(p.Key) == true));
-        })
-        // A trip across the end of a month is in both months' schedules: it's listed once, from the month it starts in
-        // (else the copy with the most days).
-        .GroupBy(t => (t.Pairing.Code, t.FirstDay))
-        .Select(g => g.OrderByDescending(t => t.Year == t.FirstDay.Year && t.Month == t.FirstDay.Month).ThenByDescending(t => t.Pairing.Days.Count).First())
-        .OrderBy(t => t.Pairing.Start).ToList();
+        // A trip across the end of a month is in both months' schedules: it's listed once (DECISIONS.md 460).
+        return CarryOver.Unique(months.ToDictionary(m => (m.Year, m.Month), PaydayService.Input)).Where(t => t.Pairing.Days.Count > 0)
+            .Select(t => new FlownTrip(t.Year, t.Month, t.Pairing, t.Dropped)).ToList();
     }
 
     public async Task<DateTime> NowLocalAsync(Guid householdId, CancellationToken ct)

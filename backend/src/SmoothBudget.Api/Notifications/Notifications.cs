@@ -195,13 +195,9 @@ public class NotificationService(
         var now = TimeZoneInfo.ConvertTimeFromUtc(clock.GetUtcNow().UtcDateTime, ScheduleCsvParser.FindZone(tz) ?? TimeZoneInfo.Utc);
         var today = DateOnly.FromDateTime(now);
         var months = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct);
-        foreach (var m in months)
-        {
-            var input = Payday.PaydayService.Input(m);
-            foreach (var p in input.Schedule.Pairings.Where(p => input.DroppedKeys?.Contains(p.Key) != true))
-                foreach (var d in p.Days.Where(d => d.Date >= today.AddDays(-1) && d.Date <= today))
-                    if (InDuty(d, now)) return true;
-        }
+        foreach (var t in CarryOver.Unique(months.ToDictionary(m => (m.Year, m.Month), Payday.PaydayService.Input)).Where(t => !t.Dropped))
+            foreach (var d in t.Pairing.Days.Where(d => d.Date >= today.AddDays(-1) && d.Date <= today))
+                if (InDuty(d, now)) return true;
         return false;
     }
 

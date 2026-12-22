@@ -1369,6 +1369,8 @@ export interface Trip {
   boardingCents: number
   perDiemCents: number
   days: { date: string; report: string; release: string; creditMinutes: number; dutyMinutes: number; legs: number; route: string }[]
+  /** A trip carried across the month's end: its credit and pay here are this month's days only, and this says so. */
+  note?: string | null
 }
 export interface ScheduleEntry {
   key: string

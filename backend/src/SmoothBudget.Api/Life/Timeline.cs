@@ -143,8 +143,9 @@ public sealed class TripTimelineSource(AppDbContext db, SmoothBudget.Api.Flights
             .Where(m => m.HouseholdId == householdId
                         && (m.Year * 12 + m.Month) >= first.Year * 12 + first.Month && (m.Year * 12 + m.Month) <= to.Year * 12 + to.Month)
             .ToListAsync(ct);
-        return months.Select(m => (m.Year, m.Month, Input: PaydayService.Input(m)))
-            .SelectMany(x => x.Input.Schedule.Pairings.Where(p => x.Input.DroppedKeys?.Contains(p.Key) != true).Select(p => (x.Year, x.Month, p))).ToList();
+        // A trip carried into the next month is in both months' schedules: it's on the calendar once (DECISIONS.md 460).
+        return CarryOver.Unique(months.ToDictionary(m => (m.Year, m.Month), PaydayService.Input)).Where(t => !t.Dropped)
+            .Select(t => (t.Year, t.Month, t.Pairing)).ToList();
     }
 }
 

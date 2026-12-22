@@ -145,7 +145,8 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         var rules = RulesOf(profile);
         var (household, today, calendar) = await months.ContextAsync(householdId, ct);
         var monthsRows = await db.ScheduleMonths.AsNoTracking().Where(m => m.HouseholdId == householdId).ToListAsync(ct);
-        var map = monthsRows.ToDictionary(m => (m.Year, m.Month), Input);
+        // A trip carried into the next month is dropped or overtime in both months when you mark it in one (DECISIONS.md 460).
+        var map = CarryOver.Shared(monthsRows.ToDictionary(m => (m.Year, m.Month), Input));
         // Live flight data (L13): what flew changes the trips' credit, time away and holding, so pay follows it.
         var zone = ScheduleCsvParser.FindZone(household.TimeZoneId) ?? TimeZoneInfo.Utc;
         DateTime? Local(DateTime? utc) => utc is { } u ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(u, DateTimeKind.Utc), zone) : null;
