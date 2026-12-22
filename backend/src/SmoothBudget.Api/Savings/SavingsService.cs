@@ -83,7 +83,6 @@ public class SavingsService(AppDbContext db, BudgetMonthService months, TimeProv
     /// <param name="amounts">This month's amount for each savings account (DECISIONS.md 344), by account.</param>
     public async Task<SavingsSummaryDto> SummaryAsync(Guid householdId, IReadOnlyDictionary<Guid, AccountAmount> amounts, CancellationToken ct)
     {
-        await EnsureStarterAsync(householdId, ct);
         var (household, today, calendar) = await months.ContextAsync(householdId, ct);
         // A closed savings account (DECISIONS.md 318) is in the chart's past and in what moved into savings then, not in the
         // balances or the split now.
@@ -155,7 +154,8 @@ public class SavingsService(AppDbContext db, BudgetMonthService months, TimeProv
             history, moves.Take(12).ToList(), thisMonth, planned);
     }
 
-    /// <summary>The first goal is the rainy-day fund of about $1,000 (SPEC 4.5), on the first savings account if there is one.</summary>
+    /// <summary>A rainy-day fund of about $1,000 on the first savings account, if there are no goals yet. Only the demo makes one;
+    /// everyone else's goals are the ones they set up (DECISIONS.md 459).</summary>
     public async Task EnsureStarterAsync(Guid householdId, CancellationToken ct)
     {
         if (await db.SavingsGoals.AnyAsync(g => g.HouseholdId == householdId, ct))
@@ -243,13 +243,10 @@ public static class SavingsEndpoints
             return Results.NoContent();
         });
 
-        // The starter fund can't be removed (it's the first goal, SPEC 4.5); others can.
         g.MapDelete("/goals/{id:guid}", async (Guid id, HttpContext ctx, AppDbContext db, CancellationToken ct) =>
         {
             var goal = await db.SavingsGoals.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == ctx.User.HouseholdId(), ct);
             if (goal is null) return Results.NotFound();
-            if (goal.IsStarter)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["id"] = ["The rainy-day fund is your starter goal; change its target instead."] });
             db.SavingsGoals.Remove(goal);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();

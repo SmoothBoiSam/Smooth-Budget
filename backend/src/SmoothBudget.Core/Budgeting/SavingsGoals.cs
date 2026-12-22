@@ -2,7 +2,7 @@ namespace SmoothBudget.Core.Budgeting;
 
 /// <param name="AccountId">The savings account whose balance is this goal's progress (null: tracked by hand).</param>
 /// <param name="ManualSavedCents">Saved so far, for a goal tracked by hand.</param>
-/// <param name="IsStarter">The starter emergency fund (the rainy-day fund), the goal you can't remove.</param>
+/// <param name="IsStarter">The starter emergency fund (the rainy-day fund); only the demo has one.</param>
 public sealed record GoalInput(
     Guid Id, string Name, long TargetCents, Guid? AccountId, long? ManualSavedCents, bool IsStarter, int Order);
 

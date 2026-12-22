@@ -554,10 +554,9 @@ public static partial class TransactionEndpoints
         });
 
         // Debt and savings money in review goes toward an account, not a category (DECISIONS.md 227).
-        group.MapGet("/transactions/toward", async (HttpContext ctx, AppDbContext db, Savings.SavingsService savings, CancellationToken ct) =>
+        group.MapGet("/transactions/toward", async (HttpContext ctx, AppDbContext db, CancellationToken ct) =>
         {
             var householdId = ctx.User.HouseholdId();
-            await savings.EnsureStarterAsync(householdId, ct); // the starter goal, as the Savings tab makes it
             var debts = await db.DebtAccounts.AsNoTracking()
                 .Where(d => d.HouseholdId == householdId && !d.IsHidden && (d.AccountId == null || d.Account!.IncludedInBudget && d.Account.ClosedOn == null))
                 .OrderByDescending(d => d.BalanceCents).Select(d => new { d.Id, d.Name, d.AccountId, Mask = d.Account != null ? d.Account.Mask : null, Nick = d.Account != null ? d.Account.Nickname : null }).ToListAsync(ct);

@@ -50,7 +50,6 @@ export function GoalSheet({
         <h2 id="goal-h" className="text-lg font-semibold">
           {goal ? goal.name : 'New Savings Quest'}
         </h2>
-        {goal?.isStarter && <p className="text-xs text-ink-soft">Your starter emergency fund.</p>}
         <label className="mt-4 block">
           <span className="text-sm font-medium text-ink-soft">Name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Trip" className={inputCls} />

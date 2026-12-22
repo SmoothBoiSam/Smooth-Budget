@@ -166,11 +166,11 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
     public async Task A_savings_goal_is_a_savings_quest()
     {
         var c = await UserAsync();
-        await c.GetAsync("/api/savings"); // the rainy-day fund comes first
+        Assert.Empty((await c.GetFromJsonAsync<Savings.SavingsSummaryDto>("/api/savings", Json))!.Goals); // no goal is made for you
         var res = await c.PostAsJsonAsync("/api/savings/goals", new Savings.GoalRequest("New car", 400000, null, 100000), Json);
         var goalId = (await res.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("id").GetGuid();
 
-        // Every goal has its quest, the rainy-day fund's too, with a line every 20%: the first already ticked.
+        // A goal has its quest, with a line every 20%: the first already ticked.
         var list = await ListAsync(c);
         var car = Assert.Single(list.Quests, q => q.SavingsGoalId == goalId);
         Assert.Equal(("savings", "New car", 25, "$1,000 of $4,000 saved"), (car.Kind, car.Name, car.Percent, car.Progress));
@@ -178,9 +178,8 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(["$800 saved", "$1,600 saved"], car.Milestones.Take(2).Select(m => m.Title));
         Assert.Equal([true, false], car.Milestones.Take(2).Select(m => m.Done));
         Assert.Equal(car.Id, (await OkAsync(await c.PostAsJsonAsync("/api/quests/auto", new AutoQuestRequest("savings", goalId), Json))).Id);
-        var fund = list.Quests.Single(q => q.Kind == "savings" && q.Id != car.Id);
-        Assert.False(fund.CanDelete);
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.DeleteAsync($"/api/quests/{fund.Id}")).StatusCode);
+        Assert.True(car.CanDelete);
+        Assert.Single(list.Quests, q => q.Kind == "savings"); // no rainy-day fund's quest
 
         // Tasks are for quests you make.
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/quests/todos", new TodoRequest("Look at cars", null, null, "none", car.Id), Json)).StatusCode);

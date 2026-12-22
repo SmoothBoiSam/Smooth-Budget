@@ -44,8 +44,11 @@ public class SavingsApiTests(TestApp app) : IClassFixture<TestApp>
             new ConfirmAccountsRequest([new(link.Accounts.Single().PlaidAccountId, "new", null)]), Json);
 
         var s = await Summary(c);
+        Assert.Empty(s.Goals); // no goal until you make one
+        await c.PostAsJsonAsync("/api/savings/goals", new GoalRequest("Rainy-day fund", 1_000_00, s.Accounts.Single().Id, null), Json);
+        s = await Summary(c);
         var rainy = Assert.Single(s.Goals);
-        Assert.Equal(("Rainy-day fund", true, 1_000_00L, "Fake Savings"), (rainy.Name, rainy.IsStarter, rainy.TargetCents, rainy.AccountName));
+        Assert.Equal(("Rainy-day fund", false, 1_000_00L, "Fake Savings"), (rainy.Name, rainy.IsStarter, rainy.TargetCents, rainy.AccountName));
         Assert.Equal((250_00L, 25, 100_00L, "pace", 8), (rainy.SavedCents, rainy.Percent, rainy.MonthlyCents, rainy.MonthlySource, rainy.MonthsToGo!.Value));
         Assert.Equal(new DateOnly(2027, 7, 20), rainy.ProjectedDate); // 750 left at $100 a month: 8 months
         Assert.Equal(250_00, s.TotalSavedCents);
@@ -74,6 +77,8 @@ public class SavingsApiTests(TestApp app) : IClassFixture<TestApp>
             .Content.ReadFromJsonAsync<AccountDto>(Json))!.Id;
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/savings/accounts/{acct}/balance", new BalanceRequest(1_300_00), Json)).StatusCode);
 
+        Assert.Empty((await Summary(c)).Goals);
+        await c.PostAsJsonAsync("/api/savings/goals", new GoalRequest("Rainy-day fund", 1_000_00, acct, null), Json);
         var s = await Summary(c);
         var rainy = s.Goals.Single();
         Assert.Equal((acct, 1_000_00L, true), (rainy.AccountId!.Value, rainy.SavedCents, rainy.Reached)); // linked to the savings account
@@ -89,8 +94,9 @@ public class SavingsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal((1_200_00L, "none"), (car.SavedCents, car.MonthlySource));
         Assert.Equal(1_300_00 + 1_200_00, s.TotalSavedCents);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.DeleteAsync($"/api/savings/goals/{rainy.Id}")).StatusCode); // the starter goal stays
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/savings/goals/{rainy.Id}")).StatusCode); // any goal can go
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/savings/goals/{car.Id}")).StatusCode);
+        Assert.DoesNotContain((await Summary(c)).Goals, g => g.Name == "Rainy-day fund"); // and isn’t made again
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/savings/goals", new GoalRequest("X", 0, null, null), Json)).StatusCode);
     }
 

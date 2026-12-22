@@ -166,7 +166,7 @@ public sealed class QuestService(
     }
 
     /// <summary>
-    /// Deletes it, with its tasks. A savings quest takes its goal with it (not the rainy-day fund's); a pay period quest
+    /// Deletes it, with its tasks. A savings quest takes its goal with it; a pay period quest
     /// can't be deleted. Points earned stay earned: what you did still happened.
     /// </summary>
     public async Task<(bool Found, string? Problem)> DeleteAsync(Guid householdId, Guid id, CancellationToken ct)
@@ -177,7 +177,6 @@ public sealed class QuestService(
         if (q.Kind == "savings" && q.SavingsGoalId is { } goalId)
         {
             var goal = await db.SavingsGoals.SingleOrDefaultAsync(g => g.HouseholdId == householdId && g.Id == goalId, ct);
-            if (goal?.IsStarter == true) return (true, "The rainy-day fund is your starter goal; change its target instead.");
             if (goal is not null) db.SavingsGoals.Remove(goal);
         }
         db.Quests.Remove(q);
@@ -479,7 +478,7 @@ public sealed class QuestService(
                 m.Percent is not null || counts.ContainsKey(m.Id), at.GetValueOrDefault(m.Id), counts.GetValueOrDefault(m.Id))).ToList(),
             tasks.Select(t => QuestsService.Dto(t, auto: current && t.AutoKey is not null)).ToList(),
             q.SavingsGoalId, q.DebtId, q.PayDate, current,
-            q.Kind != "payperiod" && !(q.Kind == "savings" && budget.Goals.Any(x => x.Id == q.SavingsGoalId && x.IsStarter)));
+            q.Kind != "payperiod");
     }
 
     /// <summary>A savings milestone's name, from the goal's target as it is now ("$400 saved", "Goal reached: $1,000").</summary>
