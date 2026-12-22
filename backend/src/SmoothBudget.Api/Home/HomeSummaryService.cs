@@ -345,11 +345,21 @@ public class HomeSummaryService(CurrentMonthLoader loader, TimeProvider clock, B
         var pay = checks[i + 1].PayDate;
         var days = pay.DayNumber - today.DayNumber;
         if (days <= 0) return null;
+        // Payday, with the paycheck not in the bank yet (DECISIONS.md 457): the check's bills already count, so its
+        // paycheck counts too, as on its way, for up to PaycheckLateDays (its low estimate, so it never says too much).
+        var now = checks[i];
+        var waiting = now.LandedOn is null && now.LandedNetCents is null && now.PayDate <= today && today <= now.PayDate.AddDays(PaycheckLateDays)
+            && (now.LowNetCents > 0 ? now.LowNetCents : now.NetCents) is > 0 and var onItsWay ? onItsWay : 0;
+        spare += waiting;
         if (spare >= 0 && (r.LeftToSpendCents <= 0 || spare > r.LeftToSpendCents - SafeToSpendMinGapCents)) return null;
-        // Until the first money still to land: a bonus or a friend's part before payday, or else payday (277).
-        var first = checks[i].Plan?.Coming?.FirstOrDefault(x => x.Date < pay);
+        // Until the first money still to land: the paycheck on its way, a bonus or a friend's part before payday, or else
+        // payday (277).
+        var first = waiting > 0 ? new Payday.ComingDto("your paycheck lands", waiting, today) : now.Plan?.Coming?.FirstOrDefault(x => x.Date < pay);
         return new SafeToSpendDto(pay, days, spare, first?.Label ?? $"payday {pay:MMM d}", first?.Date ?? pay);
     }
+
+    /// <summary>How long after its payday a paycheck that hasn't shown up in the bank still counts as on its way.</summary>
+    public const int PaycheckLateDays = 1;
 
     /// <summary>The spending categories as the Budget tab shows them (its calculator), in your budget's order.</summary>
     private static List<HomeCategoryDto> SpendingRows(CurrentMonthData data)

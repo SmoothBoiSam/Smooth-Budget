@@ -363,7 +363,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
   const plane: MapPlane | null = pos ? { at: glide(pos, now), track: pos.track, label: `${l.tail ?? 'Your plane'} on the map` } : null
   if (plane && trail.length > 0 && (f.airborne || inboundFlying)) trail.push(plane.at)
   const seen = pos ? Math.max(0, Math.round((now - Date.parse(pos.seenUtc)) / 1000)) : 0
-  const reports: MapReport[] = (brief.weather?.reports ?? []).map((x) => ({ lat: x.lat, lon: x.lon, rating: x.rating }))
+  const reports: MapReport[] = (brief.weather?.reports ?? []).map((x) => ({ lat: x.lat, lon: x.lon, rating: x.rating, seenUtc: x.seenUtc }))
 
   return (
     <Page>

@@ -159,13 +159,21 @@ function lineData(lines: MapLine[]) {
 
 /** Where the plane has flown (L13): one line through the points. */
 /** A pilot report on the map (L13): where, and how rough. */
-export type MapReport = { lat: number; lon: number; rating: 'smooth' | 'light' | 'moderate' }
+/** seenUtc: when the pilot reported it; the dot fades as it ages, like the ride graph's (DECISIONS.md 455, 457). */
+export type MapReport = { lat: number; lon: number; rating: 'smooth' | 'light' | 'moderate'; seenUtc?: string | null }
+/** A pilot report's dot: solid when new, faint at 90 minutes, the same as the ride graph. */
+const reportOpacity = (seenUtc: string | null | undefined, now: number) =>
+  seenUtc ? Math.max(0.2, 1 - (0.8 * Math.max(0, (now - Date.parse(seenUtc)) / 60_000)) / 90) : 1
 const REPORT_COLOR = ['match', ['get', 'rating'], 'moderate', '#dc2626', 'light', '#f2b53a', '#23885a']
 
 function reportData(reports: MapReport[]) {
   return {
     type: 'FeatureCollection' as const,
-    features: reports.map((p) => ({ type: 'Feature' as const, properties: { rating: p.rating }, geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] } })),
+    features: reports.map((p) => ({
+      type: 'Feature' as const,
+      properties: { rating: p.rating, opacity: reportOpacity(p.seenUtc, Date.now()) },
+      geometry: { type: 'Point' as const, coordinates: [p.lon, p.lat] },
+    })),
   }
 }
 
@@ -327,7 +335,7 @@ export default function FlightsMap({
               paint: {
                 'circle-color': REPORT_COLOR as never,
                 'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 6, 5, 9, 7],
-                'circle-opacity': 1,
+                'circle-opacity': ['get', 'opacity'],
               },
             })
           }

@@ -968,6 +968,32 @@ public class PaydayApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public void On_payday_a_paycheck_not_in_the_bank_yet_counts_as_on_its_way()
+    {
+        // DECISIONS.md 457. Payday is Dec 22 and its check's bills already count, but the bank hasn't shown the paycheck yet:
+        // checking alone is $500 short. The check's low estimate ($700) counts as on its way, on payday and the day after.
+        var month = new SmoothBudget.Core.Budgeting.BudgetMonthRange(new DateOnly(2026, 12, 5), new DateOnly(2027, 1, 6), new DateOnly(2026, 12, 1));
+        SafeToSpendDto? On(DateOnly today, DateOnly? landedOn = null, long low = 700_00) => HomeSummaryService.SafeToSpend(
+            [
+                new CheckDto(new DateOnly(2026, 12, 22), new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 15), true, 0, 0, 760_00, low, 800_00, false, [], [], [], [], [],
+                    new PlanDto([], 0, SpareCents: -500_00, Coming: [new ComingDto("Jordan sends $800.00", 800_00, new DateOnly(2026, 12, 17))]), IsCurrent: true,
+                    LandedNetCents: landedOn is null ? null : 760_00, LandedOn: landedOn),
+                new CheckDto(new DateOnly(2027, 1, 7), new DateOnly(2026, 12, 16), new DateOnly(2026, 12, 31), true, 0, 0, 0, 0, 0, false, [], [], [], [], [], null),
+            ],
+            today, new(month, today, 300_00, 900_00, 0, 0, 0, 0, 15, 20_00, SmoothBudget.Core.Budgeting.LeftToSpendStatus.Healthy, 0, []));
+
+        var payday = On(new DateOnly(2026, 12, 22))!;
+        Assert.Equal((200_00L, "your paycheck lands", new DateOnly(2026, 12, 22)), (payday.SafeCents, payday.Until, payday.UntilDate));
+        Assert.Equal(200_00, On(new DateOnly(2026, 12, 23))!.SafeCents); // a day late still counts
+        Assert.Equal(-500_00, On(new DateOnly(2026, 12, 24))!.SafeCents); // later than that: only what's there
+        Assert.Equal("Jordan sends $800.00", On(new DateOnly(2026, 12, 24))!.Until);
+        // Landed: it's in checking already, so it isn't counted twice.
+        Assert.Equal(-500_00, On(new DateOnly(2026, 12, 22), landedOn: new DateOnly(2026, 12, 22))!.SafeCents);
+        // No low estimate: the forecast.
+        Assert.Equal(260_00, On(new DateOnly(2026, 12, 22), low: 0)!.SafeCents);
+    }
+
+    [Fact]
     public async Task Savings_a_bonus_still_to_come_pays_for_waits_for_it_in_what_checking_can_spare()
     {
         // DECISIONS.md 274. Feb 24, 2027: living on the Feb 22 check, with $400 a month of savings and $2,000 in checking.

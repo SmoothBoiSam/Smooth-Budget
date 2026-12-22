@@ -555,11 +555,12 @@ function Gauge({ s, shown }: { s: HomeSummary; shown: ReturnType<typeof useShown
           {formatCents(shown.left)}
         </p>
         <p className="mt-0.5 text-xs text-ink-faint">
-          {/* "until payday" (DECISIONS.md 424); money landing sooner than payday (a bonus) keeps its day. */}
+          {/* "until payday" (DECISIONS.md 424); money landing sooner says what it's waiting for: "until your paycheck lands",
+              "until Jordan sends $800.00", "until Bonus lands Nov 20" (DECISIONS.md 457). */}
           {s.safeToSpend
             ? s.safeToSpend.untilDate === s.safeToSpend.payDate
               ? 'until payday'
-              : `until ${formatDay(s.safeToSpend.untilDate)}`
+              : `until ${s.safeToSpend.until}`
             : `${s.daysRemaining} ${s.daysRemaining === 1 ? 'day' : 'days'} left`}
         </p>
       </div>
