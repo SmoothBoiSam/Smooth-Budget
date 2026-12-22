@@ -4,7 +4,7 @@ import { ask } from './confirm'
 import { shortDay } from './days'
 import { icons } from './icons'
 import { fieldCls, labelCls } from './pets'
-import { Button, Card, ErrorNotice, Page, PageHeader, Row, Rows } from './ui'
+import { Button, Card, ErrorNotice, Page, PageHeader, Section } from './ui'
 
 // Personal flights (L13, DECISIONS.md 433): flights you take for yourself, by number and date. Non-rev standby keeps
 // several options for one trip, and you mark the one you got on. Shown here, in the Now section as a passenger and in
@@ -22,8 +22,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** My Trips' personal flights: each trip with its options, the one you got on marked. */
-export function PersonalFlightsCard({ onError }: { onError: (e: unknown) => void }) {
+/**
+ * My Flights' Flights section (DECISIONS.md 455): your flights that aren't part of a work trip, each with its standby
+ * options, the one you got on marked. Added from Flight Search (or by hand from there).
+ */
+export function PersonalFlightsSection({ onError }: { onError: (e: unknown) => void }) {
   const [trips, setTrips] = useState<PersonalTrip[] | null>(null)
   const [today] = useState(() => new Date().toISOString().slice(0, 10))
   const load = useCallback(() => flightsApi.personal().then(setTrips).catch(onError), [onError])
@@ -50,9 +53,10 @@ export function PersonalFlightsCard({ onError }: { onError: (e: unknown) => void
   }
 
   return (
-    <Card title="Personal Flights">
+    <Section title="Flights">
+      {trips && trips.length === 0 && <p className="text-sm text-ink-soft">Flights you add from Flight Search show here.</p>}
       {trips && trips.length > 0 && (
-        <ul className="divide-y divide-ink/[0.07]">
+        <ul className="neu divide-y divide-ink/[0.07] overflow-hidden rounded-3xl">
           {trips.map((t) => (
             <li key={t.tripId} className="px-5 py-3">
               {t.options.map((f) => (
@@ -90,10 +94,7 @@ export function PersonalFlightsCard({ onError }: { onError: (e: unknown) => void
           ))}
         </ul>
       )}
-      <Rows>
-        <Row icon={icons.plane} label="+ Add a Personal Flight" href="#/flights/personal/new" />
-      </Rows>
-    </Card>
+    </Section>
   )
 }
 
@@ -151,7 +152,7 @@ export function PersonalFlightScreen({ onSignedOut }: { onSignedOut: () => void 
 
   return (
     <Page>
-      <PageHeader title={tripId ? 'Standby Option' : 'Personal Flight'} back={{ href: '#/flights/trips', label: 'My Trips' }} />
+      <PageHeader title={tripId ? 'Standby Option' : 'Personal Flight'} back={{ href: '#/flights/search', label: 'Flight Search' }} />
       {error && <ErrorNotice message={error} />}
       <Card>
         <form onSubmit={(e) => void save(e)} className="space-y-4 p-5">

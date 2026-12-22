@@ -1246,6 +1246,19 @@ public class LegWatch
     public DateTime? CheckedUtc { get; set; }
     public DateTime? NextCheckUtc { get; set; }
     public DateTime? RonCheckUtc { get; set; }
+    /// <summary>
+    /// A flight that isn't on your schedule (Flight Search): "search" (looked up, kept a day), "track" (in My Flights'
+    /// Tracking until a day after it lands) or "added" (added to your flights from a search: a personal flight). Null for
+    /// your schedule's legs and personal flights you typed.
+    /// </summary>
+    public string? Watch { get; set; }
+    public DateTime? SearchedUtc { get; set; }
+    /// <summary>When the path it had flown so far was loaded from the flight data, once.</summary>
+    public DateTime? TrackLoadedUtc { get; set; }
+    /// <summary>The filed route's waypoints as JSON ([[lat, lon], ...]), from the flight data once it's filed.</summary>
+    public string? Route { get; set; }
+    public DateTime? RouteCheckedUtc { get; set; }
+    public int RouteTries { get; set; }
 }
 
 /// <summary>What flight data cost this month (L7), in thousandths of a dollar, for the monthly cap. One row a month.</summary>

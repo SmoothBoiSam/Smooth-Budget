@@ -119,6 +119,7 @@ builder.Services.AddScoped<SmoothBudget.Api.Quests.QuestService>();
 builder.Services.AddScoped<SmoothBudget.Api.Quests.PayPeriodQuests>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightsService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.PersonalFlightsService>();
+builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightSearchService>();
 // Hotel amenities (L13): OpenStreetMap's free Overpass API, from the server, with a generic app name.
 builder.Services.AddSingleton<SmoothBudget.Api.Flights.HotelLookupOptions>();
 builder.Services.AddHttpClient<SmoothBudget.Api.Flights.HotelLookupClient>((sp, http) =>

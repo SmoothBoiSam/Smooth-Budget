@@ -394,7 +394,7 @@ public sealed class CommuteBackground(IServiceScopeFactory scopes, TransitOption
                     var follows = await db.FriendFollows.AsNoTracking().Where(f => f.HouseholdId == viewer).Select(f => f.FriendId).ToListAsync(stoppingToken);
                     foreach (var sharer in (await Shared.SharingService.SharedWithAsync(db, viewer, "flightslive", stoppingToken)).Where(s => follows.Contains(s.FriendId)))
                         foreach (var w in await db.LegWatches.AsNoTracking()
-                                     .Where(w => w.HouseholdId == sharer.HouseholdId && !w.Personal && w.ActualInUtc != null && w.ActualInUtc > utc.AddMinutes(-15)).ToListAsync(stoppingToken))
+                                     .Where(w => w.HouseholdId == sharer.HouseholdId && !w.Personal && w.Watch == null && w.ActualInUtc != null && w.ActualInUtc > utc.AddMinutes(-15)).ToListAsync(stoppingToken))
                             await notes.SendEventAsync(viewer, "friendlanded", $"friendlanded:{w.Id:N}", new PushMessage($"{sharer.Name} landed",
                                 $"{sharer.Name}'s flight {w.Flight} got in to {SmoothBudget.Core.Flights.Airports.Find(w.Destination)?.City ?? w.Destination}.", "#/flights/friends", "friendlanded"),
                                 stoppingToken);

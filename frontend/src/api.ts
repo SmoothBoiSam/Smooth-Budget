@@ -2205,6 +2205,9 @@ export type FlightLeg = {
   miles: number | null
   /** Where live flight data followed this leg (L7): the plane and the times as flown. */
   flown?: LegFlown | null
+  /** The scheduled times as instants: each is local at its own airport in the schedule. */
+  departureUtc?: string | null
+  arrivalUtc?: string | null
 }
 export type LegFlown = { id: string; tail: string | null; tailFrom: string | null; out: string | null; in: string | null; ron: RonState | null; aircraft?: string | null }
 export type RonState = 'yes' | 'no' | 'likely'
@@ -2270,6 +2273,8 @@ export type LegLive = {
   miles?: number | null
   /** The scheduled arrival; arrivalUtc is the latest known one. */
   postedArrivalUtc?: string | null
+  /** Not on your schedule: looked up, tracked or added from Flight Search. */
+  watch?: LegWatchKind | null
 }
 export type TimeKind = 'actual' | 'expected' | 'posted'
 export type LegTimes = { out: string; outKind: TimeKind; off: string | null; offKind: TimeKind | null; on: string | null; onKind: TimeKind | null; in: string; inKind: TimeKind }
@@ -2299,14 +2304,15 @@ export type RideProfile = {
   cruiseFiled: boolean
   slices: { along: number; feet: number; rating: Rating }[]
   bands: { from: number; to: number; lowFeet: number; highFeet: number; rating: Rating; text: string }[]
-  points: { along: number; feet: number; rating: Rating; text: string }[]
+  points: { along: number; feet: number; rating: Rating; text: string; seenUtc?: string | null }[]
   rating: Rating
   why: string
   offUtc: string
   onUtc: string
   track: { utc: string; feet: number }[]
 }
-export type Briefing = { flight: NextFlight; weather: LegWeather | null; timing: Timing; savedUtc: string; profile?: RideProfile | null }
+/** route: the filed route's waypoints, [lat, lon] from takeoff to landing, once it's filed. */
+export type Briefing = { flight: NextFlight; weather: LegWeather | null; timing: Timing; savedUtc: string; profile?: RideProfile | null; route?: [number, number][] | null }
 export type PhaseSettings = {
   carriers: { flight: string; carrier: string; name: string }[]
   choices: { code: string; name: string }[]
@@ -2354,6 +2360,9 @@ export type TripDay = {
   overnight: OvernightRef | null
   /** A day at the hotel on a 24+ hour overnight, printed for its pay (DECISIONS.md 439): shown as part of the overnight. */
   hotelDay?: boolean
+  /** Report where the first flight leaves and release where the last lands, as instants. */
+  reportUtc?: string | null
+  releaseUtc?: string | null
 }
 export type TripStatus = 'upcoming' | 'now' | 'done'
 export type TripSummary = {
@@ -2401,7 +2410,8 @@ export type FriendTrip = {
   /** The city they're in tonight, on a layover. */
   overnight?: string | null
 }
-export type FriendTrips = { friendId: string; name: string; trips: FriendTrip[]; flights?: boolean; following?: boolean }
+/** solo: their flights that aren't part of a work trip, when they share their flights. */
+export type FriendTrips = { friendId: string; name: string; trips: FriendTrip[]; flights?: boolean; following?: boolean; solo?: FriendLeg[] | null }
 /** A personal flight (L13): never in pay or work stats. Standby keeps several options for one trip. */
 export type PersonalFlight = {
   id: string
@@ -2416,6 +2426,10 @@ export type PersonalFlight = {
   note: string | null
   miles: number | null
 }
+export type FoundFlight = { id: string; flight: string; origin: string; destination: string; date: string; departure: string; arrival: string }
+export type FlightSearchResult = { flights: FoundFlight[] }
+/** A flight that isn't on your schedule: looked up ("search"), tracked ("track") or added to your flights from a search ("added"). */
+export type LegWatchKind = 'search' | 'track' | 'added'
 export type PersonalTrip = { tripId: string; date: string; options: PersonalFlight[] }
 export type PersonalFlightInput = { date: string; ident: string; origin: string; destination: string; departure: string; arrival: string; tripId: string | null; note: string | null }
 export type FlightLookup = { origin: string; destination: string; departure: string; arrival: string }
@@ -2625,6 +2639,14 @@ export const flightsApi = {
   home: () => request<FlightsHome>('GET', '/flights'),
   settings: (leaveMinutes: number | null) => request<void>('PUT', '/flights/settings', { leaveMinutes }),
   trips: () => request<TripMonth[]>('GET', '/flights/trips'),
+  /** Flight Search (DECISIONS.md 455): any flight by its airline code, number and date. */
+  searchFlights: (carrier: string, number: string, date: string) => request<FlightSearchResult>('POST', '/flights/search', { carrier, number, date }),
+  /** Add a looked-up flight to your flights ("add"), take it out ("remove"), "track" or "untrack" it. */
+  watchFlight: (id: string, action: 'add' | 'remove' | 'track' | 'untrack') => request<void>('PUT', `/flights/legs/${id}/watch`, { action }),
+  /** The flight a leg's plane is on now, else its next one. */
+  planeFlight: (id: string) => request<{ id: string | null }>('GET', `/flights/legs/${id}/plane`),
+  tracked: () => request<LegLive[]>('GET', '/flights/tracked'),
+  pinOvernight: (id: string, lat: number, lon: number) => request<void>('PUT', `/flights/overnights/${id}/pin`, { lat, lon }),
   friends: () => request<FriendTrips[]>('GET', '/flights/friends'),
   follow: (friendId: string, on: boolean) => request<void>('PUT', `/flights/friends/${friendId}/follow`, { on }),
   personal: () => request<PersonalTrip[]>('GET', '/flights/personal'),

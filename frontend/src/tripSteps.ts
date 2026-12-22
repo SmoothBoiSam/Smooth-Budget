@@ -8,16 +8,32 @@ const MIN = 60_000
 /** A schedule day and time ("2026-12-25", "13:00") on this phone's clock. */
 export const when = (date: string, hhmm: string) => Date.parse(`${date}T${hhmm.slice(0, 5)}:00`)
 
-/** When a flight leaves and arrives: as flown when the data has it, else as scheduled (an arrival past midnight is the next day). */
+const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))
+/** How far a time as flown is from the scheduled one, both local at the same airport: within 12 hours either way. */
+const shift = (scheduled: string, flown: string) => ((((mins(flown) - mins(scheduled)) % 1440) + 2160) % 1440) - 720
+
+/**
+ * When a flight leaves and arrives: as flown when the data has it, else as scheduled. The schedule's times are local at
+ * each airport, so they come from the server as instants; the phone's own time zone never enters into it.
+ */
 export function legTimes(date: string, l: FlightLeg) {
+  if (l.departureUtc && l.arrivalUtc) {
+    const start = Date.parse(l.departureUtc) + (l.flown?.out ? shift(l.departure, l.flown.out) * MIN : 0)
+    const end = Date.parse(l.arrivalUtc) + (l.flown?.in ? shift(l.arrival, l.flown.in) * MIN : 0)
+    return { start, end }
+  }
   const start = when(date, l.flown?.out ?? l.departure)
   let end = when(date, l.flown?.in ?? l.arrival)
   if (end < start) end += 24 * 60 * MIN
   return { start, end }
 }
 
+/** When a day's duty starts: its report, where the first flight leaves. */
+export const reportOf = (d: TripDay) => (d.reportUtc ? Date.parse(d.reportUtc) : when(d.date, d.report))
+
 /** When a day's duty ends: its release, the next day when it's earlier than the report. */
 export function releaseOf(d: TripDay) {
+  if (d.releaseUtc) return Date.parse(d.releaseUtc)
   const report = when(d.date, d.report)
   const release = when(d.date, d.release)
   return release < report ? release + 24 * 60 * MIN : release

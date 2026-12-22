@@ -16,6 +16,10 @@ const RATE: Record<Rating, { fill: string; text: string }> = {
   light: { fill: 'var(--color-gold)', text: 'Light chop' },
   moderate: { fill: 'var(--color-danger)', text: 'Moderate or worse' },
 }
+const SEVERITY: Record<Rating, number> = { smooth: 0, light: 1, moderate: 2 }
+/** A pilot report fades as it ages: solid when new, faint at 90 minutes (DECISIONS.md 455). */
+const REPORT_LIFE_MIN = 90
+const ageMin = (utc: string | null | undefined, now: number) => (utc ? Math.max(0, Math.round((now - Date.parse(utc)) / 60_000)) : null)
 const fl = (feet: number) => (feet >= 18_000 ? `FL${Math.round(feet / 100)}` : `${Math.round(feet / 1000)}k`)
 
 type Tip = { x: number; y: number; text: string } | null
@@ -24,6 +28,7 @@ export type GraphLive = { along: number; feet: number | null; track?: { utc: str
 
 export function AltitudeGraph({ profile, live: now = null }: { profile: RideProfile; live?: GraphLive }) {
   const [tip, setTip] = useState<Tip>(null)
+  const [nowMs] = useState(() => Date.now())
   const uid = useId().replace(/:/g, '')
   // Up to 8,000 ft over cruise: weather far above the flight doesn't touch it, and would squash the profile.
   const top = profile.cruiseFeet + 8000
@@ -76,16 +81,17 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
             </text>
           </g>
         ))}
-        {/* Turbulence forecasts at their levels: see-through fills with no border, so overlaps build up (DECISIONS.md 452). */}
+        {/* Turbulence forecasts at their levels (DECISIONS.md 455): drawn solid, worst on top, then see-through as one layer,
+            so overlaps don't stack into darker boxes and stripes. */}
         <g>
-          <g clipPath={`url(#plot${uid})`}>
-          <g>
-            {bands.map((b, i) => {
-              const y1 = y(Math.min(b.highFeet, top))
-              const y2 = y(b.lowFeet)
-              return <rect key={`b${i}`} x={x(b.from)} y={y1} width={Math.max(4, x(b.to) - x(b.from))} height={Math.max(4, y2 - y1)} style={{ fill: RATE[b.rating].fill, fillOpacity: 0.22 }} />
-            })}
-          </g>
+          <g clipPath={`url(#plot${uid})`} opacity={0.22}>
+            {[...bands]
+              .sort((a, b) => SEVERITY[a.rating] - SEVERITY[b.rating])
+              .map((b, i) => {
+                const y1 = y(Math.min(b.highFeet, top))
+                const y2 = y(b.lowFeet)
+                return <rect key={`b${i}`} x={x(b.from)} y={y1} width={Math.max(4, x(b.to) - x(b.from))} height={Math.max(4, y2 - y1)} style={{ fill: RATE[b.rating].fill }} />
+              })}
           </g>
           {/* What each one is, on hover or tap: invisible hit areas over the clouds. */}
           {bands.map((b, i) => {
@@ -125,14 +131,18 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
           </g>
         )}
         {/* Pilot reports at their altitude, in front: a small solid dot, no outline. */}
-        {points.map((p, i) => (
-          <g key={`p${i}`} onPointerEnter={() => setTip({ x: x(p.along), y: y(p.feet), text: p.text })} onPointerLeave={() => setTip(null)}>
-            <circle cx={x(p.along)} cy={y(p.feet)} r={3.5} style={{ fill: RATE[p.rating].fill }}>
-              <title>{p.text}</title>
+        {points.map((p, i) => {
+          const age = ageMin(p.seenUtc, nowMs)
+          const text = age == null ? p.text : `${p.text} · ${age < 60 ? `${age} min` : `${Math.floor(age / 60)} h ${age % 60} min`} ago`
+          return (
+          <g key={`p${i}`} onPointerEnter={() => setTip({ x: x(p.along), y: y(p.feet), text })} onPointerLeave={() => setTip(null)}>
+            <circle cx={x(p.along)} cy={y(p.feet)} r={3.5} style={{ fill: RATE[p.rating].fill, opacity: age == null ? 1 : Math.max(0.2, 1 - (0.8 * age) / REPORT_LIFE_MIN) }}>
+              <title>{text}</title>
             </circle>
             <circle cx={x(p.along)} cy={y(p.feet)} r={9} fill="transparent" />
           </g>
-        ))}
+          )
+        })}
         <text x={PAD.left} y={H - 2} className="fill-ink-soft text-[9px]">
           Takeoff
         </text>
@@ -175,6 +185,11 @@ export function RideCard({ profile, live = null }: { profile: RideProfile; live?
         <p className="text-sm text-ink-soft">
           Cruise <span className="font-semibold text-ink">{fl(profile.cruiseFeet)}</span>
           {profile.cruiseFiled ? '' : ', estimated'}
+          {live?.feet != null && live.feet > 0 && (
+            <>
+              {' · '}Now <span className="font-semibold text-ink">{live.feet >= 18_000 ? fl(live.feet) : `${live.feet.toLocaleString()} ft`}</span>
+            </>
+          )}
         </p>
         <div className="mt-3">
           <AltitudeGraph profile={profile} live={live} />

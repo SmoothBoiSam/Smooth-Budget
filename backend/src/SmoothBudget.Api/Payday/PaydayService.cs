@@ -150,7 +150,7 @@ public class PaydayService(AppDbContext db, BudgetMonthService months, Recurring
         var zone = ScheduleCsvParser.FindZone(household.TimeZoneId) ?? TimeZoneInfo.Utc;
         DateTime? Local(DateTime? utc) => utc is { } u ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(u, DateTimeKind.Utc), zone) : null;
         var actuals = (await db.LegWatches.AsNoTracking()
-                .Where(w => w.HouseholdId == householdId && (w.ActualInUtc != null || w.Cancelled || w.HoldingMinutes != null))
+                .Where(w => w.HouseholdId == householdId && !w.Personal && w.Watch == null && (w.ActualInUtc != null || w.Cancelled || w.HoldingMinutes != null))
                 .ToListAsync(ct))
             .GroupBy(w => (w.Date, w.Flight, w.Origin.ToUpperInvariant()))
             .ToDictionary(g => g.Key, g => g.First() is var w

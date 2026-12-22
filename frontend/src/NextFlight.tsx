@@ -13,7 +13,8 @@ import { RideCard } from './AltitudeGraph'
 import { saved, useOnline } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Field } from './PetsParts'
-import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, smallBtn, smallBtnOn } from './ui'
+import { WatchBubble } from './FlightSearch'
+import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, smallBtn } from './ui'
 
 // Live flight data (Smooth Life plan 5.4, L7; DECISIONS.md 412): your next flight with its plane, the plane coming in for
 // it, the times as flown, whether the plane stays overnight (RON) with your checklist, weather and delays at both ends, and
@@ -154,6 +155,31 @@ function RulesPill({ rules }: { rules: string | null | undefined }) {
  * flies the same route every day), the miles and block, the live badge; then each airport side by side, departure left and
  * arrival right: code, town, flight rules, gate, the scheduled time and the actual or estimated one, in its own local time.
  */
+/**
+ * Where's This Plane (DECISIONS.md 455): the flight this leg's plane is on now, else its next one, from its tail number,
+ * opened as its own flight page (the plane coming in for yours, with its own map and times).
+ */
+function WherePlane({ id, onError }: { id: string; onError: (e: unknown) => void }) {
+  const [busy, setBusy] = useState(false)
+  async function go() {
+    setBusy(true)
+    try {
+      const r = await flightsApi.planeFlight(id)
+      if (r.id && r.id !== id) window.location.hash = `#/flights/leg/${r.id}`
+      else if (r.id === id) window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (e) {
+      onError(e)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <button type="button" disabled={busy} onClick={() => void go()} className={`${smallBtn} mt-2`}>
+      {busy ? 'Finding it…' : "Where's This Plane"}
+    </button>
+  )
+}
+
 function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFlight; brief: Briefing; live: boolean; now: number }) {
   const code = /^[A-Z]/i.test(l.flight) ? l.flight.toUpperCase() : `${l.carrier}${l.flight}`
   usePageTitle(`Flight ${code}`)
@@ -194,6 +220,8 @@ function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFligh
         </p>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
           <LiveBadge live={live} savedUtc={brief.savedUtc} now={now} />
+          {/* The plane staying the night: a label by the live badge (DECISIONS.md 455). */}
+          {l.ron && l.ron.state !== 'no' && <span className="rounded-full bg-gold/20 px-2.5 py-0.5 text-[11px] font-bold text-gold-ink">{ronText(l.ron)}</span>}
           {l.cancelled && <span className="rounded-full bg-danger/15 px-2.5 py-0.5 text-[11px] font-bold text-danger">Cancelled</span>}
           {l.deadhead && !l.personal && <span className="rounded-full bg-ink/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-ink-soft">Deadhead</span>}
           {l.personal && <span className="rounded-full bg-ink/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-ink-soft">Personal</span>}
@@ -234,74 +262,6 @@ function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFligh
   )
 }
 
-function RonCard({ leg, onChanged, onError }: { leg: LegLive; onChanged: (r: RonInfo) => void; onError: (e: unknown) => void }) {
-  const r = leg.ron!
-  const [busy, setBusy] = useState(false)
-  async function mark(m: 'yes' | 'no' | null) {
-    setBusy(true)
-    try {
-      await flightsApi.setRon(leg.id, m)
-      onChanged({ ...r, state: m ?? (r.source === 'yours' ? 'likely' : r.state), source: m ? 'yours' : r.source === 'yours' ? 'guess' : r.source })
-    } catch (e) {
-      onError(e)
-    } finally {
-      setBusy(false)
-    }
-  }
-  async function toggle(item: string) {
-    const checked = r.checked.includes(item) ? r.checked.filter((x) => x !== item) : [...r.checked, item]
-    onChanged({ ...r, checked })
-    try {
-      await flightsApi.setChecked(leg.id, checked)
-    } catch (e) {
-      onError(e)
-    }
-  }
-  const why =
-    r.source === 'yours'
-      ? 'You set this.'
-      : r.source === 'data'
-        ? r.nextFlight
-          ? `The plane's next flight, ${r.nextFlight}, leaves ${r.nextOut}.`
-          : 'From the plane’s next flight.'
-        : `Your day ends at ${leg.destination} late, away from base. Confirm when you know.`
-  return (
-    <Card title="Overnight (RON)">
-      <div className="px-5 pt-4">
-        <p className="flex items-center gap-2">
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${r.state === 'no' ? 'bg-ink/[0.07] text-ink-soft' : 'bg-gold/20 text-gold-ink'}`}>{ronText(r)}</span>
-          <span className="text-xs text-ink-soft">{why}</span>
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" disabled={busy} className={r.source === 'yours' && r.state === 'yes' ? smallBtnOn : smallBtn} onClick={() => void mark('yes')}>
-            It stays the night
-          </button>
-          <button type="button" disabled={busy} className={r.source === 'yours' && r.state === 'no' ? smallBtnOn : smallBtn} onClick={() => void mark('no')}>
-            It doesn't
-          </button>
-          {r.source === 'yours' && (
-            <button type="button" disabled={busy} className={smallBtn} onClick={() => void mark(null)}>
-              Clear
-            </button>
-          )}
-        </div>
-      </div>
-      {r.state !== 'no' && r.checklist.length > 0 && (
-        <ul className="mt-3 divide-y divide-ink/[0.07] border-t border-ink/[0.07]">
-          {r.checklist.map((item) => (
-            <li key={item}>
-              <label className="flex cursor-pointer items-center gap-3 px-5 py-3 text-sm">
-                <input type="checkbox" className="size-4 accent-[var(--color-accent)]" checked={r.checked.includes(item)} onChange={() => void toggle(item)} />
-                <span className={r.checked.includes(item) ? 'text-ink-soft line-through' : ''}>{item}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-      {r.state === 'no' && <div className="pb-4" />}
-    </Card>
-  )
-}
 
 export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => void }) {
   // The briefing the phone keeps (L8): shown at once, then refreshed while there's a connection.
@@ -376,23 +336,32 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
 
   // One picture of the flight (DECISIONS.md 440): the map, the phase card and the ride graph all read it.
   const f = liveFlight(l, brief.timing, pos, now, brief.profile?.cruiseFeet)
+  const code = /^[A-Z]/i.test(l.flight) ? l.flight.toUpperCase() : `${l.carrier}${l.flight}`
   const from = spotOf(data.from)
   const to = spotOf(data.to)
   const inboundFrom = spotOf(data.inboundFrom)
   const lines: MapLine[] = []
   const pins: MapPin[] = []
   const wxAt = (code: string) => brief.weather?.airports.find((a) => a.airport === code)?.now
+  // The plane coming in, in the air (DECISIONS.md 455): only its own way here and its trail, so a return trip's two
+  // dotted lines don't lie on top of each other; this flight's line shows once it has landed.
+  const inboundFlying = l.phase === 'before' && !!pos && !pos.onGround && !!l.inbound && !l.inbound.landed
   if (inboundFrom && from && l.phase === 'before') {
     lines.push({ from: inboundFrom, to: from, kind: 'plan' })
     pins.push({ at: inboundFrom, label: data.inboundFrom!.code, kind: 'airport', title: `${data.inboundFrom!.code}: where your plane is coming from` })
   }
-  // The flight plan, dotted gray; the trail it has flown, blue; the plane where it is now.
-  if (from && to) lines.push({ from, to, kind: 'plan' })
+  // The flight plan, dotted gray: the filed route's waypoints once it's filed, else the straight line; the trail it has
+  // flown, blue; the plane where it is now.
+  const route = (brief.route ?? []).map(([lat, lon]) => ({ lat, lon }))
+  if (!inboundFlying) {
+    if (route.length >= 2) for (let k = 1; k < route.length; k++) lines.push({ from: route[k - 1], to: route[k], kind: 'plan' })
+    else if (from && to) lines.push({ from, to, kind: 'plan' })
+  }
   if (from) pins.push({ at: from, label: l.origin, kind: 'airport', title: wxAt(l.origin) ? `${l.origin}: ${wxAt(l.origin)}` : undefined })
   if (to) pins.push({ at: to, label: l.destination, kind: 'airport', title: wxAt(l.destination) ? `${l.destination}: ${wxAt(l.destination)}` : undefined })
   const trail: Spot[] = (pos?.trail ?? []).map((p) => ({ lat: p.lat, lon: p.lon }))
   const plane: MapPlane | null = pos ? { at: glide(pos, now), track: pos.track, label: `${l.tail ?? 'Your plane'} on the map` } : null
-  if (plane && trail.length > 0 && f.airborne) trail.push(plane.at)
+  if (plane && trail.length > 0 && (f.airborne || inboundFlying)) trail.push(plane.at)
   const seen = pos ? Math.max(0, Math.round((now - Date.parse(pos.seenUtc)) / 1000)) : 0
   const reports: MapReport[] = (brief.weather?.reports ?? []).map((x) => ({ lat: x.lat, lon: x.lon, rating: x.rating }))
 
@@ -406,7 +375,10 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
           </svg>
         </span>
       </div>
-      <BackPill {...FLIGHTS_BACK} />
+      <div className="relative">
+        <BackPill {...FLIGHTS_BACK} />
+        <WatchBubble leg={l} onChanged={() => void load()} />
+      </div>
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       <FlightHead l={l} data={data} brief={brief} live={live && online} now={now} />
 
@@ -419,6 +391,7 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
           </span>
           {l.tailFrom && <span className="mt-0.5 block text-xs font-semibold text-gold-ink">Changed from {l.tailFrom}</span>}
           <InboundLine leg={l} />
+          {l.tail && live && <WherePlane id={l.id} onError={fail} />}
         </div>
       </Section>
 
@@ -429,29 +402,22 @@ export function LegScreen({ id, onSignedOut }: { id: string; onSignedOut: () => 
       {/* The map, out of any card: edge to edge on a phone, as wide as the cards on a bigger screen. */}
       <div className="mt-6">
         <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar={live && online} reports={reports} bleed height={340} label={`Map of flight ${l.flight}, ${l.origin} to ${l.destination}`} />
-        {pos ? (
+        {/* The flight on the map, in brief (DECISIONS.md 455): its number, the gate it arrives at and when. */}
+        {inboundFlying && l.inbound ? (
           <p className="mt-2 px-1 text-xs text-ink-soft">
-            <span className="font-semibold text-ink">{l.tail}</span>
-            {pos.onGround ? ' on the ground' : pos.altitudeFeet ? ` at ${pos.altitudeFeet.toLocaleString()} ft` : ''}
-            {pos.speedKnots && !pos.onGround ? ` · ${pos.speedKnots} kt` : ''} · {pos.source === 'trail' ? 'last seen' : 'seen'} {seen < 60 ? `${seen} s` : `${Math.round(seen / 60)} min`} ago
-            {pos.source === 'feed' ? ' · free public feed' : pos.source === 'service' ? ' · flight-data service' : ''}
+            <span className="font-semibold text-ink">{l.inbound.flight ?? 'Your plane'}</span>
+            {l.inbound.from ? ` from ${l.inbound.from}` : ''} · Gate {l.gate ?? '—'} · Arrives <span className="font-semibold text-ink">{l.inbound.lands ?? '—'}</span>
+            {seen > 120 ? ` · seen ${Math.round(seen / 60)} min ago` : ''}
           </p>
-        ) : track && live ? (
-          <p className="mt-2 px-1 text-xs text-ink-soft">Looking for the plane…</p>
-        ) : null}
+        ) : (
+          <p className="mt-2 px-1 text-xs text-ink-soft">
+            <span className="font-semibold text-ink">{code}</span> · Gate {l.arrivalGate ?? '—'} · {l.times.inKind === 'actual' ? 'Arrived' : 'Arrives'}{' '}
+            <span className="font-semibold text-ink">{localTime(l.times.in, l.destinationZone)}</span>
+            {pos && seen > 120 ? ` · seen ${Math.round(seen / 60)} min ago` : !pos && track && live ? ' · looking for the plane…' : ''}
+          </p>
+        )}
       </div>
 
-      {l.ron && (
-        <RonCard
-          leg={l}
-          onChanged={(ron) => {
-            const next = { ...brief, flight: { ...data, leg: { ...l, ron } } }
-            setBrief(next)
-            saved.setBriefing(id, next)
-          }}
-          onError={fail}
-        />
-      )}
 
       {data.later.length > 0 && (
         <Card title="Your Next Legs">

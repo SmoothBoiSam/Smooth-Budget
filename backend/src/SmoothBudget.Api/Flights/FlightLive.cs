@@ -23,7 +23,7 @@ public sealed record LegLiveDto(
     string? Status, bool Cancelled, string Phase, InboundDto? Inbound, RonDto? Ron, DateTime DepartureUtc, DateTime ArrivalUtc,
     string Carrier, string CarrierName, bool? Wifi, int? BlockMinutes, LegTimesDto Times,
     string? Gate = null, string? Terminal = null, string? ArrivalGate = null, string? ArrivalTerminal = null, int? HoldingMinutes = null, bool Personal = false,
-    string? OriginZone = null, string? DestinationZone = null, int? Miles = null, DateTime? PostedArrivalUtc = null);
+    string? OriginZone = null, string? DestinationZone = null, int? Miles = null, DateTime? PostedArrivalUtc = null, string? Watch = null);
 /// <summary>Holding minutes for a leg (L13); null clears them.</summary>
 public sealed record HoldingRequest(int? Minutes);
 /// <summary>The leg's four times in UTC for the phase timers (L8), each "actual", "expected" or "posted".</summary>
@@ -65,8 +65,8 @@ public sealed partial class FlightLiveService(
 
     public static LegLiveDto Dto(LegWatch w, FlightSettings? s, TimeZoneInfo home, string carrier = "UA")
     {
-        var from = FlightWatchService.Zone(w.OriginZone, home);
-        var to = FlightWatchService.Zone(w.DestinationZone, home);
+        var from = FlightWatchService.Zone(FlightWatchService.ZoneAt(w.OriginZone, w.Origin), home);
+        var to = FlightWatchService.Zone(FlightWatchService.ZoneAt(w.DestinationZone, w.Destination), home);
         var (tail, source) = FlightWatchService.Tail(w);
         var dep = FlightWatchService.DepartureUtc(w, home);
         var postedOut = w.ScheduledOutUtc ?? dep;
@@ -108,7 +108,7 @@ public sealed partial class FlightLiveService(
             w.GateOrigin, w.TerminalOrigin, w.GateDestination, w.TerminalDestination, w.HoldingMinutes, w.Personal,
             // Each end's time zone, for showing its times in local time there (L13): the flight data's, else the airport list's.
             w.OriginZone ?? SmoothBudget.Core.Flights.Airports.Find(w.Origin)?.Zone, w.DestinationZone ?? SmoothBudget.Core.Flights.Airports.Find(w.Destination)?.Zone,
-            SmoothBudget.Core.Flights.Airports.Miles(w.Origin, w.Destination), FlightWatchService.PostedArrivalUtc(w, home));
+            SmoothBudget.Core.Flights.Airports.Miles(w.Origin, w.Destination), FlightWatchService.PostedArrivalUtc(w, home), w.Watch);
     }
 
     /// <summary>Your next leg (or the one you're on), with what's known about it.</summary>
@@ -131,10 +131,15 @@ public sealed partial class FlightLiveService(
                   ?? legs.FirstOrDefault(w => FlightWatchService.ArrivalUtc(w, home) > now);
         var status = await StatusAsync(s, ct);
         if (leg is null) return new NextFlightDto(null, [], null, null, null, [], status);
+        // A flight you looked up or track: asked again when its answer is over 5 minutes old.
+        if (FlightWatchService.Looked(leg)) await watch.FreshenAsync(leg, ct);
 
         var carriers = await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Flight, c => c.Carrier, ct);
         string Carrier(LegWatch w) => carriers.GetValueOrDefault(w.Flight) ?? SmoothBudget.Core.Flights.FlightCodes.CarrierOf(w.Flight);
-        var later = legs.Where(w => w.Date > leg.Date || w.Date == leg.Date && w.Seq > leg.Seq).Select(w => Dto(w, s, home, Carrier(w))).ToList();
+        // Your legs after this one, by when they leave: none that's already landed.
+        var after = FlightWatchService.DepartureUtc(leg, home);
+        var later = FlightWatchService.Looked(leg) ? [] : legs.Where(w => w.Id != leg.Id && w.ActualInUtc is null && FlightWatchService.DepartureUtc(w, home) > after)
+            .OrderBy(w => FlightWatchService.DepartureUtc(w, home)).Select(w => Dto(w, s, home, Carrier(w))).ToList();
         var conditions = new List<ConditionsDto>();
         var dep = FlightWatchService.DepartureUtc(leg, home);
         // Weather (free, from NOAA) near the flight; delays from the paid service only while it's on.
@@ -254,11 +259,28 @@ public sealed partial class FlightLiveService(
             db.LegTrackPoints.Add(new LegTrackPoint { Id = Guid.NewGuid(), LegWatchId = w.Id, SeenUtc = p.SeenUtc, AltitudeFeet = feet, Lat = p.Lat, Lon = p.Lon });
             changed = true;
         }
+        // The path it flew before you looked (DECISIONS.md 455): loaded once from the flight data, so the trail starts at takeoff.
+        if (w.ActualOffUtc is not null && w.TrackLoadedUtc is null && w.FaFlightId is { } fa && options.IsConfigured)
+        {
+            w.TrackLoadedUtc = now;
+            changed = true;
+            if (await api.TrackAsync(db, fa, ct) is { Count: > 0 } flown)
+            {
+                var have = (await db.LegTrackPoints.Where(x => x.LegWatchId == w.Id).Select(x => x.SeenUtc).ToListAsync(ct)).ToHashSet();
+                foreach (var t in Thin(flown.Where(t => t.Timestamp is not null && t.Altitude is > 0).ToList(), Math.Max(0, MaxTrackPoints / 2 - have.Count)))
+                    if (have.Add(DateTime.SpecifyKind(t.Timestamp!.Value, DateTimeKind.Utc)))
+                        db.LegTrackPoints.Add(new LegTrackPoint { Id = Guid.NewGuid(), LegWatchId = w.Id, SeenUtc = DateTime.SpecifyKind(t.Timestamp!.Value, DateTimeKind.Utc),
+                            AltitudeFeet = t.Altitude!.Value * 100, Lat = t.Latitude, Lon = t.Longitude });
+            }
+        }
         if (changed) await db.SaveChangesAsync(ct);
-        var trail = yours || w.ActualInUtc is not null
+        List<TrailPointDto> trail = yours || w.ActualInUtc is not null
             ? await db.LegTrackPoints.AsNoTracking().Where(x => x.LegWatchId == w.Id).OrderBy(x => x.SeenUtc)
                 .Select(x => new TrailPointDto(x.SeenUtc, x.Lat, x.Lon, x.AltitudeFeet)).ToListAsync(ct)
             : [];
+        // The plane coming in for this flight, in the air: its own path, from the flight data and then the feed (kept in memory).
+        if (!yours && w.ActualOutUtc is null && w.InboundFaFlightId is { } inbound && w.InboundActualInUtc is null && p is not null && Airborne(p))
+            trail = await InboundTrailAsync(inbound, p, now, ct);
         var phase = w.ActualInUtc is not null ? "in" : w.ActualOnUtc is not null ? "landed" : w.ActualOffUtc is not null ? "air" : w.ActualOutUtc is not null ? "out" : "before";
         // Nothing sees it right now: where the trail last had it, if there's a trail.
         if (p is null)
@@ -285,6 +307,36 @@ public sealed partial class FlightLiveService(
 
     /// <summary>The most points kept for one flight's live line.</summary>
     public const int MaxTrackPoints = 400;
+
+    /// <summary>At most <paramref name="room"/> of the points, evenly spread, the last always kept.</summary>
+    public static List<T> Thin<T>(IReadOnlyList<T> all, int room)
+    {
+        if (room <= 0) return [];
+        if (all.Count <= room) return [.. all];
+        var step = (double)(all.Count - 1) / Math.Max(1, room - 1);
+        return Enumerable.Range(0, room).Select(i => all[(int)Math.Round(i * step)]).Distinct().ToList();
+    }
+
+    /// <summary>
+    /// The incoming plane's path: what the flight data had when first asked (again when the last point is 15 minutes old),
+    /// with what the feed sees added as it goes.
+    /// </summary>
+    private async Task<List<TrailPointDto>> InboundTrailAsync(string inbound, PlanePosition p, DateTime now, CancellationToken ct)
+    {
+        var key = "trail:" + inbound;
+        var list = cache.Items.TryGetValue(key, out var hit) && hit.Value is List<TrailPointDto> kept ? kept : [];
+        if ((list.Count == 0 || now - list[^1].Utc > TimeSpan.FromMinutes(15)) && options.IsConfigured
+            && !(cache.Items.TryGetValue(key + ":asked", out var asked) && now - asked.At < TimeSpan.FromMinutes(15))
+            && await api.TrackAsync(db, inbound, ct) is { Count: > 0 } flown)
+        {
+            cache.Items[key + ":asked"] = (now, null);
+            list = Thin(flown.Where(t => t.Timestamp is not null && t.Altitude is > 0)
+                .Select(t => new TrailPointDto(DateTime.SpecifyKind(t.Timestamp!.Value, DateTimeKind.Utc), t.Latitude, t.Longitude, t.Altitude!.Value * 100)).ToList(), 200);
+        }
+        if (p.AltitudeFeet is { } feet && (list.Count == 0 || p.SeenUtc > list[^1].Utc)) list = [.. list, new TrailPointDto(p.SeenUtc, p.Lat, p.Lon, feet)];
+        cache.Items[key] = (now, list);
+        return list;
+    }
 
     private async Task<PlanePosition?> FindAsync(LegWatch w, string tail, CancellationToken ct)
     {

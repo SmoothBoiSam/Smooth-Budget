@@ -11,7 +11,7 @@ namespace SmoothBudget.Api.Flights;
 /// <summary>
 /// Live flight data (plan 5.4, L7, DECISIONS.md 412). The paid service (FlightAware AeroAPI) is called only from the server,
 /// with its key from AEROAPI_KEY, and only with public flight numbers, tails and airport codes. A monthly cap in dollars
-/// (AEROAPI_MONTHLY_CAP_DOLLARS, 15 by default) stops the calls for the rest of the month once it's used; the app then
+/// (AEROAPI_MONTHLY_CAP_DOLLARS, 30 by default; DECISIONS.md 456) stops the calls for the rest of the month once it's used; the app then
 /// shows the schedule and says so. The plane's position in flight comes from a free public feed first.
 /// </summary>
 public sealed class FlightDataOptions
@@ -23,7 +23,7 @@ public sealed class FlightDataOptions
     /// adsb.lol (which allows about 500 asks a day). airplanes.live needs a paid key since late 2026.
     /// </summary>
     public string[] LiveFeeds { get; set; } = ["https://opendata.adsb.fi/api/v2/registration/{0}", "https://api.adsb.lol/v2/reg/{0}"];
-    public int MonthlyCapDollars { get; set; } = 15;
+    public int MonthlyCapDollars { get; set; } = 30;
     /// <summary>The service's own limit (10 result sets a minute on its personal tier).</summary>
     public int PerMinute { get; set; } = 10;
     public bool RunInBackground { get; set; } = true;
@@ -31,10 +31,13 @@ public sealed class FlightDataOptions
     public int CapMils => MonthlyCapDollars * 1000;
 }
 
-/// <summary>What each kind of call costs, in thousandths of a dollar, from the service's published per-query fees.</summary>
+/// <summary>
+/// What each kind of call costs, in thousandths of a dollar, from the service's published per-query fees. The path flown
+/// and the filed route are counted on the high side (DECISIONS.md 455), since their fees aren't plainly published.
+/// </summary>
 public static class FlightDataCost
 {
-    public const int Flights = 5, Position = 10, Weather = 2, Delays = 10;
+    public const int Flights = 5, Position = 10, Weather = 2, Delays = 10, Track = 12, Route = 20;
 }
 
 // ---------------------------------------------------------------- the service's answers (only the fields used)
@@ -90,6 +93,15 @@ public sealed record FaPosition(
     [property: JsonPropertyName("timestamp")] DateTime? Timestamp);
 
 public sealed record FaFlightPosition([property: JsonPropertyName("last_position")] FaPosition? LastPosition);
+
+public sealed record FaTrack([property: JsonPropertyName("positions")] IReadOnlyList<FaPosition>? Positions);
+
+public sealed record FaFix(
+    [property: JsonPropertyName("name")] string? Name,
+    [property: JsonPropertyName("latitude")] double? Latitude,
+    [property: JsonPropertyName("longitude")] double? Longitude);
+
+public sealed record FaRoute([property: JsonPropertyName("fixes")] IReadOnlyList<FaFix>? Fixes);
 
 public sealed record FaObservation(
     [property: JsonPropertyName("time")] DateTime? Time,
@@ -167,6 +179,14 @@ public sealed class AeroApiClient(HttpClient http, FlightDataOptions options, Fl
 
     public async Task<FaPosition?> PositionAsync(AppDbContext db, string faFlightId, CancellationToken ct) =>
         (await GetAsync<FaFlightPosition>(db, $"flights/{Uri.EscapeDataString(faFlightId)}/position", FlightDataCost.Position, ct))?.LastPosition;
+
+    /// <summary>Every position the flight has reported so far (altitude in hundreds of feet).</summary>
+    public async Task<IReadOnlyList<FaPosition>?> TrackAsync(AppDbContext db, string faFlightId, CancellationToken ct) =>
+        (await GetAsync<FaTrack>(db, $"flights/{Uri.EscapeDataString(faFlightId)}/track", FlightDataCost.Track, ct)) is { } t ? t.Positions ?? [] : null;
+
+    /// <summary>The filed route's waypoints, once the flight plan is filed; empty before then.</summary>
+    public async Task<IReadOnlyList<FaFix>?> RouteAsync(AppDbContext db, string faFlightId, CancellationToken ct) =>
+        (await GetAsync<FaRoute>(db, $"flights/{Uri.EscapeDataString(faFlightId)}/route", FlightDataCost.Route, ct, noneOk: true)) is { } r ? r.Fixes ?? [] : null;
 
     public async Task<FaObservation?> WeatherAsync(AppDbContext db, string airport, CancellationToken ct) =>
         (await GetAsync<FaObservations>(db, $"airports/{Uri.EscapeDataString(airport)}/weather/observations?max_pages=1", FlightDataCost.Weather, ct))

@@ -38,7 +38,7 @@ public sealed class FlightWatchService(
 
     public static DateTime Local(DateTime utc, TimeZoneInfo zone) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone);
 
-    private static DateTime? U(DateTime? d) => d is { } x ? DateTime.SpecifyKind(x.Kind == DateTimeKind.Local ? x.ToUniversalTime() : x, DateTimeKind.Utc) : null;
+    public static DateTime? U(DateTime? d) => d is { } x ? DateTime.SpecifyKind(x.Kind == DateTimeKind.Local ? x.ToUniversalTime() : x, DateTimeKind.Utc) : null;
 
     /// <summary>The plane for this leg: yours until it leaves, then the service's, then the schedule's.</summary>
     public static (string? Tail, string Source) Tail(LegWatch w) =>
@@ -87,7 +87,10 @@ public sealed class FlightWatchService(
     }
 
     public static DateTime DepartureUtc(LegWatch w, TimeZoneInfo home) =>
-        w.ScheduledOutUtc ?? ToUtc(w.Date.ToDateTime(w.Departure), Zone(w.OriginZone, home));
+        w.ScheduledOutUtc ?? ToUtc(w.Date.ToDateTime(w.Departure), Zone(ZoneAt(w.OriginZone, w.Origin), home));
+
+    /// <summary>An airport's time zone: the flight data's, else the app's airport list's.</summary>
+    public static string? ZoneAt(string? known, string code) => known ?? Airports.Find(code)?.Zone;
 
     public static DateTime ArrivalUtc(LegWatch w, TimeZoneInfo home) => w.ActualInUtc ?? w.EstimatedInUtc ?? PostedArrivalUtc(w, home);
 
@@ -96,11 +99,11 @@ public sealed class FlightWatchService(
     {
         if (w.ScheduledInUtc is { } known) return known;
         // Without the data's time zone there, the schedule's block time from departure is the surer answer (L8).
-        if (w.DestinationZone is null && w.BlockMinutes is > 0 and var block) return DepartureUtc(w, home).AddMinutes(block);
+        if (ZoneAt(w.DestinationZone, w.Destination) is null && w.BlockMinutes is > 0 and var block) return DepartureUtc(w, home).AddMinutes(block);
         var arrive = w.Date.ToDateTime(w.Arrival);
-        var utc = ToUtc(arrive, Zone(w.DestinationZone, home));
+        var utc = ToUtc(arrive, Zone(ZoneAt(w.DestinationZone, w.Destination), home));
         // Past midnight: the arrival is the next day.
-        return utc < DepartureUtc(w, home) ? ToUtc(arrive.AddDays(1), Zone(w.DestinationZone, home)) : utc;
+        return utc < DepartureUtc(w, home) ? ToUtc(arrive.AddDays(1), Zone(ZoneAt(w.DestinationZone, w.Destination), home)) : utc;
     }
 
     public async Task<TimeZoneInfo> HomeZoneAsync(Guid householdId, CancellationToken ct) =>
@@ -122,7 +125,7 @@ public sealed class FlightWatchService(
             foreach (var d in t.Pairing.Days.Where(d => d.Date >= from && d.Date <= to))
             {
                 var legs = d.Legs.Where(l => l.Flight.Length > 0 && l.Flight.All(char.IsAsciiDigit) && l.Origin != l.Destination).ToList();
-                var report = ToUtc(d.Date.ToDateTime(d.Report), home);
+                var report = FlightsService.WindowUtc(d, home).Report;
                 for (var i = 0; i < legs.Count; i++)
                 {
                     var l = legs[i];
@@ -144,7 +147,7 @@ public sealed class FlightWatchService(
             {
                 HouseholdId = householdId, Date = f.Date, Seq = 100, Flight = f.Ident, Ident = f.Ident, Personal = true, Origin = f.Origin, Destination = f.Destination,
                 Departure = f.Departure, Arrival = f.Arrival, Deadhead = true, LastOfDay = false, EndsAtBase = false,
-                ReportUtc = ToUtc(f.Date.ToDateTime(f.Departure), home).AddHours(-1),
+                ReportUtc = FlightsService.At(f.Date, f.Departure, f.Origin, home).AddHours(-1),
             });
         var have = await db.LegWatches.Where(w => w.HouseholdId == householdId && w.Date >= from && w.Date <= to).ToListAsync(ct);
         foreach (var w in wanted)
@@ -161,7 +164,8 @@ public sealed class FlightWatchService(
             db.LegWatches.Add(w);
             have.Add(w);
         }
-        foreach (var gone in have.Where(e => e.ActualOutUtc is null && !wanted.Any(w => w.Date == e.Date && w.Flight == e.Flight && w.Origin == e.Origin)).ToList())
+        // A personal flight you deleted goes even once it's flown.
+        foreach (var gone in have.Where(e => !Looked(e) && (e.ActualOutUtc is null || e.Personal) && !wanted.Any(w => w.Date == e.Date && w.Flight == e.Flight && w.Origin == e.Origin)).ToList())
         {
             db.LegWatches.Remove(gone);
             have.Remove(gone);
@@ -169,8 +173,13 @@ public sealed class FlightWatchService(
         // Each leg's plane, as the FAA registry has it (L13): a tail's type is looked up by the background run.
         var tails = await db.TailAircraft.AsNoTracking().Where(x => x.HouseholdId == householdId).ToListAsync(ct);
         foreach (var e in have) e.TailType = Tail(e).Tail is { } tail ? tails.FirstOrDefault(x => x.Tail == tail)?.Type : null;
+        // Flights you looked up go after a day; ones you track, a day after they land (or three days after their date).
+        db.LegWatches.RemoveRange(await db.LegWatches.Where(w => w.HouseholdId == householdId
+                && (w.Watch == "search" && (w.SearchedUtc == null || w.SearchedUtc < now.AddDays(-1))
+                    || w.Watch == "track" && (w.ActualInUtc < now.AddDays(-1) || w.Cancelled && w.Date < today || w.Date < today.AddDays(-3))))
+            .ToListAsync(ct));
         await db.SaveChangesAsync(ct);
-        return have.OrderBy(w => w.Date).ThenBy(w => w.Seq).ToList();
+        return have.Where(w => !Looked(w)).OrderBy(w => w.Date).ThenBy(w => w.Seq).ToList();
     }
 
     // ---------------------------------------------------------------- checking
@@ -185,7 +194,9 @@ public sealed class FlightWatchService(
         var legs = await SyncAsync(householdId, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         var checkedCount = 0;
-        foreach (var w in legs.Where(w => w.NextCheckUtc is { } due && due <= now).ToList())
+        // Flights you track are checked like yours (a flight you only looked up is checked when you open it).
+        var tracked = await db.LegWatches.Where(w => w.HouseholdId == householdId && w.Watch == "track" && w.NextCheckUtc <= now).ToListAsync(ct);
+        foreach (var w in legs.Where(w => w.NextCheckUtc is { } due && due <= now).Concat(tracked).ToList())
         {
             await CheckAsync(w, legs, op, home, now, ct);
             checkedCount++;
@@ -249,6 +260,8 @@ public sealed class FlightWatchService(
             var due = (w.EstimatedInUtc ?? w.ScheduledInUtc ?? dep.AddHours(3)).AddMinutes(10);
             if (now > due.AddHours(6)) return null;
             if (w.ActualOffUtc is null && now < w.ActualOutUtc.Value.AddHours(2)) return Min(now.AddMinutes(15), due);
+            // In the air: every 20 minutes, so the arrival estimate follows the flight (DECISIONS.md 455).
+            if (w.ActualOnUtc is null && now < due) return Min(now.AddMinutes(20), due);
             return due > now ? due : now.AddMinutes(30);
         }
         var until = dep - now;
@@ -265,6 +278,16 @@ public sealed class FlightWatchService(
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
+    /// <summary>A flight you looked up or track, checked now when its last check is over 5 minutes old (while it can still change).</summary>
+    public async Task FreshenAsync(LegWatch w, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (!options.IsConfigured || w.CheckedUtc > now.AddMinutes(-5) || w.ActualInUtc < now.AddHours(-1)) return;
+        var op = await db.FlightSettings.AsNoTracking().Where(s => s.HouseholdId == w.HouseholdId).Select(s => s.OperatorCode).SingleOrDefaultAsync(ct) ?? "";
+        await CheckAsync(w, [], op, await HomeZoneAsync(w.HouseholdId, ct), now, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task CheckAsync(LegWatch w, List<LegWatch> legs, string op, TimeZoneInfo home, DateTime now, CancellationToken ct)
     {
         var dep = DepartureUtc(w, home);
@@ -275,7 +298,7 @@ public sealed class FlightWatchService(
             return;
         }
         // A personal flight (L13) waits while the month's flight data is 80% used: your own flights come first.
-        if (w.Personal && await meter.UsedAsync(db, ct) is var (mils, capped) && (capped || mils >= options.CapMils * 8 / 10))
+        if ((w.Personal || w.Watch is not null) && await meter.UsedAsync(db, ct) is var (mils, capped) && (capped || mils >= options.CapMils * 8 / 10))
         {
             w.NextCheckUtc = now.AddHours(1);
             return;
@@ -299,7 +322,7 @@ public sealed class FlightWatchService(
             .Where(x => x.Off <= 360).OrderBy(x => x.Off).Select(x => x.f).FirstOrDefault();
     }
 
-    private async Task ApplyAsync(LegWatch w, FaFlight f, TimeZoneInfo home, DateTime now, CancellationToken ct)
+    public async Task ApplyAsync(LegWatch w, FaFlight f, TimeZoneInfo home, DateTime now, CancellationToken ct)
     {
         var tail = Norm(f.Registration);
         var before = w.LiveTail ?? w.PlannedTail;
@@ -310,7 +333,7 @@ public sealed class FlightWatchService(
             // A new plane: what was known about the old one's day no longer holds.
             (w.Ron, w.RonNextFlight, w.RonNextOutUtc, w.RonTries, w.RonCheckUtc) = (null, null, null, 0, null);
             w.InboundAlertedInUtc = null;
-            await TailPushAsync(w, tail, before, home, ct);
+            if (!Looked(w)) await TailPushAsync(w, tail, before, home, ct);
         }
         if (tail is not null) w.LiveTail = tail;
         if (f.InboundFaFlightId != w.InboundFaFlightId)
@@ -343,13 +366,13 @@ public sealed class FlightWatchService(
         w.InboundEstimatedInUtc = U(f.EstimatedIn) ?? U(f.ScheduledIn);
         w.InboundActualOffUtc = U(f.ActualOff);
         w.InboundActualInUtc = U(f.ActualIn);
-        if (w.InboundActualInUtc is not null || w.InboundEstimatedInUtc is not { } est) return;
+        if (w.InboundActualInUtc is not null || w.InboundEstimatedInUtc is not { } est || Looked(w)) return;
         var baseline = w.InboundAlertedInUtc ?? w.InboundScheduledInUtc;
         if (baseline is not { } was) return;
         if (est - was >= LateStep)
         {
             w.InboundAlertedInUtc = est;
-            var zone = Zone(w.OriginZone, home);
+            var zone = Zone(ZoneAt(w.OriginZone, w.Origin), home);
             var minutes = (int)Math.Round((est - was).TotalMinutes);
             await notes.SendEventAsync(w.HouseholdId, "planelate", $"planelate:{w.Id}:{est:yyyyMMddHHmm}", new PushMessage("Your plane is running late",
                 $"{When(w, home)} {w.Departure:HH:mm} to {w.Destination}: its plane{(Tail(w).Tail is { } t ? $" ({t}{(w.InboundOrigin is { } o ? $" from {o}" : "")})" : "")} now lands at {Local(est, zone):HH:mm}, {minutes} minutes later than before.",
@@ -358,6 +381,9 @@ public sealed class FlightWatchService(
         // Earlier than before: later slips count from here.
         else if (est < was) w.InboundAlertedInUtc = est;
     }
+
+    /// <summary>A flight you looked up or track, not one you're on: no pushes for it.</summary>
+    public static bool Looked(LegWatch w) => w.Watch is "search" or "track";
 
     private Task TailPushAsync(LegWatch w, string tail, string was, TimeZoneInfo home, CancellationToken ct) =>
         notes.SendEventAsync(w.HouseholdId, "tail", $"tail:{w.Id}:{tail}", new PushMessage("Tail changed",
@@ -391,7 +417,7 @@ public sealed class FlightWatchService(
         var next = list?.Where(f => U(f.ScheduledOut) > arrive.AddMinutes(10) && f.FaFlightId != w.FaFlightId && f.Origin?.Is(w.Destination) == true)
             .MinBy(f => f.ScheduledOut);
         if (next is null) return;
-        var zone = Zone(w.DestinationZone, home);
+        var zone = Zone(ZoneAt(w.DestinationZone, w.Destination), home);
         var outUtc = U(next.ScheduledOut)!.Value;
         var nextDay = DateOnly.FromDateTime(Local(outUtc, zone)) > DateOnly.FromDateTime(Local(arrive, zone));
         w.Ron = nextDay && outUtc - arrive >= TimeSpan.FromHours(4) ? "yes" : "no";

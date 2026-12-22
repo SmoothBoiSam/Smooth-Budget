@@ -266,6 +266,7 @@ export default function FlightsMap({
   useEffect(() => {
     const life = { gone: false }
     let observer: MutationObserver | null = null
+    const cleanups: (() => void)[] = []
     // The worker is its own file; MapLibre is told where the build put it.
     Promise.all([import('maplibre-gl'), import('maplibre-gl/dist/maplibre-gl-worker.mjs?url'), import('maplibre-gl/dist/maplibre-gl.css')])
       .then(([m, worker]) => {
@@ -278,7 +279,8 @@ export default function FlightsMap({
           style: STYLE,
           center: start.current.center ? [start.current.center.lon, start.current.center.lat] : [-104.67, 39.86],
           zoom: start.current.zoom ?? 4,
-          attributionControl: { compact: true },
+          // The credit is a small line on the map instead of the "i" button (DECISIONS.md 455).
+          attributionControl: false,
           cooperativeGestures: true,
         })
         created.addControl(new m.NavigationControl({ showCompass: true, visualizePitch: false }), 'top-right')
@@ -358,9 +360,35 @@ export default function FlightsMap({
           loaded = true
           setState('ready')
         })
-        // The credit line opens itself as the map loads; fold it once the map settles, so it doesn't cover a small map.
-        created.once('idle', () => box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'))
         map.current = created
+        // A map that came up empty (DECISIONS.md 455): only its background, because its map tiles didn't arrive. Each time it
+        // settles, and when the app or the map comes back into view, it checks for map features and asks for the tiles
+        // again (the whole map, after a few tries).
+        let tries = 0
+        const check = () => {
+          if (life.gone || !loaded || document.hidden || !box.current?.isConnected) return
+          created.resize()
+          const base = Object.entries(created.getStyle().sources ?? {}).filter(([, src]) => src.type === 'vector').map(([id]) => id)
+          if (base.length === 0 || created.queryRenderedFeatures().some((x) => base.includes(x.source))) {
+            tries = 0
+            return
+          }
+          tries++
+          if (tries > 4) return
+          if (tries === 4) created.setStyle(STYLE, { diff: false })
+          else for (const id of [...base, 'radar']) if (created.getSource(id)) created.refreshTiles(id)
+        }
+        created.on('idle', () => window.setTimeout(check, 1500))
+        const onShow = () => {
+          if (!document.hidden) window.setTimeout(check, 800)
+        }
+        document.addEventListener('visibilitychange', onShow)
+        const seen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && window.setTimeout(check, 800))
+        seen.observe(box.current)
+        cleanups.push(() => {
+          document.removeEventListener('visibilitychange', onShow)
+          seen.disconnect()
+        })
         // The theme can change while the map is open.
         observer = new MutationObserver(() => {
           if (isDark() === dark) return
@@ -374,6 +402,7 @@ export default function FlightsMap({
     return () => {
       life.gone = true
       observer?.disconnect()
+      cleanups.forEach((c) => c())
       markers.current.forEach((mk) => mk.remove())
       markers.current = []
       planeMarker.current?.remove()
@@ -449,6 +478,10 @@ export default function FlightsMap({
   return (
     <div className={bleed ? 'relative -mx-5 overflow-hidden min-[488px]:mx-0 min-[488px]:rounded-3xl' : 'relative overflow-hidden rounded-3xl neu'} style={{ height }}>
       <div ref={box} className="h-full w-full" role="region" aria-label={label} />
+      {/* The map data's credit, which its license asks for: small, in a corner. */}
+      <span className="pointer-events-none absolute bottom-1 left-2 text-[9px] text-ink-soft/70">
+        © OpenMapTiles © OpenStreetMap{radar ? ' · Radar IEM' : ''}
+      </span>
       {state !== 'ready' && (
         <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-xs text-ink-soft">
           {state === 'failed' ? 'The map needs a connection. Everything else here works without it.' : 'Loading the map…'}

@@ -41,15 +41,17 @@ import { CommuteCard, CommuteSettingsCard } from './Commute'
 import { PhaseSettingsCard } from './FlightLive'
 import { LegScreen, LiveSettingsCard } from './NextFlight'
 import { NowSection } from './FlightsNow'
+import { PinHereButton } from './PinHere'
 import { useNow, useSaveBriefings } from './legPhases'
 import { Foldable, TripRail } from './TripProgress'
-import { legTimes, releaseOf, step, when } from './tripSteps'
+import { legTimes, releaseOf, reportOf, step } from './tripSteps'
 import { useResume } from './offline'
 import { fieldCls } from './pets'
 import { Chips, Field } from './PetsParts'
-import { Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, SectionTitle, sheetCls, smallBtn, smallBtnOn } from './ui'
+import { Button, Card, Caret, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, SectionTitle, sheetCls, smallBtn, smallBtnOn } from './ui'
 import ScheduleScreen from './ScheduleScreen'
-import { PersonalFlightScreen, PersonalFlightsCard } from './PersonalFlights'
+import { PersonalFlightScreen, PersonalFlightsSection } from './PersonalFlights'
+import { FlightSearchScreen, TrackingSection } from './FlightSearch'
 
 // Smooth Flights (Smooth Life plan 5.4, L5 and L6; DECISIONS.md 390–395): your trips with their days, legs, overnights, crew
 // and pay; overnight pages kept across trips; the crew you've flown with and your reviews of them; and Stats. Maps use
@@ -90,6 +92,7 @@ export default function FlightsApp({ onSignedOut }: { onSignedOut: () => void })
   if (page === 'past') return <TripsScreen past onSignedOut={onSignedOut} />
   if (page === 'friends') return <FriendsTripsScreen onSignedOut={onSignedOut} />
   if (page === 'personal') return <PersonalFlightScreen key={hash} onSignedOut={onSignedOut} />
+  if (page === 'search') return <FlightSearchScreen />
   if (page === 'trip' && a && b) {
     const [y, m] = a.split('-').map(Number)
     return <TripScreen key={hash} year={y} month={m} tripKey={decodeURIComponent(b)} onSignedOut={onSignedOut} />
@@ -165,8 +168,9 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
       {home && (
         <Card>
           <Rows>
-            <Row icon={icons.plane} label={<span className="font-semibold">My Trips</span>} href="#/flights/trips" />
-            <Row icon={icons.people} label={<span className="font-semibold">Friends Trips</span>} href="#/flights/friends" />
+            <Row icon={icons.plane} label={<span className="font-semibold">My Flights</span>} href="#/flights/trips" />
+            <Row icon={icons.people} label={<span className="font-semibold">Friends Flights</span>} href="#/flights/friends" />
+            <Row icon={icons.search} label={<span className="font-semibold">Flight Search</span>} href="#/flights/search" />
             <Row icon={icons.stats} label={<span className="font-semibold">Stats</span>} href="#/flights/stats" />
           </Rows>
         </Card>
@@ -250,6 +254,7 @@ function StatusPill({ trip }: { trip: TripSummary }) {
  */
 function TripsScreen({ past = false, onSignedOut }: { past?: boolean; onSignedOut: () => void }) {
   const [months, setMonths] = useState<TripMonth[] | null>(null)
+  const [thisMonth] = useState(() => new Date().toISOString().slice(0, 7))
   const [error, setError] = useState<string | null>(null)
   const fail = useFail(onSignedOut, setError)
   const load = useCallback(() => flightsApi.trips().then(setMonths).catch(fail), [fail])
@@ -283,7 +288,7 @@ function TripsScreen({ past = false, onSignedOut }: { past?: boolean; onSignedOu
   if (past)
     return (
       <Page>
-        <PageHeader title="Past Trips" back={{ href: '#/flights/trips', label: 'My Trips' }} />
+        <PageHeader title="Past Trips" back={{ href: '#/flights/trips', label: 'My Flights' }} />
         {error && <ErrorNotice message={error} onRetry={() => void load()} />}
         {!months && !error && <Loading label="Loading trips" shape="list" />}
         {months && flown.length === 0 && (
@@ -299,24 +304,37 @@ function TripsScreen({ past = false, onSignedOut }: { past?: boolean; onSignedOu
       </Page>
     )
 
+  // Trips by the month they start, each month folding away; this month and next open (DECISIONS.md 455).
+  const byMonth = new Map<string, TripSummary[]>()
+  for (const t of coming) {
+    const k = t.firstDay.slice(0, 7)
+    byMonth.set(k, [...(byMonth.get(k) ?? []), t])
+  }
+  const openAtFirst = (k: string, i: number) => k <= thisMonth || i < 2
+
   return (
     <Page>
-      <PageHeader title="My Trips" back={FLIGHTS_BACK} />
+      <PageHeader title="My Flights" back={FLIGHTS_BACK} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!months && !error && <Loading label="Loading trips" shape="list" />}
-      {months && coming.length === 0 && (
-        <Card>
-          <p className="p-5 text-sm text-ink-soft">
-            {months.length === 0 ? 'No trips yet. Upload a schedule below to see them here.' : "No trips coming up. Upload next month's schedule below when you have it."}
-          </p>
-        </Card>
+      {months && (
+        <Section title="Trips">
+          {coming.length === 0 && (
+            <p className="text-sm text-ink-soft">
+              {months.length === 0 ? 'No trips yet. Upload a schedule below to see them here.' : "No trips coming up. Upload next month's schedule below when you have it."}
+            </p>
+          )}
+          {[...byMonth.entries()].map(([k, trips], i) => (
+            <MonthFold key={k} title={monthName(Number(k.slice(0, 4)), Number(k.slice(5, 7)))} count={trips.length} open={openAtFirst(k, i)}>
+              <div className="neu overflow-hidden rounded-3xl">
+                <Rows>{trips.map((t) => row(t, true))}</Rows>
+              </div>
+            </MonthFold>
+          ))}
+        </Section>
       )}
-      {coming.length > 0 && (
-        <Card>
-          <Rows>{coming.map((t) => row(t, true))}</Rows>
-        </Card>
-      )}
-      {months && <PersonalFlightsCard onError={fail} />}
+      {months && <PersonalFlightsSection onError={fail} />}
+      {months && <TrackingSection onError={fail} />}
       {months && (
         <Card>
           <Rows>
@@ -326,6 +344,23 @@ function TripsScreen({ past = false, onSignedOut }: { past?: boolean; onSignedOu
         </Card>
       )}
     </Page>
+  )
+}
+
+/** A month of trips that folds away: its name, how many, and a caret. */
+function MonthFold({ title, count, open: first, children }: { title: string; count: number; open: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(first)
+  return (
+    <div className="mt-3 first:mt-0">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center justify-between gap-3 py-2 text-left">
+        <span className="text-sm font-semibold">{title}</span>
+        <span className="flex items-center gap-1.5 text-xs text-ink-soft tabular-nums">
+          {count}
+          <Caret open={open} />
+        </span>
+      </button>
+      {open && children}
+    </div>
   )
 }
 
@@ -366,8 +401,9 @@ function FriendDot({ color }: { color: string }) {
 }
 
 /**
- * Friends Trips (L13): a Now card for each friend on a trip, then everyone's trips coming up, soonest first, each marked
- * with its friend's name and color, and a chip per friend when more than one shares.
+ * Friends Flights (L13, DECISIONS.md 455): a Now card for each friend on a trip, then everyone's trips coming up, soonest
+ * first, each marked with its friend's name and color, then their flights that aren't part of a trip; a chip per friend
+ * when more than one shares.
  */
 function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [friends, setFriends] = useState<FriendTrips[] | null>(null)
@@ -381,6 +417,10 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
   useResume(load)
 
   const color = new Map((friends ?? []).map((f, i) => [f.friendId, friendColor(i)]))
+  const solo = (friends ?? [])
+    .filter((f) => only === 'all' || f.friendId === only)
+    .flatMap((f) => (f.solo ?? []).map((l) => ({ f, l })))
+    .sort((a, b) => `${a.l.date} ${a.l.departure}`.localeCompare(`${b.l.date} ${b.l.departure}`))
   async function follow(friendId: string, on: boolean) {
     setFriends((list) => list?.map((f) => (f.friendId === friendId ? { ...f, following: on } : f)) ?? null)
     try {
@@ -396,7 +436,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <Page>
-      <PageHeader title="Friends Trips" back={FLIGHTS_BACK} />
+      <PageHeader title="Friends Flights" back={FLIGHTS_BACK} />
       {error && <ErrorNotice message={error} onRetry={() => void load()} />}
       {!friends && !error && <Loading label="Loading your friends' trips" shape="list" />}
       {friends?.length === 0 && (
@@ -452,7 +492,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
         </Card>
       )}
       {friends && friends.length > 0 && (
-        <Card title="Coming Up">
+        <Card title="Trips">
           {coming.length === 0 ? (
             <p className="p-5 text-sm text-ink-soft">No trips coming up{only === 'all' ? '' : ` for ${shown[0]?.name}`}.</p>
           ) : (
@@ -468,6 +508,21 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
               ))}
             </Rows>
           )}
+        </Card>
+      )}
+      {/* Their flights that aren't part of a work trip (DECISIONS.md 455), when they share their flights. */}
+      {solo.length > 0 && (
+        <Card title="Flights">
+          <Rows>
+            {solo.map(({ f, l }) => (
+              <Row
+                key={`${f.friendId}-${l.date}-${l.flight}`}
+                icon={<span className="flex size-7 items-center justify-center"><FriendDot color={color.get(f.friendId)!} /></span>}
+                label={<span className="font-semibold">{f.name} · {l.flight} {l.origin} → {l.destination}</span>}
+                hint={[shortDay(l.date), `${l.departure}–${l.arrival}`, l.cancelled ? 'Cancelled' : l.phase === 'air' ? 'In the air' : l.phase === 'in' ? 'Arrived' : l.delayMinutes && l.delayMinutes >= 5 ? `${l.delayMinutes} min late` : null].filter(Boolean).join(' · ')}
+              />
+            ))}
+          </Rows>
         </Card>
       )}
     </Page>
@@ -599,7 +654,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   if (!trip)
     return (
       <Page>
-        <PageHeader title="Trip" back={{ href: '#/flights/trips', label: 'My Trips' }} />
+        <PageHeader title="Trip" back={{ href: '#/flights/trips', label: 'My Flights' }} />
         {error ? <ErrorNotice message={error} onRetry={() => void load()} /> : <Loading label="Loading the trip" />}
       </Page>
     )
@@ -633,7 +688,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
 
   return (
     <Page>
-      <PageHeader title={`Trip ${t.code}`} sub={dayRange(t.firstDay, t.lastDay)} back={{ href: '#/flights/trips', label: 'My Trips' }} />
+      <PageHeader title={`Trip ${t.code}`} sub={dayRange(t.firstDay, t.lastDay)} back={{ href: '#/flights/trips', label: 'My Flights' }} />
       {t.dropped && (
         <p className="mt-3 rounded-2xl bg-ink/[0.06] px-4 py-3 text-xs text-ink-soft">You dropped this trip.</p>
       )}
@@ -674,8 +729,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
       {/* The progress line down the right (DECISIONS.md 453): done steps fade, done sections fold. */}
       <TripRail now={now}>
         {t.status !== 'done' && !t.dropped && worked[0] && (
-          <Foldable done={now >= when(worked[0].date, worked[0].report)} title="Commute">
-            <div {...step(now >= when(worked[0].date, worked[0].report))}>
+          <Foldable done={now >= reportOf(worked[0])} title="Commute">
+            <div {...step(now >= reportOf(worked[0]))}>
               <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="out" />
             </div>
           </Foldable>
@@ -684,7 +739,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
         {worked.map((d, i) => {
           const until = worked[i + 1] ?? null
           const dayDone = now >= releaseOf(d)
-          const nightDone = until ? now >= when(until.date, until.report) : dayDone
+          const nightDone = until ? now >= reportOf(until) : dayDone
           return (
             <Fragment key={d.date}>
               <Foldable done={dayDone} title={dayTitle(d, d.date === today)}>
@@ -1399,6 +1454,7 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
           <button type="button" className={pinning ? smallBtnOn : smallBtn} onClick={() => setPinning((v) => !v)} disabled={busy}>
             {pinning ? 'Tap the map where the hotel is' : hotelSpot ? 'Move the Hotel Pin' : 'Pin the Hotel'}
           </button>
+          <PinHereButton overnightId={o.id} label="Pin Where I Am" onPinned={() => void flightsApi.overnight(o.id).then(setO).catch(fail)} />
           {o.hotel && (
             <a className={smallBtn} href={mapsLink(o.hotel, hotelSpot, near)} target="_blank" rel="noreferrer">
               Open in Maps

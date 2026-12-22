@@ -170,7 +170,7 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.Database.ExecuteSqlRawAsync("""INSERT INTO "FlightDataUsage" ("Month", "Mils", "Calls") VALUES ('2027-02', 15000, 3000) ON CONFLICT ("Month") DO UPDATE SET "Mils" = 15000""");
+            await db.Database.ExecuteSqlRawAsync("""INSERT INTO "FlightDataUsage" ("Month", "Mils", "Calls") VALUES ('2027-02', 30000, 3000) ON CONFLICT ("Month") DO UPDATE SET "Mils" = 30000""");
         }
         try
         {
@@ -179,7 +179,7 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
             Assert.Equal(asked, app.FlightData.Requests.Count);
             next = (await NextAsync(c))!;
             Assert.Equal("capped", next.Data.State);
-            Assert.Equal(1500, next.Data.UsedCents);
+            Assert.Equal(3000, next.Data.UsedCents);
             Assert.Contains("paused until Mar 1", next.Data.Note);
             Assert.Equal(("N100AA", "schedule"), (next.Leg!.Tail, next.Leg.TailSource));
         }
@@ -275,10 +275,12 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(dep - FlightWatchService.Visible, At(dep.AddDays(-3)));
         w.ActualOutUtc = dep;
         w.ScheduledInUtc = dep.AddMinutes(50);
-        // Left the gate (L13): every 15 minutes until it takes off, then once after it's due in.
+        // Left the gate (L13): every 15 minutes until it takes off, then every 20 in the air (DECISIONS.md 455), so the
+        // arrival estimate follows the flight, never past 10 minutes after it's due in.
         Assert.Equal(dep.AddMinutes(35), At(dep.AddMinutes(20)));
         w.ActualOffUtc = dep.AddMinutes(12);
-        Assert.Equal(dep.AddMinutes(60), At(dep.AddMinutes(20)));
+        Assert.Equal(dep.AddMinutes(40), At(dep.AddMinutes(20)));
+        Assert.Equal(dep.AddMinutes(60), At(dep.AddMinutes(45)));
         w.ActualInUtc = dep.AddMinutes(48);
         Assert.Null(At(dep.AddMinutes(60)));
     }

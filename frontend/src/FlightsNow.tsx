@@ -1,3 +1,4 @@
+import { PinHereButton } from './PinHere'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { flightsApi, tripHref, type LegLive, type NextFlight, type NowInfo, type NowNight, type OvernightRef, type Timing } from './api'
 import { typeName } from './aircraft'
@@ -280,6 +281,12 @@ function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now:
               )}
             </div>
             {problem && <p className="mt-1 text-xs text-danger">{problem}</p>}
+            {/* At the hotel with the van time: pin it where you are, in one tap (DECISIONS.md 455). */}
+            {!hotel && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <PinHereButton overnightId={night.overnightId} onPinned={onChanged} />
+              </div>
+            )}
           </form>
         ) : van ? (
           <div className="flex items-start justify-between gap-3">

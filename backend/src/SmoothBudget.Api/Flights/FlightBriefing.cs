@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using SmoothBudget.Api.Data;
@@ -30,7 +31,9 @@ public sealed record LegWeatherDto(
     IReadOnlyList<AirportWeatherDto> Airports, string Turbulence, string Summary, IReadOnlyList<AreaDto> Areas, IReadOnlyList<RideDto> Reports, DateTime FetchedUtc);
 public sealed record TimingDto(int Boarding, int TaxiOut, int Climb, int Descent, int TaxiIn);
 /// <summary>Everything the flight's screen needs, saved on the phone for when there's no wifi (L8).</summary>
-public sealed record BriefingDto(NextFlightDto Flight, LegWeatherDto? Weather, TimingDto Timing, DateTime SavedUtc, ProfileDto? Profile = null);
+/// <param name="Route">The filed route's waypoints, [lat, lon] from takeoff to landing, once it's filed (DECISIONS.md 455).</param>
+public sealed record BriefingDto(NextFlightDto Flight, LegWeatherDto? Weather, TimingDto Timing, DateTime SavedUtc, ProfileDto? Profile = null,
+    IReadOnlyList<double[]>? Route = null);
 public sealed record CarrierDto(string Flight, string Carrier, string Name);
 public sealed record CarrierChoiceDto(string Code, string Name);
 public sealed record PhaseSettingsDto(IReadOnlyList<CarrierDto> Carriers, IReadOnlyList<CarrierChoiceDto> Choices, TimingDto Timing);
@@ -41,7 +44,8 @@ public sealed record CarrierRequest(string? Flight, string? Carrier);
 /// The live flight's briefing (plan 5.4, L8, DECISIONS.md 413–414): weather at both ends and turbulence along the route
 /// from NOAA, the altitude graph, and the phase timers' settings. It plans no service (DECISIONS.md 443).
 /// </summary>
-public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider clock, FlightLiveService live, AviationWeatherClient noaa, FlightWatchService watch)
+public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider clock, FlightLiveService live, AviationWeatherClient noaa, FlightWatchService watch,
+    AeroApiClient api, FlightDataOptions options)
 {
     /// <summary>Reports within this many nautical miles of the route count as on it.</summary>
     public const double RouteNm = 50;
@@ -141,11 +145,40 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         var weather = await WeatherAsync(w, home, ct);
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
         var timing = TimingFor(s, await CarrierAsync(householdId, w.Flight, ct));
-        return new BriefingDto(flight, weather, timing, clock.GetUtcNow().UtcDateTime, await ProfileAsync(w, flight, weather, timing, ct));
+        var route = await RouteAsync(id, home, ct);
+        return new BriefingDto(flight, weather, timing, clock.GetUtcNow().UtcDateTime, await ProfileAsync(w, flight, weather, timing, route, ct), route);
+    }
+
+    /// <summary>
+    /// The filed route (DECISIONS.md 455): asked for once the flight is within 3 hours, up to 4 times half an hour apart until
+    /// it's filed, then kept. Waypoints far off the way (over 500 nm from the straight line) are left out as bad data.
+    /// </summary>
+    private async Task<IReadOnlyList<double[]>?> RouteAsync(Guid id, TimeZoneInfo home, CancellationToken ct)
+    {
+        var w = await db.LegWatches.SingleAsync(x => x.Id == id, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (w.Route is null && w.FaFlightId is { } fa && options.IsConfigured && w.RouteTries < 4 && w.ActualInUtc is null && !w.Cancelled
+            && (w.RouteCheckedUtc is null || now - w.RouteCheckedUtc > TimeSpan.FromMinutes(30))
+            && FlightWatchService.DepartureUtc(w, home) - now < TimeSpan.FromHours(3)
+            && Airports.Find(w.Origin) is { } a && Airports.Find(w.Destination) is { } b)
+        {
+            (w.RouteTries, w.RouteCheckedUtc) = (w.RouteTries + 1, now);
+            if (await api.RouteAsync(db, fa, ct) is { Count: > 0 } fixes)
+            {
+                var line = FlightWeather.Route(new(a.Lat, a.Lon), new(b.Lat, b.Lon), 25);
+                var points = fixes.Where(f => f.Latitude is not null && f.Longitude is not null).Select(f => new GeoPoint(f.Latitude!.Value, f.Longitude!.Value))
+                    .Where(p => FlightWeather.FromRoute(p, line) <= 500).ToList();
+                if (points.Count >= 1)
+                    w.Route = JsonSerializer.Serialize(new[] { new GeoPoint(a.Lat, a.Lon) }.Concat(points).Append(new GeoPoint(b.Lat, b.Lon))
+                        .Select(p => new[] { Math.Round(p.Lat, 4), Math.Round(p.Lon, 4) }));
+            }
+            await db.SaveChangesAsync(ct);
+        }
+        return w.Route is null ? null : JsonSerializer.Deserialize<double[][]>(w.Route);
     }
 
     /// <summary>The altitude graph for a leg (L13), from its times, its filed altitude, the weather along it and its live line.</summary>
-    private async Task<ProfileDto?> ProfileAsync(LegWatch w, NextFlightDto flight, LegWeatherDto weather, TimingDto timing, CancellationToken ct)
+    private async Task<ProfileDto?> ProfileAsync(LegWatch w, NextFlightDto flight, LegWeatherDto weather, TimingDto timing, IReadOnlyList<double[]>? route, CancellationToken ct)
     {
         if (flight.Leg is not { } l || Airports.Find(w.Origin) is not { } from || Airports.Find(w.Destination) is not { } to || w.Origin == w.Destination) return null;
         var t = l.Times;
@@ -156,7 +189,8 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         static IReadOnlyList<GeoPoint> Polygon(IReadOnlyList<double[]> a) => a.Select(p => new GeoPoint(p[1], p[0])).ToList();
         var r = RideProfile.Build(new(from.Lat, from.Lon), new(to.Lat, to.Lon), w.FiledFeet, timing.Climb / air, timing.Descent / air,
             weather.Areas.Where(a => a.Hazard is "turbulence" or "thunderstorms").Select(a => new RideArea(Polygon(a.Area), a.Rating, a.LowFeet, a.HighFeet, a.Text)).ToList(),
-            weather.Reports.Select(x => new RideReportPoint(new(x.Lat, x.Lon), x.Rating, x.Feet, x.Raw)).ToList());
+            weather.Reports.Select(x => new RideReportPoint(new(x.Lat, x.Lon), x.Rating, x.Feet, x.Raw, x.SeenUtc)).ToList(),
+            route?.Select(p => new GeoPoint(p[0], p[1])).ToList());
         var track = await db.LegTrackPoints.AsNoTracking().Where(x => x.LegWatchId == w.Id).OrderBy(x => x.SeenUtc)
             .Select(x => new TrackPointDto(x.SeenUtc, x.AltitudeFeet)).ToListAsync(ct);
         return new ProfileDto(r.CruiseFeet, r.CruiseFiled, r.Slices, r.Bands, r.Points, r.Rating, r.Why, off, on, track);

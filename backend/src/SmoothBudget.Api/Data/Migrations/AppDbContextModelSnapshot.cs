@@ -1626,6 +1626,15 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<int>("RonTries")
                         .HasColumnType("integer");
 
+                    b.Property<string>("Route")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("RouteCheckedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("RouteTries")
+                        .HasColumnType("integer");
+
                     b.Property<string>("ScheduleAircraft")
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)");
@@ -1634,6 +1643,9 @@ namespace SmoothBudget.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime?>("ScheduledOutUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("SearchedUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Seq")
@@ -1659,6 +1671,13 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<string>("TerminalOrigin")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("TrackLoadedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Watch")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
 
                     b.HasKey("Id");
 

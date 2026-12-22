@@ -66,15 +66,18 @@ export function TripRail({ children, now }: { children: ReactNode; now: number }
         <svg aria-hidden className="pointer-events-none absolute top-0 right-0 h-full w-6 overflow-visible">
           <line x1={12} x2={12} y1={first} y2={last} className="stroke-ink-faint" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" />
           <line x1={12} x2={12} y1={first} y2={at} className="stroke-good" strokeWidth={2.5} strokeLinecap="round" />
-          {spots.map((s, k) => (
-            <circle key={k} cx={12} cy={s.y} r={4} className={s.done ? 'fill-good' : 'fill-surface stroke-ink-faint'} strokeWidth={2} />
-          ))}
+          {/* A dot under the plane is left out, so the plane sits clean on its step. */}
+          {spots.map((s, k) =>
+            Math.abs(s.y - at) < 11 ? null : (
+              <circle key={k} cx={12} cy={s.y} r={4} className={s.done ? 'fill-good' : 'fill-surface stroke-ink-faint'} strokeWidth={2} />
+            ),
+          )}
           {/* The plane, facing down the trip. */}
           <g transform={`translate(12 ${at}) rotate(180) scale(1.15) translate(-12 -12)`}>
             <path
               d="M12 2c.8 0 1.4.7 1.4 1.6v5.3l7.6 4.6v2l-7.6-2.4v4.6l2.2 1.7v1.6L12 20l-3.6 1v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.6-4.6V3.6C10.6 2.7 11.2 2 12 2z"
-              className="fill-accent stroke-surface"
-              strokeWidth={1.5}
+              className="fill-good stroke-surface"
+              strokeWidth={0.75}
             />
           </g>
         </svg>

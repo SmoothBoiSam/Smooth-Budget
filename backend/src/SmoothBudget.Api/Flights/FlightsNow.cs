@@ -41,12 +41,20 @@ public sealed partial class FlightsService
     /// <summary>The van with nothing to go on: this long before report.</summary>
     public const int DefaultVanMinutes = 60;
 
-    private static (DateTime Report, DateTime Release) Window(DutyDay d)
+    /// <summary>
+    /// A duty day's report and release in UTC. The schedule prints each in its airport's local time: the report where the
+    /// first flight leaves, the release where the last one lands (Central in Kansas City, Mountain in Salt Lake City).
+    /// </summary>
+    public static (DateTime Report, DateTime Release) WindowUtc(DutyDay d, TimeZoneInfo home)
     {
-        var report = d.Date.ToDateTime(d.Report);
-        var release = d.Date.ToDateTime(d.Release);
+        var report = At(d.Date, d.Report, d.Legs.FirstOrDefault()?.Origin, home);
+        var release = At(d.Release < d.Report ? d.Date.AddDays(1) : d.Date, d.Release, d.Legs.LastOrDefault()?.Destination, home);
         return (report, release < report ? release.AddDays(1) : release);
     }
+
+    /// <summary>A schedule date and time, local at an airport (home when it isn't known), in UTC.</summary>
+    public static DateTime At(DateOnly date, TimeOnly time, string? airport, TimeZoneInfo home) =>
+        Utc(date.ToDateTime(time), FlightWatchService.Zone(airport is null ? null : Airports.Find(airport)?.Zone, home));
 
     private async Task<TimeZoneInfo> HomeZoneAsync(Guid householdId, CancellationToken ct) =>
         ScheduleCsvParser.FindZone(await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct)) ?? TimeZoneInfo.Utc;
@@ -62,22 +70,28 @@ public sealed partial class FlightsService
         var zone = await HomeZoneAsync(householdId, ct);
         var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
 
-        var current = trips.FirstOrDefault(t => t.Pairing.Start <= now && now <= t.End);
+        var nowUtc = clock.GetUtcNow().UtcDateTime;
+        var current = trips.FirstOrDefault(t => t.Pairing.Start <= now && now <= t.End)
+                      ?? trips.FirstOrDefault(t => t.Worked.Count > 0 && WindowUtc(t.Worked[0], zone).Report <= nowUtc && nowUtc <= WindowUtc(t.Worked[^1], zone).Release);
         if (current is not null)
         {
             // A day at the hotel on a 24+ hour overnight isn't duty here: the overnight runs to the next report (DECISIONS.md 439).
             var days = current.Worked;
             var flown = await FlownAsync(householdId, current.FirstDay, current.LastDay, ct);
-            if (days.FirstOrDefault(d => Window(d) is var w && w.Report <= now && now <= w.Release) is { } on)
-                return new NowDto("work", Summary(current, now, planes), Day(current, on, overnights, flown), null, null, null, null, null);
-            var before = days.LastOrDefault(d => Window(d).Release < now);
-            var after = days.FirstOrDefault(d => Window(d).Report > now);
+            if (days.FirstOrDefault(d => WindowUtc(d, zone) is var w && w.Report <= nowUtc && nowUtc <= w.Release) is { } on)
+                return new NowDto("work", Summary(current, now, planes), Day(current, on, overnights, flown, zone), null, null, null, null, null);
+            var before = days.LastOrDefault(d => WindowUtc(d, zone).Release < nowUtc);
+            var after = days.FirstOrDefault(d => WindowUtc(d, zone).Report > nowUtc);
             if (before is not null && after is not null)
             {
-                var report = Window(after).Report;
-                var night = await NightAsync(householdId, current, before, report, zone, overnights, ct);
-                return new NowDto("layover", Summary(current, now, planes), Day(current, before, overnights, flown), (int)Math.Ceiling((report - now).TotalMinutes),
-                    null, null, night, null, Utc(report, zone));
+                var report = WindowUtc(after, zone).Report;
+                var night = await NightAsync(householdId, current, before, after, report, overnights, ct);
+                // Once the van has left, the overnight is over: the day's first flight takes its place.
+                if (night?.VanUtc is { } van && nowUtc >= van)
+                    return new NowDto("work", Summary(current, now, planes), Day(current, after, overnights, flown, zone), (int)Math.Ceiling((report - nowUtc).TotalMinutes),
+                        null, null, null, null, report);
+                return new NowDto("layover", Summary(current, now, planes), Day(current, before, overnights, flown, zone), (int)Math.Ceiling((report - nowUtc).TotalMinutes),
+                    null, null, night, null, report);
             }
         }
 
@@ -103,24 +117,23 @@ public sealed partial class FlightsService
                       ?? (settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
         if (!startsSoon) return new NowDto("off", Summary(next, now, planes), null, minutes, leaveBy, out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
         var first = next.Pairing.Days[0];
-        return new NowDto("commute", Summary(next, now, planes), Day(next, first, overnights, await FlownAsync(householdId, first.Date, first.Date, ct)), minutes, leaveBy,
+        return new NowDto("commute", Summary(next, now, planes), Day(next, first, overnights, await FlownAsync(householdId, first.Date, first.Date, ct), zone), minutes, leaveBy,
             out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
     }
 
-    private async Task<NowNightDto?> NightAsync(Guid householdId, FlownTrip t, DutyDay before, DateTime report, TimeZoneInfo zone,
+    private async Task<NowNightDto?> NightAsync(Guid householdId, FlownTrip t, DutyDay before, DutyDay after, DateTime reportUtc,
         Dictionary<(string, string), Overnight> overnights, CancellationToken ct)
     {
         if (t.Nights.FirstOrDefault(n => n.Night == before.Date) is not { Airport: not null } n || !overnights.TryGetValue((n.Airport, Cut(n.Hotel, 60)), out var o))
             return null;
         await LookUpAsync(o, ct);
-        var reportUtc = Utc(report, zone);
         var van = await db.VanTimes.AsNoTracking().SingleOrDefaultAsync(v => v.HouseholdId == householdId && v.Night == before.Date, ct);
         var lastStay = await db.VanTimes.AsNoTracking().Where(v => v.HouseholdId == householdId && v.OvernightId == o.Id && v.Night < before.Date)
             .OrderByDescending(v => v.Night).FirstOrDefaultAsync(ct);
         var gap = lastStay?.MinutesBeforeReport ?? DefaultVanMinutes;
         return new NowNightDto(before.Date, o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null,
             o.Amenities.Split(',', StringSplitOptions.RemoveEmptyEntries), o.Rating, o.Notes, o.ShuttlePhone, o.Lat, o.Lon, Where(o.Airport),
-            report.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), reportUtc, van?.VanUtc, reportUtc.AddMinutes(-gap), lastStay is not null);
+            after.Report.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), reportUtc, van?.VanUtc, reportUtc.AddMinutes(-gap), lastStay is not null);
     }
 
     /// <summary>
@@ -136,7 +149,7 @@ public sealed partial class FlightsService
         var i = days.ToList().FindIndex(d => d.Date == req.Night);
         if (i < 0 || i + 1 >= days.Count) return (false, null);
         var zone = await HomeZoneAsync(householdId, ct);
-        var (releaseUtc, reportUtc) = (Utc(Window(days[i]).Release, zone), Utc(Window(days[i + 1]).Report, zone));
+        var (releaseUtc, reportUtc) = (WindowUtc(days[i], zone).Release, WindowUtc(days[i + 1], zone).Report);
         var row = await db.VanTimes.SingleOrDefaultAsync(v => v.HouseholdId == householdId && v.Night == req.Night, ct);
         if (req.VanUtc is not { } van)
         {

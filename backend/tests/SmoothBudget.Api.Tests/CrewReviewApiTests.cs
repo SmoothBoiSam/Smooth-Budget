@@ -51,7 +51,7 @@ public class CrewReviewApiTests(TestApp app) : IClassFixture<TestApp>
         c.PutAsJsonAsync("/api/flights/reviews", new CrewReviewRequest(2027, 2, key, id, tags, notes, rating, skipped), Json);
 
     private static async Task<TaskItem?> TaskAsync(HttpClient c) =>
-        (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!.SingleOrDefault(t => t.Source == "flights");
+        (await c.GetFromJsonAsync<List<TaskItem>>("/api/tasks", Json))!.SingleOrDefault(t => t.Source == "flights" && !t.Key.StartsWith("upload:"));
 
     [Fact]
     public async Task A_finished_trip_asks_for_a_review_until_everyone_is_reviewed_or_skipped()

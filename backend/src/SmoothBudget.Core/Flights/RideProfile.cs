@@ -4,7 +4,8 @@ namespace SmoothBudget.Core.Flights;
 public sealed record RideArea(IReadOnlyList<GeoPoint> Area, string Rating, int? LowFeet, int? HighFeet, string Text);
 
 /// <summary>A pilot report for the profile: where, how rough, at what altitude (feet) and what it said.</summary>
-public sealed record RideReportPoint(GeoPoint At, string Rating, int? Feet, string Text);
+/// <param name="SeenUtc">When the pilot reported it: the graph fades it as it ages.</param>
+public sealed record RideReportPoint(GeoPoint At, string Rating, int? Feet, string Text, DateTime? SeenUtc = null);
 
 /// <summary>One slice of the route: how far along (0 to 1), the planned altitude there, and the ride expected there.</summary>
 public sealed record RideSlice(double Along, int Feet, string Rating);
@@ -13,7 +14,7 @@ public sealed record RideSlice(double Along, int Feet, string Rating);
 public sealed record RideBand(double From, double To, int LowFeet, int HighFeet, string Rating, string Text);
 
 /// <summary>A pilot report placed on the profile: how far along the route, at what altitude.</summary>
-public sealed record RidePoint(double Along, int Feet, string Rating, string Text);
+public sealed record RidePoint(double Along, int Feet, string Rating, string Text, DateTime? SeenUtc = null);
 
 /// <summary>
 /// The flight's altitude profile and the ride along it (L13, DECISIONS.md 431): the planned climb, cruise and descent, the
@@ -53,8 +54,10 @@ public static class RideProfile
     /// <param name="filedFeet">The altitude filed for it, when the flight data has it.</param>
     /// <param name="climbFraction">The share of the flight spent climbing (climb minutes over airborne minutes).</param>
     /// <param name="descentFraction">The share spent descending.</param>
+    /// <param name="path">The filed route's waypoints, from takeoff to landing, when the flight data has them: the graph follows
+    /// them instead of the straight line.</param>
     public static RideProfileResult Build(GeoPoint from, GeoPoint to, int? filedFeet, double climbFraction, double descentFraction,
-        IReadOnlyList<RideArea> areas, IReadOnlyList<RideReportPoint> reports)
+        IReadOnlyList<RideArea> areas, IReadOnlyList<RideReportPoint> reports, IReadOnlyList<GeoPoint>? path = null)
     {
         var nm = FlightWeather.Nm(from, to);
         var cruise = filedFeet is > 1000 and < 50_000 ? filedFeet.Value : EstimatedCruise(nm);
@@ -62,7 +65,7 @@ public static class RideProfile
         var climb = Math.Clamp(climbFraction, 0.05, 0.6);
         var descent = Math.Clamp(descentFraction, 0.05, 0.6);
         if (climb + descent > 1) (climb, descent) = (climb / (climb + descent), descent / (climb + descent));
-        var route = FlightWeather.Route(from, to, Math.Max(5, nm / SliceCount));
+        IReadOnlyList<GeoPoint> route = path is { Count: >= 2 } ? Along(path, Math.Max(5, nm / SliceCount)) : FlightWeather.Route(from, to, Math.Max(5, nm / SliceCount));
         GeoPoint PointAt(double along) => route[(int)Math.Round(along * (route.Count - 1))];
         double AlongOf(GeoPoint p)
         {
@@ -84,7 +87,7 @@ public static class RideProfile
         }
         // Reports near the route, placed where they are along it and at their altitude.
         var points = reports.Where(r => r.Feet is not null && FlightWeather.FromRoute(r.At, route) <= ReportNm)
-            .Select(r => new RidePoint(AlongOf(r.At), r.Feet!.Value, r.Rating, r.Text)).ToList();
+            .Select(r => new RidePoint(AlongOf(r.At), r.Feet!.Value, r.Rating, r.Text, r.SeenUtc)).ToList();
 
         var slices = new List<RideSlice>(SliceCount);
         for (var i = 0; i < SliceCount; i++)
@@ -114,5 +117,14 @@ public static class RideProfile
         var where = rough.Count == 0 ? "" : rough.All(s => s.Feet < cruise) ? (rough[0].Along < 0.5 ? " in the climb" : " in the descent") : rough.Any(s => s.Feet == cruise) ? " at cruise" : "";
         var head = worst switch { "moderate" => $"Moderate or worse{where}", "light" => $"Light chop{where}", _ => "Smooth" };
         return from.Count == 0 ? $"{head}: nothing reported or forecast near your route and altitude." : $"{head}, from {string.Join(" and ", from)}.";
+    }
+
+    /// <summary>Points about every <paramref name="stepNm"/> along a route through its waypoints.</summary>
+    public static List<GeoPoint> Along(IReadOnlyList<GeoPoint> path, double stepNm)
+    {
+        var all = new List<GeoPoint> { path[0] };
+        for (var i = 1; i < path.Count; i++)
+            all.AddRange(FlightWeather.Route(path[i - 1], path[i], stepNm).Skip(1));
+        return all;
     }
 }

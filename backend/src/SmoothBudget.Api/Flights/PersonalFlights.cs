@@ -83,6 +83,9 @@ public sealed partial class PersonalFlightsService(AppDbContext db, TimeProvider
         var f = await db.PersonalFlights.SingleOrDefaultAsync(x => x.Id == id && x.HouseholdId == householdId, ct);
         if (f is null) return false;
         db.PersonalFlights.Remove(f);
+        // Its live row goes with it, flown or not, so it's nowhere in your next legs.
+        db.LegWatches.RemoveRange(await db.LegWatches.Where(w => w.HouseholdId == householdId && w.Personal && w.Date == f.Date && w.Flight == f.Ident && w.Origin == f.Origin)
+            .ToListAsync(ct));
         await db.SaveChangesAsync(ct);
         // The chosen one gone: the trip's next option is the one now.
         if (f.Chosen && await db.PersonalFlights.Where(x => x.HouseholdId == householdId && x.TripId == f.TripId).OrderBy(x => x.Date).ThenBy(x => x.Departure).FirstOrDefaultAsync(ct) is { } next)

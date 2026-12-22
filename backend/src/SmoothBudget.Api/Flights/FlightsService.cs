@@ -12,13 +12,13 @@ namespace SmoothBudget.Api.Flights;
 public sealed record AirportDto(string Code, double? Lat, double? Lon, string? City, string? Location = null);
 public sealed record LegDto(
     int Seq, string Flight, string Origin, string Destination, string Departure, string Arrival, int BlockMinutes, bool Deadhead,
-    string? Tail, int? TurnMinutes, string? Aircraft, int? Miles, LegFlownDto? Flown = null);
+    string? Tail, int? TurnMinutes, string? Aircraft, int? Miles, LegFlownDto? Flown = null, DateTime? DepartureUtc = null, DateTime? ArrivalUtc = null);
 /// <param name="Night">The night it starts; a 24+ hour overnight runs on to the next report (DECISIONS.md 439).</param>
 /// <param name="VanUtc">The van time you typed for it.</param>
 public sealed record OvernightRefDto(Guid Id, string Airport, string? City, string? Hotel, int? LayoverMinutes, DateOnly? Night = null, DateTime? VanUtc = null);
 public sealed record TripDayDto(
     DateOnly Date, string Report, string Release, int DutyMinutes, int BlockMinutes, int CreditMinutes, IReadOnlyList<LegDto> Legs, OvernightRefDto? Overnight,
-    bool HotelDay = false);
+    bool HotelDay = false, DateTime? ReportUtc = null, DateTime? ReleaseUtc = null);
 /// <param name="Review">Your review of them on this trip.</param>
 /// <param name="Past">Your latest review of them from an earlier trip (L6): "You flew with them in March".</param>
 public sealed record TripCrewDto(Guid Id, string Name, string Position, string Legs, int TripsTogether, CrewReviewDto? Review = null, CrewReviewDto? Past = null);
@@ -47,7 +47,9 @@ public sealed record FriendTripDto(string Key, DateOnly FirstDay, DateOnly LastD
 public sealed record FriendLegDto(DateOnly Date, string Flight, string Origin, string Destination, string Departure, string Arrival, bool Deadhead,
     string? Phase, int? DelayMinutes, string? ExpectedIn, bool Cancelled);
 /// <summary>Someone who shares their trips with you, and their trips from today on. Flights: they share those too; Following: you get a push when each lands.</summary>
-public sealed record FriendTripsDto(Guid FriendId, string Name, IReadOnlyList<FriendTripDto> Trips, bool Flights = false, bool Following = false);
+/// <param name="Solo">Their flights that aren't part of a work trip (personal flights), with "Your flights" shared (DECISIONS.md 455).</param>
+public sealed record FriendTripsDto(Guid FriendId, string Name, IReadOnlyList<FriendTripDto> Trips, bool Flights = false, bool Following = false,
+    IReadOnlyList<FriendLegDto>? Solo = null);
 public sealed record TripDto(
     TripSummaryDto Trip, int BlockMinutes, int TafbMinutes, IReadOnlyList<TripDayDto> Days, IReadOnlyList<TripCrewDto> Crew, TripPayDto? Pay,
     IReadOnlyList<AirportDto> Airports);
@@ -71,6 +73,7 @@ public sealed record OvernightDto(
     AirportDto Where, IReadOnlyList<PlaceDto> Places, IReadOnlyList<StayDto> Stays, IReadOnlyList<OvernightListItemDto> OtherHotels, int? Rating = null);
 /// <param name="Rating">1 to 5, or null to clear it (L13). Left as it is when the request leaves it out.</param>
 public sealed record OvernightRequest(IReadOnlyList<string>? Amenities, string? ShuttlePhone, string? Notes, double? Lat, double? Lon, int? Rating = null, bool KeepRating = true);
+public sealed record PinRequest(double? Lat, double? Lon);
 public sealed record PlaceRequest(string? Name, string? Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
 
 /// <summary>A trip from an imported month, with whether you dropped it.</summary>
@@ -128,7 +131,12 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
             var input = PaydayService.Input(m);
             return input.Schedule.Pairings.Where(p => p.Days.Count > 0)
                 .Select(p => new FlownTrip(m.Year, m.Month, p, input.DroppedKeys?.Contains(p.Key) == true));
-        }).OrderBy(t => t.Pairing.Start).ToList();
+        })
+        // A trip across the end of a month is in both months' schedules: it's listed once, from the month it starts in
+        // (else the copy with the most days).
+        .GroupBy(t => (t.Pairing.Code, t.FirstDay))
+        .Select(g => g.OrderByDescending(t => t.Year == t.FirstDay.Year && t.Month == t.FirstDay.Month).ThenByDescending(t => t.Pairing.Days.Count).First())
+        .OrderBy(t => t.Pairing.Start).ToList();
     }
 
     public async Task<DateTime> NowLocalAsync(Guid householdId, CancellationToken ct)
@@ -150,11 +158,14 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     /// planned type (your choice for the trip, or the CSV's); never the text export's fleet code, which means something else.
     /// </summary>
     public static string? LegType(DateOnly date, ScheduleLeg l, IReadOnlyDictionary<(DateOnly, string, string), string>? planes) =>
-        planes?.GetValueOrDefault((date, l.Flight, l.Origin.ToUpperInvariant())) ?? (l.OwnType ? FlightCodes.AircraftName(l.Aircraft) : null);
+        planes?.GetValueOrDefault((date, l.Flight, l.Origin.ToUpperInvariant())) ?? (l.OwnType ? Known(FlightCodes.AircraftName(l.Aircraft)) : null);
+
+    /// <summary>A type the app can show as 200, 550, 700, 900 or 175: a vague one ("CRJ") counts as not known.</summary>
+    public static string? Known(string? type) => type is "CRJ200" or "CRJ550" or "CRJ700" or "CRJ900" or "E175" or "E170" ? type : null;
 
     /// <summary>Each of your watched legs whose plane the FAA registry has given a type (L13).</summary>
     public async Task<Dictionary<(DateOnly, string, string), string>> PlanesAsync(Guid householdId, CancellationToken ct) =>
-        (await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && !w.Personal && w.TailType != null)
+        (await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && !w.Personal && w.Watch == null && w.TailType != null)
             .Select(w => new { w.Date, w.Flight, w.Origin, w.TailType }).ToListAsync(ct))
         .DistinctBy(w => (w.Date, w.Flight, w.Origin)).ToDictionary(w => (w.Date, w.Flight, w.Origin), w => w.TailType!);
 
@@ -174,8 +185,9 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
             var list = (await TripsAsync(sharer.HouseholdId, ct)).Where(t => !t.Dropped && t.End >= now).ToList();
             // Their own live flight data, read where they have it: following a friend costs no flight-data calls.
             var watches = flights && list.Count > 0
-                ? await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == sharer.HouseholdId && !w.Personal && w.Date >= list[0].FirstDay).ToListAsync(ct) : [];
+                ? await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == sharer.HouseholdId && !w.Personal && w.Watch == null && w.Date >= list[0].FirstDay).ToListAsync(ct) : [];
             var zone = flights ? await HomeZoneAsync(sharer.HouseholdId, ct) : TimeZoneInfo.Utc;
+            var nowUtc = clock.GetUtcNow().UtcDateTime;
             var trips = list.Select((t, i) =>
             {
                 List<FriendLegDto>? legs = null;
@@ -191,14 +203,31 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
                             live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false);
                     })).ToList();
                     // On a layover: the city they're in tonight (never the hotel).
-                    if (t.Pairing.Days.LastOrDefault(d => Window(d).Release < now) is { } before && t.Pairing.Days.Any(d => Window(d).Report > now)
+                    if (t.Pairing.Days.LastOrDefault(d => WindowUtc(d, zone).Release < nowUtc) is { } before && t.Pairing.Days.Any(d => WindowUtc(d, zone).Report > nowUtc)
                         && t.Nights.FirstOrDefault(n => n.Night == before.Date) is { Airport: not null } n)
                         overnight = Airports.Find(n.Airport)?.City ?? n.Airport;
                 }
                 return new FriendTripDto($"{t.FirstDay:yyyyMMdd}-{i}", t.FirstDay, t.LastDay, t.Pairing.Start, t.End, t.Pairing.Days.Count,
                     now < t.Pairing.Start ? "upcoming" : "now", legs, overnight);
             }).ToList();
-            result.Add(new FriendTripsDto(sharer.FriendId, sharer.Name, trips, flights, following.Contains(sharer.FriendId)));
+            List<FriendLegDto>? solo = null;
+            if (flights)
+            {
+                var today = DateOnly.FromDateTime(now);
+                var mine = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == sharer.HouseholdId && f.Chosen && f.Date >= today.AddDays(-1)).ToListAsync(ct);
+                var rows = mine.Count == 0 ? [] : await db.LegWatches.AsNoTracking()
+                    .Where(w => w.HouseholdId == sharer.HouseholdId && w.Personal && w.Date >= today.AddDays(-1)).ToListAsync(ct);
+                solo = mine.OrderBy(f => f.Date).ThenBy(f => f.Departure).Select(f =>
+                {
+                    var w = rows.FirstOrDefault(x => x.Date == f.Date && x.Flight == f.Ident && x.Origin == f.Origin);
+                    var live = w is null ? null : FlightLiveService.Dto(w, null, zone);
+                    return new FriendLegDto(f.Date, f.Ident, f.Origin, f.Destination, f.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
+                        f.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), true, live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false);
+                })
+                // Yesterday's only while it's still flying.
+                .Where(l => l.Date >= today || l.Phase is "out" or "air" or "landed").ToList();
+            }
+            result.Add(new FriendTripsDto(sharer.FriendId, sharer.Name, trips, flights, following.Contains(sharer.FriendId), solo));
         }
         return result.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -228,7 +257,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
         TripDayDto? today = null;
         if (current is not null && current.Pairing.Days.FirstOrDefault(d => d.Date == DateOnly.FromDateTime(now)) is { } day)
-            today = Day(current, day, overnights, await FlownAsync(householdId, day.Date, day.Date, ct));
+            today = Day(current, day, overnights, await FlownAsync(householdId, day.Date, day.Date, ct), await HomeZoneAsync(householdId, ct));
         int? minutes = next is null ? null : (int)Math.Ceiling((next.Pairing.Start - now).TotalMinutes);
         // With a station set, the train decides when to leave (L10); otherwise your minutes before report.
         var plan = next is null ? null : await commute.PlanAsync(householdId, next.Pairing, ct);
@@ -272,7 +301,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         // The van times you typed for its overnights (L13).
         var vans = await db.VanTimes.AsNoTracking().Where(v => v.HouseholdId == householdId && v.Night >= t.FirstDay && v.Night <= t.LastDay)
             .ToDictionaryAsync(v => v.Night, v => DateTime.SpecifyKind(v.VanUtc, DateTimeKind.Utc), ct);
-        var days = t.Pairing.Days.Select(d => Day(t, d, overnights, flown, vans)).ToList();
+        var home = await HomeZoneAsync(householdId, ct);
+        var days = t.Pairing.Days.Select(d => Day(t, d, overnights, flown, home, vans)).ToList();
 
         var c = await pay.ContextAsync(householdId, ct);
         var overtime = c.Months.TryGetValue((year, month), out var m) && m.OvertimeKeys.Contains(key);
@@ -296,7 +326,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     /// <summary>For a trip's legs (L7): the plane and the times as flown, where live flight data followed them.</summary>
     private async Task<Dictionary<(DateOnly, string, string), LegFlownDto>> FlownAsync(Guid householdId, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var rows = await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && w.Date >= from && w.Date <= to).ToListAsync(ct);
+        var rows = await db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && w.Watch == null && w.Date >= from && w.Date <= to).ToListAsync(ct);
         if (rows.Count == 0) return [];
         var home = ScheduleCsvParser.FindZone(await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct)) ?? TimeZoneInfo.Utc;
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
@@ -308,18 +338,27 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     }
 
     private static TripDayDto Day(FlownTrip t, DutyDay d, Dictionary<(string, string), Overnight> overnights, Dictionary<(DateOnly, string, string), LegFlownDto> flown,
-        Dictionary<DateOnly, DateTime>? vans = null)
+        TimeZoneInfo home, Dictionary<DateOnly, DateTime>? vans = null)
     {
-        var legs = d.Legs.Select(l => new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
-            l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.OwnType ? FlightCodes.AircraftName(l.Aircraft) : null,
-            l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination),
-            flown.GetValueOrDefault((d.Date, l.Flight, l.Origin.ToUpperInvariant())))).ToList();
+        var legs = d.Legs.Select(l =>
+        {
+            // Each time is local where it happens: the departure at the origin, the arrival where it lands.
+            var dep = At(d.Date, l.Departure, l.Origin, home);
+            var arr = At(d.Date, l.Arrival, l.Destination, home);
+            if (arr < dep) arr = At(d.Date.AddDays(1), l.Arrival, l.Destination, home);
+            if (dep < At(d.Date, d.Report, d.Legs[0].Origin, home)) (dep, arr) = (dep.AddDays(1), arr.AddDays(1));
+            return new LegDto(l.Seq, l.Flight, l.Origin, l.Destination, l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
+                l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.BlockMinutes, l.Deadhead, l.Tail, l.TurnMinutes, l.OwnType ? Known(FlightCodes.AircraftName(l.Aircraft)) : null,
+                l.Origin == l.Destination ? null : Airports.Miles(l.Origin, l.Destination),
+                flown.GetValueOrDefault((d.Date, l.Flight, l.Origin.ToUpperInvariant())), dep, arr);
+        }).ToList();
+        var (reportUtc, releaseUtc) = WindowUtc(d, home);
         OvernightRefDto? night = null;
         if (t.Nights.FirstOrDefault(n => n.Night == d.Date) is { Airport: not null } n && overnights.TryGetValue((n.Airport, Cut(n.Hotel, 60)), out var o))
             night = new OvernightRefDto(o.Id, n.Airport, Airports.Find(n.Airport)?.City, n.Hotel.Length > 0 ? n.Hotel : null, n.Layover, n.Night,
                 vans is not null && vans.TryGetValue(n.Night, out var van) ? van : null);
         return new TripDayDto(d.Date, d.Report.ToString("HH:mm", CultureInfo.InvariantCulture), d.Release.ToString("HH:mm", CultureInfo.InvariantCulture),
-            d.DutyMinutes, d.BlockMinutes, d.CreditMinutes, legs, night, d.IsHotelDay);
+            d.DutyMinutes, d.BlockMinutes, d.CreditMinutes, legs, night, d.IsHotelDay, reportUtc, releaseUtc);
     }
 
     // ---------------------------------------------------------------- crew (owner-only, DECISIONS.md 390)
@@ -349,7 +388,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         m.Json = System.Text.Json.JsonSerializer.Serialize(parsed with { Pairings = parsed.Pairings.Select(p => p.Key == key ? set : p).ToList() }, PaydayService.Json);
         var legs = set.Days.SelectMany(d => d.Legs.Select(l => (d.Date, Leg: l))).ToList();
         var (first, last) = (set.Days[0].Date, set.Days[^1].Date);
-        foreach (var w in await db.LegWatches.Where(w => w.HouseholdId == householdId && !w.Personal && w.Date >= first && w.Date <= last).ToListAsync(ct))
+        foreach (var w in await db.LegWatches.Where(w => w.HouseholdId == householdId && !w.Personal && w.Watch == null && w.Date >= first && w.Date <= last).ToListAsync(ct))
             if (legs.Any(x => x.Date == w.Date && !x.Leg.Deadhead && x.Leg.Flight == w.Flight && x.Leg.Origin.Equals(w.Origin, StringComparison.OrdinalIgnoreCase)))
                 w.ScheduleAircraft = type;
         await db.SaveChangesAsync(ct);
@@ -588,6 +627,18 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         o.ShuttlePhone = Text(req.ShuttlePhone, 30);
         o.Notes = Text(req.Notes, 2000);
         (o.Lat, o.Lon) = (req.Lat, req.Lon);
+        o.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
+        await db.SaveChangesAsync(ct);
+        return (true, null);
+    }
+
+    /// <summary>Pins the hotel where you are (DECISIONS.md 455): only its spot on the map changes.</summary>
+    public async Task<(bool Found, string? Problem)> PinOvernightAsync(Guid householdId, Guid id, PinRequest req, CancellationToken ct)
+    {
+        var o = await db.Overnights.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
+        if (o is null) return (false, null);
+        if (req.Lat is null || req.Lon is null || Spot(req.Lat, req.Lon) is not null) return (true, "That location can't be used.");
+        (o.Lat, o.Lon) = (Math.Round(req.Lat.Value, 5), Math.Round(req.Lon.Value, 5));
         o.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
         return (true, null);

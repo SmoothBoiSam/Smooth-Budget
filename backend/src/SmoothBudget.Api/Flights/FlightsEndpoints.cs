@@ -50,6 +50,27 @@ public static class FlightsEndpoints
         g.MapPut("/live-settings", async (LiveSettingsRequest req, HttpContext ctx, FlightLiveService f, CancellationToken ct) =>
             Answer(await f.SaveSettingsAsync(ctx.User.HouseholdId(), req, ct)));
 
+        // Flight Search (DECISIONS.md 455): any flight by code, number and date; add it to your flights or track it.
+        g.MapPost("/search", async (FlightSearchRequest req, HttpContext ctx, FlightSearchService f, CancellationToken ct) =>
+            await f.SearchAsync(ctx.User.HouseholdId(), req, ct) is var r && r.Problem is { } problem
+                ? Results.ValidationProblem(new Dictionary<string, string[]> { ["flight"] = [problem] })
+                : Results.Ok(r));
+        g.MapPut("/legs/{id:guid}/watch", async (Guid id, WatchRequest req, HttpContext ctx, FlightSearchService f, CancellationToken ct) =>
+            await f.WatchAsync(ctx.User.HouseholdId(), id, req.Action, ct) switch
+            {
+                (false, _) => Results.NotFound(),
+                (_, { } problem) => Results.ValidationProblem(new Dictionary<string, string[]> { ["action"] = [problem] }),
+                _ => Results.NoContent(),
+            });
+        g.MapGet("/legs/{id:guid}/plane", async (Guid id, HttpContext ctx, FlightSearchService f, CancellationToken ct) =>
+            await f.PlaneAsync(ctx.User.HouseholdId(), id, ct) switch
+            {
+                null => Results.NotFound(),
+                { Problem: { } problem } => Results.ValidationProblem(new Dictionary<string, string[]> { ["plane"] = [problem] }),
+                var p => Results.Ok(p),
+            });
+        g.MapGet("/tracked", async (HttpContext ctx, FlightSearchService f, CancellationToken ct) => Results.Ok(await f.TrackedAsync(ctx.User.HouseholdId(), ct)));
+
         g.MapGet("/trips", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.MonthsAsync(ctx.User.HouseholdId(), ct)));
         g.MapGet("/friends", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.FriendsTripsAsync(ctx.User.HouseholdId(), ct)));
         g.MapPut("/friends/{friendId:guid}/follow", async (Guid friendId, FollowRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
@@ -141,6 +162,14 @@ public static class FlightsEndpoints
                 : problem is not null ? Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest)
                 : Results.Ok(await f.OvernightAsync(ctx.User.HouseholdId(), id, ct));
         });
+
+        g.MapPut("/overnights/{id:guid}/pin", async (Guid id, PinRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
+            await f.PinOvernightAsync(ctx.User.HouseholdId(), id, req, ct) switch
+            {
+                (false, _) => Results.NotFound(),
+                (_, { } problem) => Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest),
+                _ => Results.NoContent(),
+            });
 
         g.MapPost("/overnights/{id:guid}/places", async (Guid id, PlaceRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>
             Answer(await f.AddPlaceAsync(ctx.User.HouseholdId(), id, req, ct)));
