@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { step } from './tripSteps'
 import { Caret } from './ui'
+import { TitleShown } from './titleShown'
 
 // A trip's progress (DECISIONS.md 453): a dotted line down the right of the trip page, a dot for each step (the commute,
 // each flight, each overnight, the commute home), and a plane facing down where you are now. Behind the plane the line and
@@ -14,12 +15,23 @@ export function Foldable({ done, title, children }: { done: boolean; title: stri
   const [open, setOpen] = useState(false)
   if (!done) return <>{children}</>
   return (
-    <div className="mt-8">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="sec flex w-full items-center gap-1 px-1 text-left text-base font-bold opacity-50" {...(open ? {} : step(true))}>
+    // Folded, it's a thin line; open, its title is the section's (the section doesn't repeat it).
+    <div className={open ? 'mt-8' : 'mt-1'}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className={`sec flex w-full items-center gap-1 px-1 text-left font-bold opacity-50 ${open ? 'text-base' : 'pt-2! pb-1 text-sm'}`}
+        {...(open ? {} : step(true))}
+      >
         <Caret open={open} />
         <span className="min-w-0 flex-1 truncate">{title}</span>
       </button>
-      {open && <div className="opacity-50 [&>*:first-child]:mt-3 [&>*:first-child>*:first-child]:mt-0">{children}</div>}
+      {open && (
+        <div className="mt-3 opacity-50">
+          <TitleShown.Provider value>{children}</TitleShown.Provider>
+        </div>
+      )}
     </div>
   )
 }

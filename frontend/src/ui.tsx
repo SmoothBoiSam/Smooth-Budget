@@ -1,8 +1,9 @@
 // The app's building blocks (DECISIONS.md 187, 444). Every screen is made of these, so sections, menus, notices and buttons
 // look and behave the same everywhere. Information sits in plain Sections with a title; only the big things you tap (menus,
 // widgets, main buttons) are raised (neu). Small things are flat. Titles are in Title Case.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { confirmStore } from './confirm'
+import { TitleShown } from './titleShown'
 import { bubbleStyle, bubbleText } from './theme'
 import { formatDay } from './format'
 import { cameFrom, normal, rememberParent, usePageTitle } from './nav'
@@ -90,20 +91,26 @@ export function SectionTitle({ title, action }: { title: ReactNode; action?: Rea
 
 /** Information under a title, with no border (DECISIONS.md 444). For a menu or anything you tap, use Card. */
 export function Section({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
+  const shown = useContext(TitleShown)
   return (
-    <section className={`mt-8 ${className}`}>
-      {title && <SectionTitle title={title} action={action} />}
-      <div className="px-1">{children}</div>
+    <section className={`${shown ? '' : 'mt-8'} ${className}`}>
+      {title && !shown && <SectionTitle title={title} action={action} />}
+      <div className="px-1">
+        <TitleShown.Provider value={false}>{children}</TitleShown.Provider>
+      </div>
     </section>
   )
 }
 
 /** A raised card, for things you tap: a menu of rows, a widget (DECISIONS.md 444). With a title, it sits above. */
 export function Card({ title, action, children, className = '' }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
+  const shown = useContext(TitleShown)
   return (
-    <section className={`mt-8 ${className}`}>
-      {title && <SectionTitle title={title} action={action} />}
-      <div className="neu rounded-3xl">{children}</div>
+    <section className={`${shown ? '' : 'mt-8'} ${className}`}>
+      {title && !shown && <SectionTitle title={title} action={action} />}
+      <div className="neu rounded-3xl">
+        <TitleShown.Provider value={false}>{children}</TitleShown.Provider>
+      </div>
     </section>
   )
 }
