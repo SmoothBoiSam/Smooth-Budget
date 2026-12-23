@@ -15,8 +15,9 @@ export function Foldable({ done, title, children }: { done: boolean; title: stri
   const [open, setOpen] = useState(false)
   if (!done) return <>{children}</>
   return (
-    // Folded, it's a thin line; open, its title is the section's (the section doesn't repeat it).
-    <div className={open ? 'mt-8' : 'mt-1'}>
+    // Folded, it's a thin line; open, its title is the section's (the section doesn't repeat it). Folded lines sit close
+    // to each other, but keep the full gap under a section that's open.
+    <div className={open ? 'mt-8' : 'fold-shut mt-8 first:mt-1 [.fold-shut+&]:mt-1'}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
