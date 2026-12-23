@@ -6,8 +6,11 @@ import { flightsApi, type OvernightInfo, type OvernightInput } from './api'
 export function hotelInput(o: OvernightInfo): OvernightInput {
   return {
     rating: o.rating,
+    hotelPhone: o.hotelPhone,
     breakfast: o.breakfast,
+    breakfastTimes: o.breakfastTimes,
     breakfastRating: o.breakfastRating,
+    shuttleBy: o.shuttleBy,
     shuttleName: o.shuttleName,
     shuttlePhone: o.shuttlePhone,
     microwave: o.microwave,

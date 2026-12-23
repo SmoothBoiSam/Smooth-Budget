@@ -1306,11 +1306,16 @@ public class Overnight
     public required string Hotel { get; set; }
     /// <summary>The amenity ticks from before DECISIONS.md 462 (gym, pool, breakfast, shuttle, laundry, kitchenette): kept, no longer shown.</summary>
     public string Amenities { get; set; } = "";
+    /// <summary>The front desk's phone.</summary>
+    public string? HotelPhone { get; set; }
     /// <summary>"free", "paid" or "none".</summary>
     public string? Breakfast { get; set; }
+    /// <summary>When it's served, as you type it ("6–9:30").</summary>
+    public string? BreakfastTimes { get; set; }
     /// <summary>The breakfast, 1 to 5.</summary>
     public int? BreakfastRating { get; set; }
-    /// <summary>Who runs the shuttle (the hotel, a van company).</summary>
+    /// <summary>"hotel" (the hotel runs it: call the hotel) or "third" (a company: ShuttleName and ShuttlePhone).</summary>
+    public string? ShuttleBy { get; set; }
     public string? ShuttleName { get; set; }
     public string? ShuttlePhone { get; set; }
     /// <summary>"room" (in the room), "hotel" (somewhere in the hotel: see MicrowaveWhere) or "none".</summary>
@@ -1419,12 +1424,12 @@ public class OvernightPlace
     public Guid HouseholdId { get; set; }
     public Guid OvernightId { get; set; }
     public required string Name { get; set; }
-    /// <summary>food, coffee, gym, walk, shop or other.</summary>
+    /// <summary>food, coffee, gym, walk, shop or other. No longer asked or shown (DECISIONS.md 462): new places are "other".</summary>
     public required string Kind { get; set; }
     public string? Notes { get; set; }
     public double? Lat { get; set; }
     public double? Lon { get; set; }
-    /// <summary>Go back? yes, maybe or no.</summary>
+    /// <summary>Go back? yes, maybe or no. No longer asked or shown (DECISIONS.md 462); kept as it was.</summary>
     public string? GoBack { get; set; }
     public DateTime CreatedUtc { get; set; }
 }

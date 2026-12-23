@@ -44,8 +44,9 @@ public static class DemoFlights
         var map = await flights.OvernightsByKeyAsync(household, await flights.TripsAsync(household, ct), ct);
         if (map.TryGetValue(("PIR", "Riverside Suites"), out var pir))
         {
-            (pir.Rating, pir.Breakfast, pir.BreakfastRating) = (4, "free", 3);
-            (pir.ShuttleName, pir.ShuttlePhone) = ("Riverside van", "555-0142");
+            (pir.Rating, pir.HotelPhone) = (4, "555-0140");
+            (pir.Breakfast, pir.BreakfastTimes, pir.BreakfastRating) = ("free", "6–9:30", 3);
+            (pir.ShuttleBy, pir.ShuttleName, pir.ShuttlePhone) = ("third", "Capital City Shuttle", "555-0142");
             (pir.Microwave, pir.MicrowaveWhere, pir.Fridge) = ("hotel", "Lobby, by the elevators", "room");
             (pir.Gym, pir.GymEquipment, pir.Pool) = ("yes", "Two treadmills, dumbbells to 50", "none");
             pir.Notes = "Ask for a room facing the river. Breakfast starts at 6.";

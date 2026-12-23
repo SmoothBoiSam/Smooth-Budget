@@ -1815,6 +1815,10 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<int?>("BreakfastRating")
                         .HasColumnType("integer");
 
+                    b.Property<string>("BreakfastTimes")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
                     b.Property<string>("Fridge")
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)");
@@ -1831,6 +1835,10 @@ namespace SmoothBudget.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)");
+
+                    b.Property<string>("HotelPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
 
                     b.Property<Guid>("HouseholdId")
                         .HasColumnType("uuid");
@@ -1862,6 +1870,10 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<int?>("Rating")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ShuttleBy")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
 
                     b.Property<string>("ShuttleName")
                         .HasMaxLength(60)

@@ -302,8 +302,17 @@ function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now:
             ))}
           </p>
         )}
-        {(night.shuttleName || night.shuttlePhone) && (
+        {night.hotelPhone && (
           <p className="mt-2 text-sm">
+            Hotel{' '}
+            <a href={`tel:${night.hotelPhone.replace(/[^\d+]/g, '')}`} className="font-semibold text-accent">
+              {night.hotelPhone}
+            </a>
+          </p>
+        )}
+        {night.shuttleBy === 'hotel' && <p className="mt-1 text-sm">Shuttle · run by the hotel</p>}
+        {night.shuttleBy === 'third' && (
+          <p className="mt-1 text-sm">
             Shuttle{night.shuttleName ? ` · ${night.shuttleName}` : ''}{' '}
             {night.shuttlePhone && (
               <a href={`tel:${night.shuttlePhone.replace(/[^\d+]/g, '')}`} className="font-semibold text-accent">

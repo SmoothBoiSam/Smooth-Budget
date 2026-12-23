@@ -23,7 +23,7 @@ public sealed record NowDto(
 /// <param name="SuggestedVanUtc">With none typed: the same gap before report as your last stay at this hotel, else an hour.</param>
 public sealed record NowNightDto(
     DateOnly Night, Guid OvernightId, string Airport, string? City, string? Hotel, IReadOnlyList<string> Amenities, int? Rating, string? Notes,
-    string? ShuttleName, string? ShuttlePhone, double? Lat, double? Lon, AirportDto Where, string Report, DateTime ReportUtc, DateTime? VanUtc, DateTime SuggestedVanUtc,
+    string? HotelPhone, string? ShuttleBy, string? ShuttleName, string? ShuttlePhone, double? Lat, double? Lon, AirportDto Where, string Report, DateTime ReportUtc, DateTime? VanUtc, DateTime SuggestedVanUtc,
     bool SuggestedFromLastStay);
 
 /// <summary>A trip just finished (L13): what it came to.</summary>
@@ -132,7 +132,7 @@ public sealed partial class FlightsService
             .OrderByDescending(v => v.Night).FirstOrDefaultAsync(ct);
         var gap = lastStay?.MinutesBeforeReport ?? DefaultVanMinutes;
         return new NowNightDto(before.Date, o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null,
-            Has(o), o.Rating, o.Notes, o.ShuttleName, o.ShuttlePhone, o.Lat, o.Lon, Where(o.Airport),
+            Has(o), o.Rating, o.Notes, o.HotelPhone, o.ShuttleBy, o.ShuttleName, o.ShuttlePhone, o.Lat, o.Lon, Where(o.Airport),
             after.Report.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), reportUtc, van?.VanUtc, reportUtc.AddMinutes(-gap), lastStay is not null);
     }
 

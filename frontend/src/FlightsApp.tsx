@@ -16,13 +16,11 @@ import {
   type FriendTrips,
   type NextFlight,
   type NowInfo,
-  type GoBack,
   type OvernightInfo,
   type OvernightInput,
   type OvernightListItem,
   type OvernightPlace,
   type OvernightRef,
-  type PlaceKind,
   type StatsRange,
   type TripDay,
   type TripInfo,
@@ -1299,21 +1297,6 @@ function ReviewCard({
 
 // ---------------------------------------------------------------- overnights
 
-const KINDS: { value: PlaceKind; label: string }[] = [
-  { value: 'food', label: 'Food' },
-  { value: 'coffee', label: 'Coffee' },
-  { value: 'gym', label: 'Gym' },
-  { value: 'walk', label: 'Walk' },
-  { value: 'shop', label: 'Shop' },
-  { value: 'other', label: 'Other' },
-]
-const GO_BACK: { value: GoBack | 'none'; label: string }[] = [
-  { value: 'yes', label: 'Yes' },
-  { value: 'maybe', label: 'Maybe' },
-  { value: 'no', label: 'No' },
-  { value: 'none', label: 'Not sure' },
-]
-const goBackText = { yes: 'Go back', maybe: 'Maybe go back', no: "Don't go back" }
 
 function OvernightsScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [list, setList] = useState<OvernightListItem[] | null>(null)
@@ -1448,7 +1431,13 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
               Open in Maps
             </a>
           )}
-          {o.shuttlePhone && (
+          {o.hotelPhone && (
+            <a className={smallBtn} href={`tel:${o.hotelPhone.replace(/[^\d+]/g, '')}`}>
+              Call the Hotel
+            </a>
+          )}
+          {/* A shuttle the hotel runs is the hotel's number; a third party has its own. */}
+          {o.shuttleBy === 'third' && o.shuttlePhone && (
             <a className={smallBtn} href={`tel:${o.shuttlePhone.replace(/[^\d+]/g, '')}`}>
               Call the Shuttle
             </a>
@@ -1473,13 +1462,7 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
             {o.places.map((p) => (
               <Row
                 key={p.id}
-                label={
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{p.name}</span>
-                    <span className="text-xs text-ink-soft">{KINDS.find((k) => k.value === p.kind)?.label}</span>
-                    {p.goBack && <Pill tone={p.goBack === 'yes' ? 'good' : p.goBack === 'no' ? 'danger' : undefined}>{goBackText[p.goBack]}</Pill>}
-                  </span>
-                }
+                label={<span className="font-semibold">{p.name}</span>}
                 hint={p.notes ?? undefined}
                 onClick={() => setEditing(p)}
               />
@@ -1518,9 +1501,7 @@ function PlaceSheet({
   onError: (e: unknown) => void
 }) {
   const [name, setName] = useState(place?.name ?? '')
-  const [kind, setKind] = useState<PlaceKind>(place?.kind ?? 'food')
   const [notes, setNotes] = useState(place?.notes ?? '')
-  const [goBack, setGoBack] = useState<GoBack | 'none'>(place?.goBack ?? 'none')
   const [spot, setSpot] = useState<Spot | null>(place ? spotOf(place) : null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -1530,7 +1511,7 @@ function PlaceSheet({
     e.preventDefault()
     if (!name.trim()) return setProblem('Give the place a name.')
     setBusy(true)
-    const input = { name: name.trim(), kind, notes: notes.trim() || null, lat: spot?.lat ?? null, lon: spot?.lon ?? null, goBack: goBack === 'none' ? null : goBack }
+    const input = { name: name.trim(), notes: notes.trim() || null, lat: spot?.lat ?? null, lon: spot?.lon ?? null }
     try {
       if (place) await flightsApi.updatePlace(place.id, input)
       else await flightsApi.addPlace(overnight.id, input)
@@ -1563,14 +1544,8 @@ function PlaceSheet({
         <Field label="Name">
           <input className={fieldCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="The taco place" />
         </Field>
-        <Field label="What kind">
-          <Chips options={KINDS} value={kind} onChange={setKind} label="What kind" />
-        </Field>
         <Field label="Notes">
           <textarea className={fieldCls} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="Two blocks north" />
-        </Field>
-        <Field label="Go back?">
-          <Chips options={GO_BACK} value={goBack} onChange={setGoBack} label="Go back?" />
         </Field>
         <div className="mt-4">
           <span className="block text-xs font-semibold text-ink-soft">Where it is: tap the map{spot ? ' to move the pin' : ''}</span>

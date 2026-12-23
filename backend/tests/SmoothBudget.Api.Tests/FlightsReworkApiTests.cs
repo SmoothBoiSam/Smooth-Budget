@@ -114,11 +114,12 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
 
         // Rated from the Now section, and what the hotel has said short.
         var put = await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}",
-            new OvernightRequest(Rating: 4, Breakfast: "paid", Microwave: "hotel", MicrowaveWhere: "Lobby", Fridge: "none", Gym: "yes", Pool: "yes", ShuttleName: "Hotel van"), Json);
+            new OvernightRequest(Rating: 4, HotelPhone: "555-0101", Breakfast: "paid", BreakfastTimes: "6–9", Microwave: "hotel", MicrowaveWhere: "Lobby", Fridge: "none",
+                Gym: "yes", Pool: "yes", ShuttleBy: "third", ShuttleName: "Van co"), Json);
         Assert.True(put.IsSuccessStatusCode);
         var rated = (await NowAsync(c)).Night!;
-        Assert.Equal((4, "Hotel van"), (rated.Rating, rated.ShuttleName));
-        Assert.Equal(["Paid breakfast", "Microwave: Lobby", "Gym", "Pool"], rated.Amenities);
+        Assert.Equal((4, "555-0101", "third", "Van co"), (rated.Rating, rated.HotelPhone, rated.ShuttleBy, rated.ShuttleName));
+        Assert.Equal(["Paid breakfast 6–9", "Microwave: Lobby", "Gym", "Pool"], rated.Amenities);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(Rating: 6), Json)).StatusCode);
 

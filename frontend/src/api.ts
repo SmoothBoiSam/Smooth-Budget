@@ -2520,6 +2520,9 @@ export type NowNight = {
   amenities: string[]
   rating: number | null
   notes: string | null
+  hotelPhone: string | null
+  /** hotel or third (DECISIONS.md 462). */
+  shuttleBy: string | null
   shuttleName: string | null
   shuttlePhone: string | null
   lat: number | null
@@ -2594,17 +2597,19 @@ export type CrewReviewPage = { trip: TripSummary; people: TripCrewMember[]; done
 export type CrewReviewInput = { tags: string[]; notes: string | null; rating: number | null; skipped: boolean }
 export type CrewDetail = { id: string; name: string; trips: CrewTrip[] }
 export type OvernightListItem = { id: string; airport: string; city: string | null; hotel: string | null; nights: number; last: string | null; next: string | null; places: number }
-export type PlaceKind = 'food' | 'coffee' | 'gym' | 'walk' | 'shop' | 'other'
-export type GoBack = 'yes' | 'maybe' | 'no'
-export type OvernightPlace = { id: string; name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
+export type OvernightPlace = { id: string; name: string; notes: string | null; lat: number | null; lon: number | null }
 /**
- * What you keep about a hotel (DECISIONS.md 462), every field optional. breakfast: free, paid or none; microwave: room,
- * hotel (microwaveWhere says where) or none; fridge: room or none; gym (with gymEquipment) and pool: yes or none.
+ * What you keep about a hotel (DECISIONS.md 462), every field optional. breakfast: free, paid or none (with its times
+ * and rating); shuttleBy: hotel or third (a company, with shuttleName and shuttlePhone); microwave: room, hotel
+ * (microwaveWhere says where) or none; fridge: room or none; gym (with gymEquipment) and pool: yes or none.
  */
 export type HotelFields = {
   rating: number | null
+  hotelPhone: string | null
   breakfast: string | null
+  breakfastTimes: string | null
   breakfastRating: number | null
+  shuttleBy: string | null
   shuttleName: string | null
   shuttlePhone: string | null
   microwave: string | null
@@ -2627,7 +2632,7 @@ export type OvernightInfo = HotelFields & {
 }
 /** The whole hotel: a field left null is cleared. */
 export type OvernightInput = HotelFields
-export type PlaceInput = { name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
+export type PlaceInput = { name: string; notes: string | null; lat: number | null; lon: number | null }
 export type StatsRange = 'month' | 'year' | '12m' | 'all'
 export type StatCount = { label: string; count: number }
 export type AirportVisit = { code: string; city: string | null; lat: number | null; lon: number | null; visits: number; first: string; last: string }

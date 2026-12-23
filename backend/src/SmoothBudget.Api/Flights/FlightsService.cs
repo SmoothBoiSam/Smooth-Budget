@@ -66,19 +66,20 @@ public sealed record CrewListItemDto(Guid Id, string Name, string Positions, int
 public sealed record CrewTripDto(int Year, int Month, string Key, string Code, DateOnly FirstDay, DateOnly LastDay, string Position, string Legs, CrewReviewDto? Review);
 public sealed record CrewDetailDto(Guid Id, string Name, IReadOnlyList<CrewTripDto> Trips);
 public sealed record OvernightListItemDto(Guid Id, string Airport, string? City, string? Hotel, int Nights, DateOnly? Last, DateOnly? Next, int Places);
-public sealed record PlaceDto(Guid Id, string Name, string Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
+public sealed record PlaceDto(Guid Id, string Name, string? Notes, double? Lat, double? Lon);
 /// <summary>A hotel's page (DECISIONS.md 462): every field is optional; the choices are as on <see cref="Overnight"/>.</summary>
 public sealed record OvernightDto(
-    Guid Id, string Airport, string? City, string? Hotel, int? Rating, string? Breakfast, int? BreakfastRating, string? ShuttleName, string? ShuttlePhone,
-    string? Microwave, string? MicrowaveWhere, string? Fridge, string? Gym, string? GymEquipment, string? Pool, string? Notes, double? Lat, double? Lon,
+    Guid Id, string Airport, string? City, string? Hotel, int? Rating, string? HotelPhone, string? Breakfast, string? BreakfastTimes, int? BreakfastRating,
+    string? ShuttleBy, string? ShuttleName, string? ShuttlePhone, string? Microwave, string? MicrowaveWhere, string? Fridge, string? Gym, string? GymEquipment, string? Pool, string? Notes, double? Lat, double? Lon,
     AirportDto Where, IReadOnlyList<PlaceDto> Places);
 /// <summary>The whole hotel as you keep it: a field left out or null is cleared.</summary>
 public sealed record OvernightRequest(
-    int? Rating = null, string? Breakfast = null, int? BreakfastRating = null, string? ShuttleName = null, string? ShuttlePhone = null,
+    int? Rating = null, string? HotelPhone = null, string? Breakfast = null, string? BreakfastTimes = null, int? BreakfastRating = null,
+    string? ShuttleBy = null, string? ShuttleName = null, string? ShuttlePhone = null,
     string? Microwave = null, string? MicrowaveWhere = null, string? Fridge = null, string? Gym = null, string? GymEquipment = null, string? Pool = null,
     string? Notes = null, double? Lat = null, double? Lon = null);
 public sealed record PinRequest(double? Lat, double? Lon);
-public sealed record PlaceRequest(string? Name, string? Kind, string? Notes, double? Lat, double? Lon, string? GoBack);
+public sealed record PlaceRequest(string? Name, string? Notes, double? Lat, double? Lon);
 
 /// <summary>A trip from an imported month, with whether you dropped it.</summary>
 public sealed record FlownTrip(int Year, int Month, Pairing Pairing, bool Dropped)
@@ -127,8 +128,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     public static readonly string[] MicrowaveValues = ["room", "hotel", "none"];
     public static readonly string[] HasValues = ["yes", "none"];
     public static readonly string[] FridgeValues = ["room", "none"];
-    public static readonly string[] PlaceKinds = ["food", "coffee", "gym", "walk", "shop", "other"];
-    public static readonly string[] GoBackValues = ["yes", "maybe", "no"];
+    public static readonly string[] ShuttleValues = ["hotel", "third"];
 
     public async Task<List<FlownTrip>> TripsAsync(Guid householdId, CancellationToken ct)
     {
@@ -593,8 +593,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         if (o is null) return null;
         await LookUpAsync(o, ct);
         var places = await db.OvernightPlaces.AsNoTracking().Where(p => p.HouseholdId == householdId && p.OvernightId == id).OrderBy(p => p.CreatedUtc).ToListAsync(ct);
-        return new OvernightDto(o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null, o.Rating, o.Breakfast, o.BreakfastRating,
-            o.ShuttleName, o.ShuttlePhone, o.Microwave, o.MicrowaveWhere, o.Fridge, o.Gym, o.GymEquipment, o.Pool, o.Notes, o.Lat, o.Lon, Where(o.Airport),
+        return new OvernightDto(o.Id, o.Airport, Airports.Find(o.Airport)?.City, o.Hotel.Length > 0 ? o.Hotel : null, o.Rating, o.HotelPhone, o.Breakfast,
+            o.BreakfastTimes, o.BreakfastRating, o.ShuttleBy, o.ShuttleName, o.ShuttlePhone, o.Microwave, o.MicrowaveWhere, o.Fridge, o.Gym, o.GymEquipment, o.Pool, o.Notes, o.Lat, o.Lon, Where(o.Airport),
             places.Select(Place).ToList());
     }
 
@@ -602,7 +602,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
     public static List<string> Has(Overnight o)
     {
         var list = new List<string>();
-        if (o.Breakfast is "free" or "paid") list.Add(o.Breakfast == "free" ? "Free breakfast" : "Paid breakfast");
+        if (o.Breakfast is "free" or "paid")
+            list.Add((o.Breakfast == "free" ? "Free breakfast" : "Paid breakfast") + (o.BreakfastTimes is { } times ? $" {times}" : ""));
         if (o.Microwave == "room") list.Add("Microwave in room");
         else if (o.Microwave == "hotel") list.Add(o.MicrowaveWhere is { } where ? $"Microwave: {where}" : "Microwave in hotel");
         if (o.Fridge == "room") list.Add("Fridge in room");
@@ -611,7 +612,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         return list;
     }
 
-    private static PlaceDto Place(OvernightPlace p) => new(p.Id, p.Name, p.Kind, p.Notes, p.Lat, p.Lon, p.GoBack);
+    private static PlaceDto Place(OvernightPlace p) => new(p.Id, p.Name, p.Notes, p.Lat, p.Lon);
 
     private static string? Spot(double? lat, double? lon) =>
         (lat is null) != (lon is null) ? "Give both a latitude and a longitude, or neither."
@@ -627,13 +628,15 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         if (Spot(req.Lat, req.Lon) is { } bad) return (true, bad);
         if (req.Rating is < 1 or > 5 || req.BreakfastRating is < 1 or > 5) return (true, "Rate it from 1 to 5 stars.");
         static bool Bad(string? v, string[] allowed) => v is not null && !allowed.Contains(v);
-        if (Bad(req.Breakfast, BreakfastValues) || Bad(req.Microwave, MicrowaveValues) || Bad(req.Fridge, FridgeValues) || Bad(req.Gym, HasValues) || Bad(req.Pool, HasValues))
+        if (Bad(req.Breakfast, BreakfastValues) || Bad(req.ShuttleBy, ShuttleValues) || Bad(req.Microwave, MicrowaveValues) || Bad(req.Fridge, FridgeValues) || Bad(req.Gym, HasValues) || Bad(req.Pool, HasValues))
             return (true, "That choice isn't one of the options.");
         o.Rating = req.Rating;
-        // A detail only goes with its choice: no breakfast has no rating, no gym no equipment.
-        (o.Breakfast, o.BreakfastRating) = (req.Breakfast, req.Breakfast is "free" or "paid" ? req.BreakfastRating : null);
-        o.ShuttleName = Text(req.ShuttleName, 60);
-        o.ShuttlePhone = Text(req.ShuttlePhone, 30);
+        // A detail only goes with its choice: no breakfast has no times or rating, a hotel-run shuttle no company, no gym no equipment.
+        o.HotelPhone = Text(req.HotelPhone, 30);
+        var breakfast = req.Breakfast is "free" or "paid";
+        (o.Breakfast, o.BreakfastTimes, o.BreakfastRating) = (req.Breakfast, breakfast ? Text(req.BreakfastTimes, 60) : null, breakfast ? req.BreakfastRating : null);
+        o.ShuttleBy = req.ShuttleBy;
+        (o.ShuttleName, o.ShuttlePhone) = req.ShuttleBy == "third" ? (Text(req.ShuttleName, 60), Text(req.ShuttlePhone, 30)) : (null, null);
         (o.Microwave, o.MicrowaveWhere) = (req.Microwave, req.Microwave == "hotel" ? Text(req.MicrowaveWhere, 100) : null);
         o.Fridge = req.Fridge;
         (o.Gym, o.GymEquipment) = (req.Gym, req.Gym == "yes" ? Text(req.GymEquipment, 300) : null);
@@ -659,8 +662,6 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
 
     private static string? Check(PlaceRequest req) =>
         string.IsNullOrWhiteSpace(req.Name) ? "Give the place a name."
-        : req.Kind is null || !PlaceKinds.Contains(req.Kind) ? "Pick what kind of place it is."
-        : req.GoBack is not null && !GoBackValues.Contains(req.GoBack) ? "Go back? is yes, maybe or no."
         : Spot(req.Lat, req.Lon);
 
     public async Task<(PlaceDto? Place, string? Problem)> AddPlaceAsync(Guid householdId, Guid overnightId, PlaceRequest req, CancellationToken ct)
@@ -669,8 +670,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         if (Check(req) is { } bad) return (null, bad);
         var p = new OvernightPlace
         {
-            Id = Guid.NewGuid(), HouseholdId = householdId, OvernightId = overnightId, Name = Text(req.Name, 80)!, Kind = req.Kind!, Notes = Text(req.Notes, 1000),
-            Lat = req.Lat, Lon = req.Lon, GoBack = req.GoBack, CreatedUtc = clock.GetUtcNow().UtcDateTime,
+            Id = Guid.NewGuid(), HouseholdId = householdId, OvernightId = overnightId, Name = Text(req.Name, 80)!, Kind = "other", Notes = Text(req.Notes, 1000),
+            Lat = req.Lat, Lon = req.Lon, CreatedUtc = clock.GetUtcNow().UtcDateTime,
         };
         db.OvernightPlaces.Add(p);
         await db.SaveChangesAsync(ct);
@@ -682,7 +683,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         var p = await db.OvernightPlaces.SingleOrDefaultAsync(x => x.HouseholdId == householdId && x.Id == id, ct);
         if (p is null) return (null, null);
         if (Check(req) is { } bad) return (null, bad);
-        (p.Name, p.Kind, p.Notes, p.Lat, p.Lon, p.GoBack) = (Text(req.Name, 80)!, req.Kind!, Text(req.Notes, 1000), req.Lat, req.Lon, req.GoBack);
+        (p.Name, p.Notes, p.Lat, p.Lon) = (Text(req.Name, 80)!, Text(req.Notes, 1000), req.Lat, req.Lon);
         await db.SaveChangesAsync(ct);
         return (Place(p), null);
     }

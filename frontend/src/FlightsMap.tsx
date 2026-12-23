@@ -23,7 +23,7 @@ const KIND_ORDER = { other: 0, plan: 1, route: 2, today: 3 } as const
 export type MapPin = {
   at: Spot
   label: string
-  /** airport: a code in a dot; hotel: the hotel; place: a saved place; visit: an airport sized by visits. */
+  /** airport: a code in a dot; hotel: a blue pin; place: a saved place, a small green pin; visit: an airport sized by visits. */
   kind: 'airport' | 'hotel' | 'place' | 'visit'
   size?: number
   href?: string
@@ -184,6 +184,12 @@ function trailData(trail: Spot[]) {
   }
 }
 
+/** A location pin, its point at the bottom: the fill, a white edge and a white dot. */
+function locationPin(width: number, fill: string) {
+  const height = Math.round((width * 36) / 28)
+  return `<svg viewBox="0 0 28 36" width="${width}" height="${height}" aria-hidden="true" style="display:block"><path d="M14 1.5C7.1 1.5 1.5 7 1.5 13.8c0 8.6 10.6 19.3 11.6 20.3a1.3 1.3 0 0 0 1.8 0c1-1 11.6-11.7 11.6-20.3C26.5 7 20.9 1.5 14 1.5z" style="fill:${fill}" stroke="#fff" stroke-width="2.5"/><circle cx="14" cy="13.5" r="4.5" fill="#fff"/></svg>`
+}
+
 function pinElement(p: MapPin, onOpen?: (href: string) => void) {
   const el = document.createElement(p.href ? 'button' : 'div')
   el.setAttribute('aria-label', p.title ?? p.label)
@@ -196,14 +202,12 @@ function pinElement(p: MapPin, onOpen?: (href: string) => void) {
   } else if (p.kind === 'airport') {
     el.className = 'rounded-full border-2 border-white bg-accent px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow'
     el.textContent = p.label
-  } else if (p.kind === 'hotel') {
-    // Just a pin (DECISIONS.md 462): a name on it hid where the hotel is. Its point is the spot.
-    el.className = 'block h-9 w-7 drop-shadow'
-    el.innerHTML =
-      '<svg viewBox="0 0 28 36" width="28" height="36" aria-hidden="true"><path d="M14 1.5C7.1 1.5 1.5 7 1.5 13.8c0 8.6 10.6 19.3 11.6 20.3a1.3 1.3 0 0 0 1.8 0c1-1 11.6-11.7 11.6-20.3C26.5 7 20.9 1.5 14 1.5z" fill="#f2b53a" stroke="#fff" stroke-width="2.5"/><circle cx="14" cy="13.5" r="4.5" fill="#fff"/></svg>'
   } else {
-    el.className = 'max-w-[9rem] truncate rounded-full border-2 border-white bg-good px-2 py-1 text-[11px] font-semibold leading-none text-white shadow'
-    el.textContent = p.label
+    // Just pins (DECISIONS.md 462): a name on one hid the spot. The hotel is blue; saved places smaller and green.
+    const hotel = p.kind === 'hotel'
+    if (!p.title) el.title = p.label
+    el.className = 'block drop-shadow'
+    el.innerHTML = locationPin(hotel ? 28 : 20, hotel ? 'var(--color-accent)' : 'var(--color-good)')
   }
   if (p.href && onOpen) {
     el.addEventListener('click', (e) => {
@@ -432,7 +436,7 @@ export default function FlightsMap({
     ;(m.getSource('legs') as GeoJSONSource | undefined)?.setData(lineData(ls))
     markers.current.forEach((mk) => mk.remove())
     markers.current = ps.map((p) =>
-      new L.Marker({ element: pinElement(p, (href) => (window.location.hash = href.replace(/^#/, ''))), anchor: p.kind === 'hotel' ? 'bottom' : 'center' }).setLngLat([p.at.lon, p.at.lat]).addTo(m),
+      new L.Marker({ element: pinElement(p, (href) => (window.location.hash = href.replace(/^#/, ''))), anchor: p.kind === 'hotel' || p.kind === 'place' ? 'bottom' : 'center' }).setLngLat([p.at.lon, p.at.lat]).addTo(m),
     )
     const spots = [...ps.map((p) => p.at), ...ls.flatMap((l) => [l.from, l.to])]
     m.resize() // the box may have changed size since the map was made

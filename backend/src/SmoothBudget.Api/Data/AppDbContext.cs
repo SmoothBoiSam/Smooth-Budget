@@ -435,7 +435,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Amenities).HasMaxLength(200);
             e.Property(x => x.ShuttlePhone).HasMaxLength(30);
             e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.HotelPhone).HasMaxLength(30);
             e.Property(x => x.Breakfast).HasMaxLength(8);
+            e.Property(x => x.BreakfastTimes).HasMaxLength(60);
+            e.Property(x => x.ShuttleBy).HasMaxLength(8);
             e.Property(x => x.ShuttleName).HasMaxLength(60);
             e.Property(x => x.Microwave).HasMaxLength(8);
             e.Property(x => x.MicrowaveWhere).HasMaxLength(100);

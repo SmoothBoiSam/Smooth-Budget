@@ -30,12 +30,17 @@ export function StarPicker({ value, onPick, label = 'Your rating', size = 'text-
   )
 }
 
-type Detail = 'breakfast' | 'shuttle' | 'microwave' | 'fridge' | 'gym' | 'pool' | 'notes'
+type Detail = 'phone' | 'breakfast' | 'shuttle' | 'microwave' | 'fridge' | 'gym' | 'pool' | 'notes'
+const DETAILS: Detail[] = ['phone', 'breakfast', 'shuttle', 'microwave', 'fridge', 'gym', 'pool', 'notes']
 
 const BREAKFAST = [
   { value: 'free', label: 'Free' },
   { value: 'paid', label: 'Paid' },
   { value: 'none', label: 'No Breakfast' },
+]
+const SHUTTLE = [
+  { value: 'hotel', label: 'Hotel Operated' },
+  { value: 'third', label: 'Third Party' },
 ]
 const MICROWAVE = [
   { value: 'room', label: 'In the Room' },
@@ -55,6 +60,7 @@ const POOL = [
   { value: 'none', label: 'No Pool' },
 ]
 const TITLES: Record<Detail, string> = {
+  phone: 'Phone',
   breakfast: 'Breakfast',
   shuttle: 'Shuttle',
   microwave: 'Microwave',
@@ -70,10 +76,12 @@ const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).
 /** What a row says: the choice and its detail, or null when it isn't set. */
 function summary(o: OvernightInfo, d: Detail): string | null {
   switch (d) {
+    case 'phone':
+      return o.hotelPhone
     case 'breakfast':
-      return o.breakfast === 'none' ? 'No breakfast' : o.breakfast ? join(o.breakfast === 'free' ? 'Free' : 'Paid', stars(o.breakfastRating)) : null
+      return o.breakfast === 'none' ? 'No breakfast' : o.breakfast ? join(o.breakfast === 'free' ? 'Free' : 'Paid', o.breakfastTimes, stars(o.breakfastRating)) : null
     case 'shuttle':
-      return join(o.shuttleName, o.shuttlePhone)
+      return o.shuttleBy === 'hotel' ? 'Hotel operated' : o.shuttleBy === 'third' ? join('Third party', o.shuttleName, o.shuttlePhone) : null
     case 'microwave':
       return o.microwave === 'room' ? 'In the room' : o.microwave === 'hotel' ? (o.microwaveWhere ?? 'In the hotel') : o.microwave === 'none' ? 'No microwave' : null
     case 'fridge':
@@ -109,7 +117,7 @@ export function HotelDetails({ o, busy, save }: { o: OvernightInfo; busy: boolea
         </div>
       </Section>
       <Section title="Hotel">
-        <Rows>{(['breakfast', 'shuttle', 'microwave', 'fridge', 'gym', 'pool', 'notes'] as Detail[]).map(row)}</Rows>
+        <Rows>{DETAILS.map(row)}</Rows>
       </Section>
       {open && <DetailSheet o={o} detail={open} busy={busy} save={save} onClose={() => setOpen(null)} />}
     </>
@@ -135,9 +143,12 @@ function DetailSheet({
   const text = (value: string | null | undefined) => value?.trim() || null
 
   // The fields this sheet owns, as typed; Clear sends them all empty.
+  const breakfast = v.breakfast === 'free' || v.breakfast === 'paid'
+  const third = v.shuttleBy === 'third'
   const owned: Record<Detail, Partial<OvernightInput>> = {
-    breakfast: { breakfast: v.breakfast, breakfastRating: v.breakfast === 'none' ? null : v.breakfastRating },
-    shuttle: { shuttleName: text(v.shuttleName), shuttlePhone: text(v.shuttlePhone) },
+    phone: { hotelPhone: text(v.hotelPhone) },
+    breakfast: { breakfast: v.breakfast, breakfastTimes: breakfast ? text(v.breakfastTimes) : null, breakfastRating: breakfast ? v.breakfastRating : null },
+    shuttle: { shuttleBy: v.shuttleBy, shuttleName: third ? text(v.shuttleName) : null, shuttlePhone: third ? text(v.shuttlePhone) : null },
     microwave: { microwave: v.microwave, microwaveWhere: v.microwave === 'hotel' ? text(v.microwaveWhere) : null },
     fridge: { fridge: v.fridge },
     gym: { gym: v.gym, gymEquipment: v.gym === 'yes' ? text(v.gymEquipment) : null },
@@ -154,11 +165,23 @@ function DetailSheet({
 
   let body: ReactNode
   switch (detail) {
+    case 'phone':
+      body = (
+        <Field label="The Front Desk">
+          <input className={fieldCls} inputMode="tel" value={v.hotelPhone ?? ''} onChange={(e) => set({ hotelPhone: e.target.value })} maxLength={30} />
+        </Field>
+      )
+      break
     case 'breakfast':
       body = (
         <>
           <Chips<string> options={BREAKFAST} value={v.breakfast ?? ''} onChange={(x) => set({ breakfast: x })} label="Breakfast" />
-          {(v.breakfast === 'free' || v.breakfast === 'paid') && (
+          {breakfast && (
+            <Field label="Times">
+              <input className={fieldCls} value={v.breakfastTimes ?? ''} onChange={(e) => set({ breakfastTimes: e.target.value })} maxLength={60} placeholder="6–9:30, weekends 7–10" />
+            </Field>
+          )}
+          {breakfast && (
             <div className="mt-4">
               <span className="block text-xs font-semibold text-ink-soft">How Good Is It?</span>
               <div className="mt-1.5">
@@ -172,12 +195,18 @@ function DetailSheet({
     case 'shuttle':
       body = (
         <>
-          <Field label="Who Runs It">
-            <input className={fieldCls} value={v.shuttleName ?? ''} onChange={(e) => set({ shuttleName: e.target.value })} maxLength={60} placeholder="The hotel" />
-          </Field>
-          <Field label="Phone">
-            <input className={fieldCls} inputMode="tel" value={v.shuttlePhone ?? ''} onChange={(e) => set({ shuttlePhone: e.target.value })} maxLength={30} />
-          </Field>
+          <Chips<string> options={SHUTTLE} value={v.shuttleBy ?? ''} onChange={(x) => set({ shuttleBy: x })} label="Shuttle" />
+          {v.shuttleBy === 'hotel' && <p className="mt-3 text-sm text-ink-soft">Call the hotel for it.</p>}
+          {third && (
+            <>
+              <Field label="Company">
+                <input className={fieldCls} value={v.shuttleName ?? ''} onChange={(e) => set({ shuttleName: e.target.value })} maxLength={60} />
+              </Field>
+              <Field label="Phone">
+                <input className={fieldCls} inputMode="tel" value={v.shuttlePhone ?? ''} onChange={(e) => set({ shuttlePhone: e.target.value })} maxLength={30} />
+              </Field>
+            </>
+          )}
         </>
       )
       break
