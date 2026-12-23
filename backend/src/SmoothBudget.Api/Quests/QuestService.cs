@@ -95,8 +95,23 @@ public sealed class QuestService(
     /// <summary>How long a finished pay period quest stays in the list.</summary>
     public const int PayPeriodsKeptDays = 90;
 
-    // Making the quests that track themselves writes rows; two requests at once could make one twice.
+    // Making the quests that track themselves, and ticking their milestones off with their points, writes rows: two requests
+    // at once (Home and Quests opening together) could make one twice or earn the same points twice. One at a time.
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> Gates = new();
+
+    private static async Task<T> OneAtATimeAsync<T>(Guid householdId, Func<Task<T>> work, CancellationToken ct)
+    {
+        var gate = Gates.GetOrAdd(householdId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
@@ -107,12 +122,16 @@ public sealed class QuestService(
         var budget = await BudgetAsync(householdId, ct);
         await EnsureAsync(householdId, budget, today, ct);
         var since = today.AddDays(-PayPeriodsKeptDays);
-        var quests = await db.Quests.Where(q => q.HouseholdId == householdId && (q.Kind != "payperiod" || q.DoneUtc == null || q.PayDate >= since))
-            .OrderBy(q => q.DoneUtc != null).ThenBy(q => q.CreatedUtc).ToListAsync(ct);
-        var current = CurrentPayDate(quests);
-        var dtos = new List<QuestDto>();
-        foreach (var q in quests) dtos.Add(await DtoAsync(q, today, budget, current, ct));
-        await db.SaveChangesAsync(ct); // milestones that ticked themselves off, and their points
+        var (quests, dtos) = await OneAtATimeAsync(householdId, async () =>
+        {
+            var quests = await db.Quests.Where(q => q.HouseholdId == householdId && (q.Kind != "payperiod" || q.DoneUtc == null || q.PayDate >= since))
+                .OrderBy(q => q.DoneUtc != null).ThenBy(q => q.CreatedUtc).ToListAsync(ct);
+            var current = CurrentPayDate(quests);
+            var dtos = new List<QuestDto>();
+            foreach (var q in quests) dtos.Add(await DtoAsync(q, today, budget, current, ct));
+            await db.SaveChangesAsync(ct); // milestones that ticked themselves off, and their points
+            return (quests, dtos);
+        }, ct);
 
         var taken = quests.Where(q => q.DoneUtc is null).Select(q => q.DebtId).OfType<Guid>().ToHashSet();
         var suggestions = budget.Debts.Where(d => !d.IsHidden && d.BalanceCents > 0 && !taken.Contains(d.Id))
@@ -127,9 +146,13 @@ public sealed class QuestService(
         var today = await QuestsService.TodayAsync(db, householdId, clock, ct);
         if (q.Kind == "payperiod") await payPeriods.SyncAsync(householdId, null, ct);
         var current = await db.Quests.Where(x => x.HouseholdId == householdId && x.Kind == "payperiod").MaxAsync(x => x.PayDate, ct);
-        var dto = await DtoAsync(q, today, q.Kind is "savings" or "debt" ? await BudgetAsync(householdId, ct) : BudgetState.None, current, ct);
-        await db.SaveChangesAsync(ct);
-        return dto;
+        var budget = q.Kind is "savings" or "debt" ? await BudgetAsync(householdId, ct) : BudgetState.None;
+        return await OneAtATimeAsync(householdId, async () =>
+        {
+            var dto = await DtoAsync(q, today, budget, current, ct);
+            await db.SaveChangesAsync(ct);
+            return dto;
+        }, ct);
     }
 
     /// <summary>The pay period quest for the check you're living on now, made if it isn't yet. Null: no pay steps.</summary>
@@ -322,9 +345,7 @@ public sealed class QuestService(
     /// </summary>
     private async Task EnsureAsync(Guid householdId, BudgetState budget, DateOnly today, CancellationToken ct)
     {
-        var gate = Gates.GetOrAdd(householdId, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct);
-        try
+        await OneAtATimeAsync(householdId, async () =>
         {
             var have = await db.Quests.Where(q => q.HouseholdId == householdId && q.Kind == "savings").OrderBy(q => q.CreatedUtc).ToListAsync(ct);
             var goals = budget.Goals.ToDictionary(g => g.Id);
@@ -345,11 +366,8 @@ public sealed class QuestService(
                 }));
             }
             await db.SaveChangesAsync(ct);
-        }
-        finally
-        {
-            gate.Release();
-        }
+            return true;
+        }, ct);
         await payPeriods.SyncAsync(householdId, null, ct);
     }
 

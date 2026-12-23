@@ -199,6 +199,20 @@ public class QuestGoalsApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(name, PayPeriodQuests.Name(DateOnly.Parse(pay), next is null ? null : DateOnly.Parse(next)));
 
     [Fact]
+    public async Task Quests_opened_twice_at_once_both_load_and_earn_the_points_once()
+    {
+        // Home and Quests ask at the same moment, the first time the demo's milestones tick themselves off.
+        At(app, 2026, 11, 20);
+        var c = app.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/auth/demo", null)).StatusCode);
+        var both = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => c.GetAsync("/api/quests")));
+        Assert.All(both, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        var xp = (await ListAsync(c)).Level.Xp;
+        Assert.True(xp > 0);
+        foreach (var r in both) Assert.Equal(xp, (await r.Content.ReadFromJsonAsync<QuestsDto>(Json))!.Level.Xp);
+    }
+
+    [Fact]
     public async Task Quests_from_Budget_tick_themselves_off_from_real_balances()
     {
         At(app, 2026, 11, 20);
