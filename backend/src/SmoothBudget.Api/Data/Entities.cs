@@ -1293,8 +1293,9 @@ public class FlightDataUsage
 }
 
 /// <summary>
-/// An overnight city and hotel (plan 5.4, DECISIONS.md 391), kept across trips: amenities you check off, the shuttle's
-/// phone, notes and where the hotel is on the map. Made the first time a schedule puts you there.
+/// An overnight city and hotel (plan 5.4, DECISIONS.md 391), kept across trips: your rating, what it has (breakfast, the
+/// shuttle, a microwave, a fridge, a gym, a pool; DECISIONS.md 462), notes and where it is on the map. Made the first time
+/// a schedule puts you there. Every field is optional.
 /// </summary>
 public class Overnight
 {
@@ -1303,9 +1304,25 @@ public class Overnight
     public required string Airport { get; set; }
     /// <summary>As the schedule prints it (cut short), or "" when it says Tbd or nothing.</summary>
     public required string Hotel { get; set; }
-    /// <summary>Comma-separated: gym, pool, breakfast, shuttle, laundry, kitchenette.</summary>
+    /// <summary>The amenity ticks from before DECISIONS.md 462 (gym, pool, breakfast, shuttle, laundry, kitchenette): kept, no longer shown.</summary>
     public string Amenities { get; set; } = "";
+    /// <summary>"free", "paid" or "none".</summary>
+    public string? Breakfast { get; set; }
+    /// <summary>The breakfast, 1 to 5.</summary>
+    public int? BreakfastRating { get; set; }
+    /// <summary>Who runs the shuttle (the hotel, a van company).</summary>
+    public string? ShuttleName { get; set; }
     public string? ShuttlePhone { get; set; }
+    /// <summary>"room" (in the room), "hotel" (somewhere in the hotel: see MicrowaveWhere) or "none".</summary>
+    public string? Microwave { get; set; }
+    public string? MicrowaveWhere { get; set; }
+    /// <summary>"room" or "none".</summary>
+    public string? Fridge { get; set; }
+    /// <summary>"yes" (see GymEquipment) or "none".</summary>
+    public string? Gym { get; set; }
+    public string? GymEquipment { get; set; }
+    /// <summary>"yes" or "none".</summary>
+    public string? Pool { get; set; }
     public string? Notes { get; set; }
     public double? Lat { get; set; }
     public double? Lon { get; set; }

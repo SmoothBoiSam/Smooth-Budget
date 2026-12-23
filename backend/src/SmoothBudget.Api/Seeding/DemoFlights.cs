@@ -44,8 +44,10 @@ public static class DemoFlights
         var map = await flights.OvernightsByKeyAsync(household, await flights.TripsAsync(household, ct), ct);
         if (map.TryGetValue(("PIR", "Riverside Suites"), out var pir))
         {
-            pir.Amenities = "gym,breakfast,shuttle";
-            pir.ShuttlePhone = "555-0142";
+            (pir.Rating, pir.Breakfast, pir.BreakfastRating) = (4, "free", 3);
+            (pir.ShuttleName, pir.ShuttlePhone) = ("Riverside van", "555-0142");
+            (pir.Microwave, pir.MicrowaveWhere, pir.Fridge) = ("hotel", "Lobby, by the elevators", "room");
+            (pir.Gym, pir.GymEquipment, pir.Pool) = ("yes", "Two treadmills, dumbbells to 50", "none");
             pir.Notes = "Ask for a room facing the river. Breakfast starts at 6.";
             (pir.Lat, pir.Lon) = (44.3662, -100.3478);
             OvernightPlace Place(string name, string kind, string? notes, double lat, double lon, string goBack) => new()
@@ -58,7 +60,7 @@ public static class DemoFlights
                 Place("Corner Coffee", "coffee", "Closes at 2.", 44.3696, -100.3489, "maybe"));
         }
         if (map.TryGetValue(("COS", "Garden Hotel Downtown"), out var cos))
-            cos.Amenities = "gym,pool";
+            (cos.Gym, cos.Pool) = ("yes", "yes");
         await db.SaveChangesAsync(ct);
 
         var nowLocal = await flights.NowLocalAsync(household, ct);

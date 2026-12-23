@@ -122,7 +122,7 @@ public class FlightsApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task Overnights_are_kept_with_amenities_notes_and_places()
+    public async Task Overnights_are_kept_with_what_they_have_notes_and_places()
     {
         var c = await UserAsync();
         var list = (await c.GetFromJsonAsync<List<OvernightListItemDto>>("/api/flights/overnights", Json))!;
@@ -132,13 +132,24 @@ public class FlightsApiTests(TestApp app) : IClassFixture<TestApp>
         var jln = list.Single(o => o.Airport == "JLN");
         Assert.Equal((0, new DateOnly(2027, 2, 14)), (jln.Nights, jln.Next)); // two nights coming up, the first on the 14th
 
-        var put = await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest(["gym", "breakfast", "hot tub"], " 555-0100 ", "Quiet rooms on 3", 50.45, -104.61), Json);
+        var put = await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest(
+            Rating: 4, Breakfast: "free", BreakfastRating: 3, ShuttleName: " Hotel van ", ShuttlePhone: " 555-0100 ", Microwave: "hotel", MicrowaveWhere: "Lobby",
+            Fridge: "room", Gym: "yes", GymEquipment: "Treadmill", Pool: "none", Notes: "Quiet rooms on 3", Lat: 50.45, Lon: -104.61), Json);
         Assert.True(put.IsSuccessStatusCode, await put.Content.ReadAsStringAsync());
         var o = (await put.Content.ReadFromJsonAsync<OvernightDto>(Json))!;
-        Assert.Equal(["gym", "breakfast"], o.Amenities);
-        Assert.Equal(("555-0100", "Quiet rooms on 3", (double?)50.45), (o.ShuttlePhone, o.Notes, o.Lat));
-        Assert.Equal(("Regina", "T1001"), (o.City, Assert.Single(o.Stays).Code));
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest([], null, null, 50, null), Json)).StatusCode);
+        Assert.Equal((4, "free", 3, "Hotel van", "555-0100"), (o.Rating, o.Breakfast, o.BreakfastRating, o.ShuttleName, o.ShuttlePhone));
+        Assert.Equal(("hotel", "Lobby", "room", "yes", "Treadmill", "none"), (o.Microwave, o.MicrowaveWhere, o.Fridge, o.Gym, o.GymEquipment, o.Pool));
+        Assert.Equal(("Regina", "Quiet rooms on 3", (double?)50.45), (o.City, o.Notes, o.Lat));
+
+        // A detail goes with its choice: no breakfast has no rating, a microwave in the room no place, no gym no equipment.
+        o = (await (await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest(
+            Breakfast: "none", BreakfastRating: 3, Microwave: "room", MicrowaveWhere: "Lobby", Gym: "none", GymEquipment: "Treadmill"), Json)).Content.ReadFromJsonAsync<OvernightDto>(Json))!;
+        Assert.Equal(("none", (int?)null, "room", (string?)null, "none", (string?)null), (o.Breakfast, o.BreakfastRating, o.Microwave, o.MicrowaveWhere, o.Gym, o.GymEquipment));
+        Assert.Equal(((int?)null, (string?)null, (double?)null), (o.Rating, o.Notes, o.Lat)); // the whole hotel is sent: left out is cleared
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest(Lat: 50), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest(Microwave: "car"), Json)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/flights/overnights/{yqr.Id}", new OvernightRequest(Breakfast: "free", BreakfastRating: 0), Json)).StatusCode);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/flights/overnights/{yqr.Id}/places", new PlaceRequest("Diner", "spa", null, null, null, null), Json)).StatusCode);
         var add = await c.PostAsJsonAsync($"/api/flights/overnights/{yqr.Id}/places", new PlaceRequest("Taco place", "food", "Two blocks north", 50.451, -104.612, "yes"), Json);

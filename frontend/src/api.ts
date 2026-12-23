@@ -2516,9 +2516,11 @@ export type NowNight = {
   airport: string
   city: string | null
   hotel: string | null
+  /** What the hotel has, short: "Free breakfast", "Gym" (DECISIONS.md 462). */
   amenities: string[]
   rating: number | null
   notes: string | null
+  shuttleName: string | null
   shuttlePhone: string | null
   lat: number | null
   lon: number | null
@@ -2595,25 +2597,36 @@ export type OvernightListItem = { id: string; airport: string; city: string | nu
 export type PlaceKind = 'food' | 'coffee' | 'gym' | 'walk' | 'shop' | 'other'
 export type GoBack = 'yes' | 'maybe' | 'no'
 export type OvernightPlace = { id: string; name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
-export type OvernightStay = { night: string; year: number; month: number; key: string; code: string; layoverMinutes: number | null }
-export type OvernightInfo = {
-  rating?: number | null
+/**
+ * What you keep about a hotel (DECISIONS.md 462), every field optional. breakfast: free, paid or none; microwave: room,
+ * hotel (microwaveWhere says where) or none; fridge: room or none; gym (with gymEquipment) and pool: yes or none.
+ */
+export type HotelFields = {
+  rating: number | null
+  breakfast: string | null
+  breakfastRating: number | null
+  shuttleName: string | null
+  shuttlePhone: string | null
+  microwave: string | null
+  microwaveWhere: string | null
+  fridge: string | null
+  gym: string | null
+  gymEquipment: string | null
+  pool: string | null
+  notes: string | null
+  lat: number | null
+  lon: number | null
+}
+export type OvernightInfo = HotelFields & {
   id: string
   airport: string
   city: string | null
   hotel: string | null
-  amenities: string[]
-  shuttlePhone: string | null
-  notes: string | null
-  lat: number | null
-  lon: number | null
   where: AirportInfo
   places: OvernightPlace[]
-  stays: OvernightStay[]
-  otherHotels: OvernightListItem[]
 }
-/** keepRating false with rating null clears the rating (L13); left out, the rating stays. */
-export type OvernightInput = { amenities: string[]; shuttlePhone: string | null; notes: string | null; lat: number | null; lon: number | null; rating?: number | null; keepRating?: boolean }
+/** The whole hotel: a field left null is cleared. */
+export type OvernightInput = HotelFields
 export type PlaceInput = { name: string; kind: PlaceKind; notes: string | null; lat: number | null; lon: number | null; goBack: GoBack | null }
 export type StatsRange = 'month' | 'year' | '12m' | 'all'
 export type StatCount = { label: string; count: number }

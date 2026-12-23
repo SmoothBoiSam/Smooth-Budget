@@ -112,13 +112,15 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/flights/van", new VanRequest(night.Night, night.ReportUtc.AddMinutes(-75)), Json)).StatusCode);
         Assert.Equal(night.ReportUtc.AddMinutes(-75), (await NowAsync(c)).Night!.VanUtc);
 
-        // Rated from the Now section: the hotel keeps it, and leaving it out of a later save keeps it too.
-        var put = await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(["gym"], null, null, null, null, 4, false), Json);
+        // Rated from the Now section, and what the hotel has said short.
+        var put = await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}",
+            new OvernightRequest(Rating: 4, Breakfast: "paid", Microwave: "hotel", MicrowaveWhere: "Lobby", Fridge: "none", Gym: "yes", Pool: "yes", ShuttleName: "Hotel van"), Json);
         Assert.True(put.IsSuccessStatusCode);
-        await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(["gym", "pool"], null, null, null, null), Json);
-        Assert.Equal(4, (await NowAsync(c)).Night!.Rating);
+        var rated = (await NowAsync(c)).Night!;
+        Assert.Equal((4, "Hotel van"), (rated.Rating, rated.ShuttleName));
+        Assert.Equal(["Paid breakfast", "Microwave: Lobby", "Gym", "Pool"], rated.Amenities);
         Assert.Equal(HttpStatusCode.BadRequest,
-            (await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest([], null, null, null, null, 6, false), Json)).StatusCode);
+            (await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(Rating: 6), Json)).StatusCode);
 
         // The trip's last release: what it came to, for 12 hours, then a day off again.
         var end = trip.Trip.End;

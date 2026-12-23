@@ -197,8 +197,10 @@ function pinElement(p: MapPin, onOpen?: (href: string) => void) {
     el.className = 'rounded-full border-2 border-white bg-accent px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow'
     el.textContent = p.label
   } else if (p.kind === 'hotel') {
-    el.className = 'rounded-full border-2 border-white bg-gold px-2 py-1 text-[11px] font-bold leading-none text-[#3a2c00] shadow'
-    el.textContent = '🛏 ' + p.label
+    // Just a pin (DECISIONS.md 462): a name on it hid where the hotel is. Its point is the spot.
+    el.className = 'block h-9 w-7 drop-shadow'
+    el.innerHTML =
+      '<svg viewBox="0 0 28 36" width="28" height="36" aria-hidden="true"><path d="M14 1.5C7.1 1.5 1.5 7 1.5 13.8c0 8.6 10.6 19.3 11.6 20.3a1.3 1.3 0 0 0 1.8 0c1-1 11.6-11.7 11.6-20.3C26.5 7 20.9 1.5 14 1.5z" fill="#f2b53a" stroke="#fff" stroke-width="2.5"/><circle cx="14" cy="13.5" r="4.5" fill="#fff"/></svg>'
   } else {
     el.className = 'max-w-[9rem] truncate rounded-full border-2 border-white bg-good px-2 py-1 text-[11px] font-semibold leading-none text-white shadow'
     el.textContent = p.label
@@ -430,7 +432,7 @@ export default function FlightsMap({
     ;(m.getSource('legs') as GeoJSONSource | undefined)?.setData(lineData(ls))
     markers.current.forEach((mk) => mk.remove())
     markers.current = ps.map((p) =>
-      new L.Marker({ element: pinElement(p, (href) => (window.location.hash = href.replace(/^#/, ''))), anchor: 'center' }).setLngLat([p.at.lon, p.at.lat]).addTo(m),
+      new L.Marker({ element: pinElement(p, (href) => (window.location.hash = href.replace(/^#/, ''))), anchor: p.kind === 'hotel' ? 'bottom' : 'center' }).setLngLat([p.at.lon, p.at.lat]).addTo(m),
     )
     const spots = [...ps.map((p) => p.at), ...ls.flatMap((l) => [l.from, l.to])]
     m.resize() // the box may have changed size since the map was made

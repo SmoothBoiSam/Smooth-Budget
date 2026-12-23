@@ -1,4 +1,6 @@
 import { PinHereButton } from './PinHere'
+import { StarPicker } from './HotelDetails'
+import { rateHotel } from './hotelInput'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { flightsApi, tripHref, type LegLive, type NextFlight, type NowInfo, type NowNight, type OvernightRef, type Timing } from './api'
 import { typeName } from './aircraft'
@@ -186,33 +188,13 @@ function FlyingCard({ next, l, now, onPhase }: { next: NextFlight; l: LegLive; n
   )
 }
 
-function Stars({ value, onPick }: { value: number | null; onPick: (n: number | null) => void }) {
-  return (
-    <span role="radiogroup" aria-label="Your rating" className="inline-flex gap-1">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <button
-          key={n}
-          type="button"
-          role="radio"
-          aria-checked={value === n}
-          aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`}
-          onClick={() => onPick(value === n ? null : n)}
-          className={`text-xl leading-none ${value != null && n <= value ? 'text-gold' : 'text-ink/20'}`}
-        >
-          ★
-        </button>
-      ))}
-    </span>
-  )
-}
-
 /** A time on this phone's clock as "HH:mm", for the van input. */
 const localHm = (iso: string) => {
   const d = new Date(iso)
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** The overnight (L13): the van, asked after you land; the hotel on the map; amenities, your rating and notes. */
+/** The overnight (L13): the van, asked after you land; the hotel on the map; what it has, your rating and notes. */
 function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now: number; onChanged: () => void; onError: (e: unknown) => void }) {
   const [editing, setEditing] = useState(!night.vanUtc)
   const [value, setValue] = useState(localHm(night.vanUtc ?? night.suggestedVanUtc))
@@ -245,8 +227,7 @@ function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now:
     const before = rating
     setRating(n)
     try {
-      const o = await flightsApi.overnight(night.overnightId)
-      await flightsApi.updateOvernight(night.overnightId, { amenities: o.amenities, shuttlePhone: o.shuttlePhone, notes: o.notes, lat: o.lat, lon: o.lon, rating: n, keepRating: false })
+      await rateHotel(night.overnightId, n)
     } catch (err) {
       setRating(before)
       onError(err)
@@ -310,28 +291,30 @@ function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now:
           {night.hotel ?? 'Hotel not listed yet'}
         </a>
         <div className="mt-1">
-          <Stars value={rating} onPick={(n) => void rate(n)} />
+          <StarPicker value={rating} onPick={(n) => void rate(n)} />
         </div>
         {night.amenities.length > 0 && (
           <p className="mt-2 flex flex-wrap gap-1.5">
             {night.amenities.map((a) => (
-              <span key={a} className="rounded-full bg-ink/[0.06] px-2.5 py-0.5 text-xs capitalize">
+              <span key={a} className="rounded-full bg-ink/[0.06] px-2.5 py-0.5 text-xs">
                 {a}
               </span>
             ))}
           </p>
         )}
-        {night.shuttlePhone && (
+        {(night.shuttleName || night.shuttlePhone) && (
           <p className="mt-2 text-sm">
-            Shuttle{' '}
-            <a href={`tel:${night.shuttlePhone}`} className="font-semibold text-accent">
-              {night.shuttlePhone}
-            </a>
+            Shuttle{night.shuttleName ? ` · ${night.shuttleName}` : ''}{' '}
+            {night.shuttlePhone && (
+              <a href={`tel:${night.shuttlePhone.replace(/[^\d+]/g, '')}`} className="font-semibold text-accent">
+                {night.shuttlePhone}
+              </a>
+            )}
           </p>
         )}
         {night.notes && <p className="mt-2 whitespace-pre-line text-sm text-ink-soft">{night.notes}</p>}
         <a href={`#/flights/overnight/${night.overnightId}`} className="mt-2 inline-block text-sm font-semibold text-accent">
-          Edit Amenities and Notes
+          Edit the Hotel
         </a>
       </div>
     </section>

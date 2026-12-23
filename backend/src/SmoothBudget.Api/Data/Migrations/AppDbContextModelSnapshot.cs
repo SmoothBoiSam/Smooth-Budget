@@ -1808,6 +1808,25 @@ namespace SmoothBudget.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("Breakfast")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<int?>("BreakfastRating")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Fridge")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("Gym")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("GymEquipment")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
                     b.Property<string>("Hotel")
                         .IsRequired()
                         .HasMaxLength(60)
@@ -1825,12 +1844,28 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<DateTime?>("LookedUpUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Microwave")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<string>("MicrowaveWhere")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
+                    b.Property<string>("Pool")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
                     b.Property<int?>("Rating")
                         .HasColumnType("integer");
+
+                    b.Property<string>("ShuttleName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
 
                     b.Property<string>("ShuttlePhone")
                         .HasMaxLength(30)

@@ -18,6 +18,7 @@ import {
   type NowInfo,
   type GoBack,
   type OvernightInfo,
+  type OvernightInput,
   type OvernightListItem,
   type OvernightPlace,
   type OvernightRef,
@@ -42,6 +43,8 @@ import { PhaseSettingsCard } from './FlightLive'
 import { LegScreen, LiveSettingsCard } from './NextFlight'
 import { NowSection } from './FlightsNow'
 import { PinHereButton } from './PinHere'
+import { HotelDetails } from './HotelDetails'
+import { hotelInput } from './hotelInput'
 import { useNow, useSaveBriefings } from './legPhases'
 import { Foldable, TripRail } from './TripProgress'
 import { legTimes, releaseOf, reportOf, step } from './tripSteps'
@@ -1296,14 +1299,6 @@ function ReviewCard({
 
 // ---------------------------------------------------------------- overnights
 
-const AMENITIES: { value: string; label: string }[] = [
-  { value: 'gym', label: 'Gym' },
-  { value: 'pool', label: 'Pool' },
-  { value: 'breakfast', label: 'Breakfast' },
-  { value: 'shuttle', label: 'Shuttle' },
-  { value: 'laundry', label: 'Laundry' },
-  { value: 'kitchenette', label: 'Kitchenette' },
-]
 const KINDS: { value: PlaceKind; label: string }[] = [
   { value: 'food', label: 'Food' },
   { value: 'coffee', label: 'Coffee' },
@@ -1382,7 +1377,6 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
   const [error, setError] = useState<string | null>(null)
   const [pinning, setPinning] = useState(false)
   const [editing, setEditing] = useState<OvernightPlace | 'new' | null>(null)
-  const [notes, setNotes] = useState<{ phone: string; notes: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const fail = useFail(onSignedOut, setError)
   const load = useCallback(() => flightsApi.overnight(id).then(setO).catch(fail), [id, fail])
@@ -1390,23 +1384,17 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
     void load()
   }, [load])
 
-  async function save(change: Partial<{ amenities: string[]; shuttlePhone: string | null; notes: string | null; lat: number | null; lon: number | null }>) {
-    if (!o) return
+  /** Sends the whole hotel with the change (DECISIONS.md 462); answers whether it saved. */
+  async function save(change: Partial<OvernightInput>) {
+    if (!o) return false
     setBusy(true)
     try {
-      setO(
-        await flightsApi.updateOvernight(o.id, {
-          amenities: o.amenities,
-          shuttlePhone: o.shuttlePhone,
-          notes: o.notes,
-          lat: o.lat,
-          lon: o.lon,
-          ...change,
-        }),
-      )
+      setO(await flightsApi.updateOvernight(o.id, { ...hotelInput(o), ...change }))
       setError(null)
+      return true
     } catch (e) {
       fail(e)
+      return false
     } finally {
       setBusy(false)
     }
@@ -1460,70 +1448,15 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
               Open in Maps
             </a>
           )}
+          {o.shuttlePhone && (
+            <a className={smallBtn} href={`tel:${o.shuttlePhone.replace(/[^\d+]/g, '')}`}>
+              Call the Shuttle
+            </a>
+          )}
         </div>
       </div>
 
-      <Card title="Hotel">
-        <div className="p-5">
-          <span className="block text-xs font-semibold text-ink-soft">Amenities</span>
-          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Amenities">
-            {AMENITIES.map((a) => {
-              const on = o.amenities.includes(a.value)
-              return (
-                <button
-                  key={a.value}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={busy}
-                  className={on ? smallBtnOn : smallBtn}
-                  onClick={() => void save({ amenities: on ? o.amenities.filter((x) => x !== a.value) : [...o.amenities, a.value] })}
-                >
-                  {a.label}
-                </button>
-              )
-            })}
-          </div>
-          {notes ? (
-            <form
-              className="mt-4"
-              onSubmit={(e) => {
-                e.preventDefault()
-                void save({ shuttlePhone: notes.phone.trim() || null, notes: notes.notes.trim() || null }).then(() => setNotes(null))
-              }}
-            >
-              <Field label="Shuttle phone">
-                <input className={fieldCls} inputMode="tel" value={notes.phone} onChange={(e) => setNotes({ ...notes, phone: e.target.value })} maxLength={30} />
-              </Field>
-              <Field label="Notes">
-                <textarea className={fieldCls} rows={4} value={notes.notes} onChange={(e) => setNotes({ ...notes, notes: e.target.value })} maxLength={2000} />
-              </Field>
-              <div className="mt-3 flex gap-2">
-                <Button type="submit" disabled={busy} className="flex-1">
-                  Save
-                </Button>
-                <button type="button" className="rounded-2xl bg-ink/[0.07] px-4 text-sm font-semibold text-ink-soft" onClick={() => setNotes(null)}>
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className="mt-4 text-sm">
-              {o.shuttlePhone && (
-                <p>
-                  Shuttle:{' '}
-                  <a className="font-semibold text-accent" href={`tel:${o.shuttlePhone.replace(/[^\d+]/g, '')}`}>
-                    {o.shuttlePhone}
-                  </a>
-                </p>
-              )}
-              {o.notes ? <p className="mt-1 whitespace-pre-line">{o.notes}</p> : !o.shuttlePhone && <p className="text-ink-soft">No notes yet.</p>}
-              <button type="button" className="mt-2 text-sm font-semibold text-accent" onClick={() => setNotes({ phone: o.shuttlePhone ?? '', notes: o.notes ?? '' })}>
-                {o.notes || o.shuttlePhone ? 'Edit Notes' : 'Add Notes'}
-              </button>
-            </div>
-          )}
-        </div>
-      </Card>
+      <HotelDetails o={o} busy={busy} save={save} />
 
       <Card
         title="Places"
@@ -1554,26 +1487,6 @@ function OvernightScreen({ id, onSignedOut }: { id: string; onSignedOut: () => v
           </Rows>
         )}
       </Card>
-
-      {o.stays.length > 0 && (
-        <Card title="Your Nights Here">
-          <Rows>
-            {o.stays.map((s) => (
-              <Row key={`${s.night}-${s.key}`} label={shortDay(s.night)} hint={`Trip ${s.code}${s.layoverMinutes ? ` · ${hm(s.layoverMinutes)} layover` : ''}`} href={tripHref(s)} />
-            ))}
-          </Rows>
-        </Card>
-      )}
-
-      {o.otherHotels.length > 0 && (
-        <Card title={`Other Hotels in ${near}`}>
-          <Rows>
-            {o.otherHotels.map((x) => (
-              <Row key={x.id} icon={icons.hotel} label={x.hotel ?? 'Hotel not listed'} hint={x.places ? `${x.places} places saved` : undefined} href={`#/flights/overnight/${x.id}`} />
-            ))}
-          </Rows>
-        </Card>
-      )}
 
       {editing && (
         <PlaceSheet
