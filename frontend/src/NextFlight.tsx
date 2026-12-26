@@ -5,18 +5,18 @@ import { shortDay } from './days'
 import { CommuteLine } from './Commute'
 import { LiveBadge, PhaseCard } from './FlightLive'
 import { askPlaneNow, friendKey, liveFlight, useLiveResume, useNow, usePlanePosition, usePullToRefresh, useSaveBriefings } from './legPhases'
-import FlightsMap, { type MapLine, type MapPin, type MapPlane, type MapReport, type Spot } from './FlightsMap'
+import FlightsMap, { type MapArea, type MapLine, type MapPin, type MapPlane, type MapReport, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { icons } from './icons'
 import { FLIGHTS_BACK, usePageTitle } from './nav'
-import { RideCard } from './AltitudeGraph'
+import { RideCard, RideKey } from './AltitudeGraph'
 import { saved, useOnline } from './offline'
 import { fieldCls, labelCls } from './pets'
 import { Field } from './PetsParts'
 import { WatchBubble } from './FlightSearch'
 import { flightCode } from './flightCode'
 import { guessPlane } from './planeGuess'
-import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, smallBtn } from './ui'
+import { BackPill, Button, Card, ErrorNotice, Loading, Page, PageHeader, Pill, Row, Rows, Section, smallBtn, smallBtnOn } from './ui'
 
 // Live flight data (Smooth Life plan 5.4, L7; DECISIONS.md 412): your next flight with its plane, the plane coming in for
 // it, the times as flown, whether the plane stays overnight (RON) with your checklist, weather and delays at both ends, and
@@ -297,6 +297,35 @@ function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFligh
   )
 }
 
+/** What the flight map shows (DECISIONS.md 473): all on until you turn one off, remembered on this phone. */
+type MapLayers = { radar: boolean; areas: boolean; reports: boolean }
+const LAYERS_KEY = 'flight-map-layers'
+function useMapLayers(): [MapLayers, (v: MapLayers) => void] {
+  const [layers, set] = useState<MapLayers>(() => {
+    try {
+      return { radar: true, areas: true, reports: true, ...(JSON.parse(localStorage.getItem(LAYERS_KEY) ?? '{}') as Partial<MapLayers>) }
+    } catch {
+      return { radar: true, areas: true, reports: true }
+    }
+  })
+  const save = (v: MapLayers) => {
+    set(v)
+    try {
+      localStorage.setItem(LAYERS_KEY, JSON.stringify(v))
+    } catch {
+      // private browsing: just for now
+    }
+  }
+  return [layers, save]
+}
+
+function LayerChip({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} className={on ? smallBtnOn : smallBtn} onClick={onClick}>
+      {label}
+    </button>
+  )
+}
 
 /**
  * A flight's page. `friend`: a friend's flight, read-only, from their own data while they share their flights
@@ -307,6 +336,7 @@ export function LegScreen({ id, onSignedOut, friend }: { id: string; onSignedOut
   // its own key, as is its plane.
   const key = friend ? friendKey(friend, id) : id
   const [brief, setBrief] = useState<Briefing | null>(() => saved.briefing(key))
+  const [layers, setLayers] = useMapLayers()
   // A flight always opens at its top (DECISIONS.md 452): the app keeps the scroll between pages, so a flight opened from
   // further down a trip would open at its map.
   useEffect(() => {
@@ -403,6 +433,8 @@ export function LegScreen({ id, onSignedOut, friend }: { id: string; onSignedOut
       : null
   if (plane && trail.length > 0 && (f.airborne || guess)) trail.push(plane.at)
   const reports: MapReport[] = (brief.weather?.reports ?? []).map((x) => ({ lat: x.lat, lon: x.lon, rating: x.rating, seenUtc: x.seenUtc }))
+  const areas: MapArea[] = (brief.weather?.areas ?? []).map((x) => ({ area: x.area, rating: x.rating }))
+  const severe = [...reports, ...areas, ...(brief.profile ? [...brief.profile.slices, ...brief.profile.bands, ...brief.profile.points] : [])].some((x) => x.rating === 'severe')
   const since = guess?.since ?? (f.estimated && pos ? Date.parse(pos.seenUtc) : null)
 
   return (
@@ -436,12 +468,30 @@ export function LegScreen({ id, onSignedOut, friend }: { id: string; onSignedOut
 
       {/* The map, out of any card: edge to edge on a phone, as wide as the cards on a bigger screen. */}
       <div className="mt-6">
-        <FlightsMap lines={lines} pins={pins} plane={plane} trail={trail} radar={live && online} reports={reports} bleed height={340} label={`Map of flight ${flightCode(l.flight, l.carrier)}, ${l.origin} to ${l.destination}`} />
+        <FlightsMap
+          lines={lines}
+          pins={pins}
+          plane={plane}
+          trail={trail}
+          radar={live && online && layers.radar}
+          reports={layers.reports ? reports : []}
+          areas={layers.areas ? areas : []}
+          bleed
+          height={340}
+          label={`Map of flight ${flightCode(l.flight, l.carrier)}, ${l.origin} to ${l.destination}`}
+        />
         {guess && (
           <p className="mt-2 px-1 text-xs text-ink-soft">
             Plane estimated since {new Date(guess.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}, from the times
           </p>
         )}
+        {/* What the map shows (DECISIONS.md 473), remembered on this phone, then the key for the map and the ride graph. */}
+        <div className="mt-3 flex flex-wrap gap-2 px-1" role="group" aria-label="Weather on the map">
+          {live && online && <LayerChip on={layers.radar} label="Radar" onClick={() => setLayers({ ...layers, radar: !layers.radar })} />}
+          <LayerChip on={layers.areas} label="Advisories" onClick={() => setLayers({ ...layers, areas: !layers.areas })} />
+          <LayerChip on={layers.reports} label="Pilot Reports" onClick={() => setLayers({ ...layers, reports: !layers.reports })} />
+        </div>
+        <RideKey live={f.along != null || trail.length > 1 || (brief.profile?.track.length ?? 0) > 1} severe={severe} />
       </div>
 
 

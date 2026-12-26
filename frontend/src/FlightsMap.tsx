@@ -119,7 +119,7 @@ function midnight(m: MapLibreMap) {
     const id = layer.id
     try {
       if (layer.type === 'raster') {
-        if (id !== 'radar') m.setLayoutProperty(id, 'visibility', 'none')
+        if (id !== 'radar' && id !== 'areas') m.setLayoutProperty(id, 'visibility', 'none')
       } else if (layer.type === 'background') set(id, 'background-color', MIDNIGHT.land)
       else if (layer.type === 'fill') {
         if (/water/.test(id)) set(id, 'fill-color', MIDNIGHT.water)
@@ -165,6 +165,60 @@ export type MapReport = { lat: number; lon: number; rating: 'smooth' | 'light' |
 const reportOpacity = (seenUtc: string | null | undefined, now: number) =>
   seenUtc ? Math.max(0.2, 1 - (0.8 * Math.max(0, (now - Date.parse(seenUtc)) / 60_000)) / 90) : 1
 const REPORT_COLOR = ['match', ['get', 'rating'], 'severe', '#9333ea', 'moderate', '#dc2626', 'light', '#f2b53a', '#23885a']
+
+/** A weather advisory on the map (DECISIONS.md 473): its corners as [lon, lat] and how rough. */
+export type MapArea = { area: [number, number][]; rating: MapReport['rating'] }
+const AREA_RANK: Record<MapReport['rating'], number> = { smooth: 0, light: 1, moderate: 2, severe: 3 }
+
+const AREA_FILL: Record<MapReport['rating'], string> = { smooth: '#23885a', light: '#f2b53a', moderate: '#dc2626', severe: '#9333ea' }
+const AREA_OPACITY = 0.22
+const mercY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360))
+
+/**
+ * Advisories the way the ride graph draws them (DECISIONS.md 473): one even see-through layer with no border. Each is
+ * painted solid onto one picture, the roughest last so it's on top, and the picture is shown see-through, so overlaps
+ * never stack into darker shapes. Null when there are none.
+ */
+function areaImage(areas: MapArea[]): { url: string; coordinates: [[number, number], [number, number], [number, number], [number, number]] } | null {
+  const shapes = areas.filter((a) => a.area.length >= 3).sort((a, b) => AREA_RANK[a.rating] - AREA_RANK[b.rating])
+  if (shapes.length === 0 || typeof document === 'undefined') return null
+  const lons = shapes.flatMap((a) => a.area.map((p) => p[0]))
+  const ys = shapes.flatMap((a) => a.area.map((p) => mercY(p[1])))
+  const [w, e, s, n] = [Math.min(...lons), Math.max(...lons), Math.min(...ys), Math.max(...ys)]
+  if (e - w < 1e-6 || n - s < 1e-6) return null
+  // About 1,500 pixels on the long side: sharp enough at any zoom a flight is looked at.
+  const scale = 1500 / Math.max(e - w, ((n - s) * 180) / Math.PI)
+  const width = Math.max(2, Math.round((e - w) * scale))
+  const height = Math.max(2, Math.round(((n - s) * 180 * scale) / Math.PI))
+  const canvas = document.createElement('canvas')
+  ;[canvas.width, canvas.height] = [width, height]
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  for (const a of shapes) {
+    ctx.fillStyle = AREA_FILL[a.rating]
+    ctx.beginPath()
+    a.area.forEach(([lon, lat], i) => {
+      const x = ((lon - w) / (e - w)) * width
+      const y = ((n - mercY(lat)) / (n - s)) * height
+      if (i === 0) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    })
+    ctx.closePath()
+    ctx.fill()
+  }
+  const lat = (y: number) => (Math.atan(Math.sinh(y)) * 180) / Math.PI
+  return { url: canvas.toDataURL(), coordinates: [[w, lat(n)], [e, lat(n)], [e, lat(s)], [w, lat(s)]] }
+}
+
+/** Puts the advisories' picture on the map under the pilot reports, or takes it off when there are none. */
+function drawAreas(m: MapLibreMap, areas: MapArea[]) {
+  if (m.getLayer('areas')) m.removeLayer('areas')
+  if (m.getSource('areas')) m.removeSource('areas')
+  const image = areaImage(areas)
+  if (!image) return
+  m.addSource('areas', { type: 'image', url: image.url, coordinates: image.coordinates })
+  m.addLayer({ id: 'areas', type: 'raster', source: 'areas', paint: { 'raster-opacity': AREA_OPACITY, 'raster-fade-duration': 0 } }, m.getLayer('reports') ? 'reports' : undefined)
+}
 
 function reportData(reports: MapReport[]) {
   return {
@@ -235,6 +289,7 @@ export default function FlightsMap({
   trail = [],
   radar = false,
   reports = [],
+  areas = [],
   bleed = false,
   flush = false,
 }: {
@@ -250,6 +305,8 @@ export default function FlightsMap({
   radar?: boolean
   /** Pilot reports, drawn as soft glows (L13). */
   reports?: MapReport[]
+  /** Weather advisories, shaded by how rough (DECISIONS.md 473). */
+  areas?: MapArea[]
   /** Out of any card and edge to edge on a phone; as wide as the cards on a wider screen (L13). */
   bleed?: boolean
   /** Inside a card, edge to edge of it: no border or rounding of its own; the card's padding is taken back around it. */
@@ -269,6 +326,8 @@ export default function FlightsMap({
   const radarOn = useRef(radar)
   const reportsKey = JSON.stringify(reports)
   const reportsDrawn = useRef(reportsKey)
+  const areasKey = JSON.stringify(areas)
+  const areasDrawn = useRef(areasKey)
   const start = useRef({ center, zoom })
 
   useEffect(() => {
@@ -277,7 +336,8 @@ export default function FlightsMap({
     trailDrawn.current = trailKey
     radarOn.current = radar
     reportsDrawn.current = reportsKey
-  }, [onPick, data, trailKey, radar, reportsKey])
+    areasDrawn.current = areasKey
+  }, [onPick, data, trailKey, radar, reportsKey, areasKey])
 
   // Make the map once; it follows the app's light or dark theme.
   useEffect(() => {
@@ -374,6 +434,7 @@ export default function FlightsMap({
           ;(created.getSource('legs') as GeoJSONSource).setData(lineData((JSON.parse(drawn.current) as { lines: MapLine[] }).lines))
           ;(created.getSource('trail') as GeoJSONSource).setData(trailData(JSON.parse(trailDrawn.current) as Spot[]))
           ;(created.getSource('reports') as GeoJSONSource).setData(reportData(JSON.parse(reportsDrawn.current) as MapReport[]))
+          drawAreas(created, JSON.parse(areasDrawn.current) as MapArea[])
           loaded = true
           setState('ready')
         })
@@ -463,6 +524,11 @@ export default function FlightsMap({
     if (!m || state !== 'ready') return
     ;(m.getSource('reports') as GeoJSONSource | undefined)?.setData(reportData(JSON.parse(reportsKey) as MapReport[]))
   }, [reportsKey, state])
+  useEffect(() => {
+    const m = map.current
+    if (!m || state !== 'ready') return
+    drawAreas(m, JSON.parse(areasKey) as MapArea[])
+  }, [areasKey, state])
   useEffect(() => {
     const m = map.current
     if (!m || state !== 'ready' || !m.getLayer('radar')) return

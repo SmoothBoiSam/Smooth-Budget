@@ -162,21 +162,32 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
           {tip.text}
         </span>
       )}
-      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-soft">
-        {(live.length > 1 || marker) && (
+    </div>
+  )
+}
+
+/**
+ * The key for the ride graph and the map together (DECISIONS.md 473), under the map: the live line, the four rides
+ * (Severe only when the flight has some), and what the dots and shading are.
+ */
+export function RideKey({ live, severe }: { live: boolean; severe: boolean }) {
+  return (
+    <div className="mt-3 px-1 text-[11px] text-ink-soft">
+      <div className="flex flex-wrap gap-x-3 gap-y-1">
+        {live && (
           <span className="flex items-center gap-1">
             <span className="inline-block h-0.5 w-4 bg-accent" /> Live
           </span>
         )}
-        {/* Severe only when the flight has some (DECISIONS.md 470). */}
         {(['smooth', 'light', 'moderate', 'severe'] as Rating[])
-          .filter((r) => r !== 'severe' || [...profile.slices, ...profile.bands, ...points].some((s) => s.rating === 'severe'))
+          .filter((r) => r !== 'severe' || severe)
           .map((r) => (
             <span key={r} className="flex items-center gap-1">
               <span className="inline-block size-2.5 rounded-full" style={{ background: RATE[r].fill }} /> {RATE[r].text}
             </span>
           ))}
       </div>
+      <p className="mt-1">Dots are pilot reports; shading is weather advisories.</p>
     </div>
   )
 }
