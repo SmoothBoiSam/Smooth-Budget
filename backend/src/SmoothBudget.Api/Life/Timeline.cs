@@ -71,17 +71,19 @@ public sealed class TripTimelineSource(AppDbContext db, SmoothBudget.Api.Flights
         var table = settings?.StationId is null ? null : await commute.TimetableAsync(ct);
         foreach (var (year, month, p) in await PairingsAsync(db, householdId, from, to, ct))
         {
-            // The commute (L10): a short block before the trip from when you leave home, and the ride home after release.
+            // The commute (L10): a short block before the trip from when you leave home, and the way home as one block from
+            // release to the train getting you home (DECISIONS.md 467).
             if (table is not null && await commute.PlanAsync(householdId, p, ct, settings, table, live: false) is { } c)
             {
                 var link = TripLink(year, month, p.Key);
                 if (c.Out is { } o && DateTime.ParseExact($"{o.Date:yyyy-MM-dd} {o.LeaveBy}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var leave)
                     items.Add(new TimelineItem("budget", $"commute:{p.Key}", "commute", "Commute", leave, p.Start, false,
                         $"Catch the {o.Train.Departs} {o.Train.Route} at {c.Station}", link, "trip"));
-                if (c.Home is { } h && DateTime.ParseExact($"{h.Date:yyyy-MM-dd} {h.Train.Departs}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var ride)
-                    items.Add(new TimelineItem("budget", $"commute-home:{p.Key}", "commute", "Commute home", ride,
+                if (c.Home is { } h && DateTime.ParseExact($"{h.Date:yyyy-MM-dd} {h.Train.Departs}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var ride
+                    && DateTime.ParseExact($"{h.Date:yyyy-MM-dd} {h.Release}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var released)
+                    items.Add(new TimelineItem("budget", $"commute-home:{p.Key}", "commute", "Commute home", released <= ride ? released : released.AddDays(-1),
                         DateTime.ParseExact($"{h.Date:yyyy-MM-dd} {h.Home}", "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) is var home && home >= ride ? home : home.AddDays(1), false,
-                        $"The {h.Train.Departs} {h.Train.Route} from {h.Train.From}, home about {h.Home}", link, "trip"));
+                        $"Released {h.Release}, the {h.Train.Departs} {h.Train.Route} from {h.Train.From}, home about {h.Home}", link, "trip"));
             }
             var legs = p.Days.Sum(d => d.Legs.Count);
             var days = p.Days.Count;
@@ -101,20 +103,15 @@ public sealed class TripTimelineSource(AppDbContext db, SmoothBudget.Api.Flights
                 items.Add(new TimelineItem("people", $"trip:{sharer.HouseholdId:N}:{p.Key}", "trip", $"{sharer.Name}’s trip", p.Start, p.End, false,
                     $"Away {days} {(days == 1 ? "day" : "days")}", $"#/friends/{sharer.FriendId}", "person", sharer.Name));
             }
-        // Personal flights (L13): each trip's chosen option (the one you got on, or the first you added), never in pay.
+        // Personal flights (L13), never in pay.
         var personal = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Date >= from.AddDays(-1) && f.Date <= to).ToListAsync(ct);
-        foreach (var trip in personal.GroupBy(f => f.TripId))
+        foreach (var f in personal)
         {
-            var chosen = trip.FirstOrDefault(f => f.Chosen) ?? trip.OrderBy(f => f.Date).ThenBy(f => f.Departure).First();
-            foreach (var f in new[] { chosen })
-            {
-                var start = f.Date.ToDateTime(f.Departure);
-                var end = f.Date.ToDateTime(f.Arrival);
-                if (end < start) end = end.AddDays(1);
-                var standby = trip.Count() > 1 ? $" · standby, {trip.Count()} options" : "";
-                items.Add(new TimelineItem("flights", $"personal:{f.Id:N}", "flight", $"Flight {f.Ident}", start, end, false,
-                    $"{f.Origin} → {f.Destination}, your own flight{standby}", "#/flights/trips", "trip"));
-            }
+            var start = f.Date.ToDateTime(f.Departure);
+            var end = f.Date.ToDateTime(f.Arrival);
+            if (end < start) end = end.AddDays(1);
+            items.Add(new TimelineItem("flights", $"personal:{f.Id:N}", "flight", $"Flight {f.Ident}", start, end, false,
+                $"{f.Origin} → {f.Destination}, your own flight", "#/flights/trips", "trip"));
         }
         return items;
     }

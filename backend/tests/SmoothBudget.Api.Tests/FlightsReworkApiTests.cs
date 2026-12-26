@@ -368,7 +368,7 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
     public async Task Your_own_flight_has_a_now_card_from_3_hours_before_it_leaves_to_6_hours_after_it_lands()
     {
         var c = await UserAsync();
-        await c.PostAsJsonAsync("/api/flights/personal", new PersonalFlightRequest(new DateOnly(2027, 2, 20), "UA1234", "DEN", "LAX", "08:00", "09:45", null, null), Json);
+        await c.PostAsJsonAsync("/api/flights/personal", new PersonalFlightRequest(new DateOnly(2027, 2, 20), "UA1234", "DEN", "LAX", "08:00", "09:45", null), Json);
         async Task<NowCardsDto> CardsAsync()
         {
             await c.GetAsync("/api/flights/next"); // the flight's live row
@@ -389,33 +389,29 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
-    public async Task Personal_flights_have_standby_options_show_in_days_and_stay_out_of_pay()
+    public async Task Personal_flights_open_their_flight_page_show_in_days_and_stay_out_of_pay()
     {
         var c = await UserAsync();
-        var bad = await c.PostAsJsonAsync("/api/flights/personal", new PersonalFlightRequest(new DateOnly(2027, 2, 20), "1234", "DEN", "LAX", "08:00", "09:45", null, null), Json);
+        var bad = await c.PostAsJsonAsync("/api/flights/personal", new PersonalFlightRequest(new DateOnly(2027, 2, 20), "1234", "DEN", "LAX", "08:00", "09:45", null), Json);
         Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
         var first = (await (await c.PostAsJsonAsync("/api/flights/personal",
-            new PersonalFlightRequest(new DateOnly(2027, 2, 20), "ua 1234", "den", "lax", "08:00", "09:45", null, "Non-rev"), Json)).Content.ReadFromJsonAsync<PersonalFlightDto>(Json))!;
-        Assert.Equal(("UA1234", "DEN", "LAX", true), (first.Ident, first.Origin, first.Destination, first.Chosen));
-        var second = (await (await c.PostAsJsonAsync("/api/flights/personal",
-            new PersonalFlightRequest(new DateOnly(2027, 2, 20), "UA1500", "DEN", "LAX", "11:00", "12:45", first.TripId, null), Json)).Content.ReadFromJsonAsync<PersonalFlightDto>(Json))!;
-        Assert.False(second.Chosen);
+            new PersonalFlightRequest(new DateOnly(2027, 2, 20), "ua 1234", "den", "lax", "08:00", "09:45", "Non-rev"), Json)).Content.ReadFromJsonAsync<PersonalFlightDto>(Json))!;
+        Assert.Equal(("UA1234", "DEN", "LAX"), (first.Ident, first.Origin, first.Destination));
+        // Far ahead of the days it's watched, it still has its flight page.
+        var page = (await c.GetFromJsonAsync<NextFlightDto>($"/api/flights/legs/{first.LegId}", Json))!;
+        Assert.Equal(("UA1234", true, false), (page.Leg!.Flight, page.Leg.Personal, page.Leg.Deadhead)); // a passenger, not a deadhead
+        Assert.Equal(first.LegId, Assert.Single((await c.GetFromJsonAsync<List<PersonalFlightDto>>("/api/flights/personal", Json))!).LegId);
 
-        // Bumped from the first: you got on the second.
-        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsync($"/api/flights/personal/{second.Id}/chosen", null)).StatusCode);
-        var trip = Assert.Single((await c.GetFromJsonAsync<List<PersonalTripDto>>("/api/flights/personal", Json))!);
-        Assert.Equal([false, true], trip.Options.Select(o => o.Chosen));
-
-        // Days shows the one you got on; your pay doesn't change.
-        var days = await c.GetStringAsync("/api/timeline?from=2027-02-19&to=2027-02-21");
-        Assert.Contains("Flight UA1500", days);
-        Assert.DoesNotContain("Flight UA1234", days);
+        // Days shows it; your pay doesn't change.
+        Assert.Contains("Flight UA1234", await c.GetStringAsync("/api/timeline?from=2027-02-19&to=2027-02-21"));
         var pay = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString("T1002 02/14")}", Json))!.Pay;
         Assert.False(pay!.Live);
 
-        // Removing the one you got on makes the other the trip's flight.
-        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/flights/personal/{second.Id}")).StatusCode);
-        Assert.True(Assert.Single(Assert.Single((await c.GetFromJsonAsync<List<PersonalTripDto>>("/api/flights/personal", Json))!).Options).Chosen);
+        // Removed from its flight page: gone from your flights, its page with it.
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/flights/legs/{first.LegId}/watch", new WatchRequest("remove"), Json)).StatusCode);
+        Assert.Empty((await c.GetFromJsonAsync<List<PersonalFlightDto>>("/api/flights/personal", Json))!);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/flights/legs/{first.LegId}")).StatusCode);
+        Assert.DoesNotContain("Flight UA1234", await c.GetStringAsync("/api/timeline?from=2027-02-19&to=2027-02-21"));
     }
 
     [Fact]
@@ -467,14 +463,5 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Null(HotelLookupClient.SearchName("  "));
         var tags = new Dictionary<string, string> { ["swimming_pool"] = "indoor", ["breakfast"] = "yes", ["fitness_centre"] = "no", ["airport_shuttle"] = "free" };
         Assert.Equal(["pool", "breakfast", "shuttle"], HotelLookupClient.Amenities(tags));
-    }
-
-    [Fact]
-    public void Boarding_is_the_carriers_then_yours()
-    {
-        var mine = new SmoothBudget.Api.Data.FlightSettings { HouseholdId = Guid.NewGuid(), BoardingMinutes = 35, TaxiOutMinutes = 12 };
-        Assert.Equal((25, 12), (FlightBriefingService.TimingFor(mine, "UA").Boarding, FlightBriefingService.TimingFor(mine, "UA").TaxiOut));
-        Assert.Equal(35, FlightBriefingService.TimingFor(mine, "DL").Boarding);
-        Assert.Equal(30, FlightBriefingService.TimingFor(null, "AA").Boarding);
     }
 }

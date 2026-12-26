@@ -102,8 +102,6 @@ public static class FlightsEndpoints
                 (_, { } problem) => Results.ValidationProblem(new Dictionary<string, string[]> { ["flight"] = [problem] }),
                 _ => Results.NotFound(),
             });
-        g.MapPut("/personal/{id:guid}/chosen", async (Guid id, HttpContext ctx, PersonalFlightsService p, CancellationToken ct) =>
-            await p.ChooseAsync(ctx.User.HouseholdId(), id, ct) ? Results.NoContent() : Results.NotFound());
         g.MapDelete("/personal/{id:guid}", async (Guid id, HttpContext ctx, PersonalFlightsService p, CancellationToken ct) =>
             await p.DeleteAsync(ctx.User.HouseholdId(), id, ct) ? Results.NoContent() : Results.NotFound());
         g.MapPut("/van", async (VanRequest req, HttpContext ctx, FlightsService f, CancellationToken ct) =>

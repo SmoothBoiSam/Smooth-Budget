@@ -24,8 +24,8 @@ const MIN = 60_000
 const pad = (n: number) => String(n).padStart(2, '0')
 const hm = (m: number) => `${Math.floor(m / 60)}:${pad(Math.abs(m % 60))}`
 const spotOf = (a: { lat: number | null; lon: number | null } | null): Spot | null => (a && a.lat != null && a.lon != null ? { lat: a.lat, lon: a.lon } : null)
-/** Boarding by carrier when nothing is saved yet: United Express boards 25 minutes out (L13). */
-const FALLBACK: Timing = { boarding: 25, taxiOut: 15, climb: 20, descent: 25, taxiIn: 8 }
+/** Until the briefing is in: a regional jet's usual taxi, climb and descent (DECISIONS.md 471). */
+const FALLBACK: Timing = { taxiOut: 15, climb: 12, descent: 16, taxiIn: 8 }
 /** "Dec 20" */
 const monthDay = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 /** "Dec 20 - Dec 24", or one day. */
@@ -269,7 +269,8 @@ function TripLine({ steps }: { steps: TripStep[] }) {
   const share = steps.length > 1 ? current / (steps.length - 1) : 0
   return (
     <div className="relative mt-4 h-8" role="img" aria-label={`Trip progress: ${steps[current]?.label ?? ''}`}>
-      <span aria-hidden className="absolute inset-x-2 top-1/2 border-t-2 border-dotted border-ink/25" />
+      {/* Dotted only past where you are, so none shows through the green. */}
+      <span aria-hidden className="absolute right-2 top-1/2 -translate-y-px border-t-2 border-dotted border-ink/25" style={{ left: `calc(0.5rem + (100% - 1rem) * ${share})` }} />
       <span aria-hidden className="absolute left-2 top-1/2 h-0.5 -translate-y-px bg-good" style={{ width: `calc((100% - 1rem) * ${share})` }} />
       <span className="absolute inset-x-0 top-0 flex h-8 items-center justify-between">
         {steps.map((x, i) => (
@@ -311,8 +312,8 @@ function useBriefing(id: string, friend?: string) {
   return b
 }
 
-const RIDE_FILL: Record<string, string> = { smooth: 'var(--color-good)', light: 'var(--color-gold)', moderate: 'var(--color-danger)' }
-const RIDE_NAME: Record<string, string> = { smooth: 'Smooth', light: 'Light', moderate: 'Moderate' }
+const RIDE_FILL: Record<string, string> = { smooth: 'var(--color-good)', light: 'var(--color-gold)', moderate: 'var(--color-danger)', severe: 'var(--color-severe)' }
+const RIDE_NAME: Record<string, string> = { smooth: 'Smooth', light: 'Light', moderate: 'Moderate', severe: 'Severe' }
 
 /**
  * The ride, small (DECISIONS.md 465): the flight as a dotted line from takeoff to landing, no altitude; pilot reports as
@@ -326,11 +327,17 @@ function MiniRide({ profile, from, to, along, done, estimated, now }: { profile:
   const x = (a: number) => P + Math.max(0, Math.min(1, a)) * (W - 2 * P)
   const y = 14
   const flown = done ? 1 : along
+  // The ride where the plane is now (DECISIONS.md 469, 470): the server's, from its position and altitude, or else the
+  // slice nearest it; none while it isn't flying.
+  const here =
+    along == null || done
+      ? null
+      : (profile.now ?? profile.slices.reduce<RideProfile['slices'][number] | null>((best, s) => (!best || Math.abs(s.along - along) < Math.abs(best.along - along) ? s : best), null))
   return (
     <div className="mt-4 border-t border-ink/10 pt-3">
       <p className="flex items-baseline justify-between text-[11px] font-semibold text-ink-soft">
         <span>Ride</span>
-        <span style={{ color: RIDE_FILL[profile.rating] }}>{RIDE_NAME[profile.rating] ?? profile.rating}</span>
+        {here && <span style={{ color: RIDE_FILL[here.rating] }}>{RIDE_NAME[here.rating] ?? here.rating} now</span>}
       </p>
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-1 w-full" role="img" aria-label={`Ride: ${profile.why}`}>
         {profile.bands.map((b, i) => (
@@ -383,7 +390,7 @@ function MiniAircraft({ l }: { l: LegLive }) {
 }
 
 function MiniPhase({ f, now, cancelled }: { f: LiveFlight; now: number; cancelled: boolean }) {
-  const title = cancelled ? 'Cancelled' : f.step === 'before' ? 'Before boarding' : f.step === 'done' ? 'At the gate' : STEP[f.step].title
+  const title = cancelled ? 'Cancelled' : f.step === 'before' ? 'Before departure' : f.step === 'done' ? 'At the gate' : STEP[f.step].title
   return (
     <div className="mt-4 flex items-start justify-between gap-4 border-t border-ink/10 pt-3">
       <span className="min-w-0">

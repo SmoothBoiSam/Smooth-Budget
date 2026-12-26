@@ -107,14 +107,16 @@ export function FlightSearchScreen() {
 
 /**
  * The bubble at the top right of a flight you found by search (DECISIONS.md 455): + to add it to your flights or track it;
- * once you have, × to take it out or stop tracking.
+ * once you have, × to take it out or stop tracking. A personal flight you added by hand has the × too (DECISIONS.md 467),
+ * and its page goes with it, back to My Flights.
  */
 export function WatchBubble({ leg, onChanged }: { leg: LegLive; onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!leg.watch) return null
+  if (!leg.watch && !leg.personal) return null
   const plus = leg.watch === 'search'
+  const byHand = !leg.watch
 
   async function act(action: 'add' | 'remove' | 'track' | 'untrack') {
     setBusy(true)
@@ -122,7 +124,8 @@ export function WatchBubble({ leg, onChanged }: { leg: LegLive; onChanged: () =>
     try {
       await flightsApi.watchFlight(leg.id, action)
       setOpen(false)
-      onChanged()
+      if (byHand) window.location.hash = '#/flights/trips'
+      else onChanged()
     } catch (e) {
       setError(message(e))
     } finally {

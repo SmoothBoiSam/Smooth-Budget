@@ -4,15 +4,16 @@ import { useEffect, useState } from 'react'
 import { flightsApi, type LegLive, type NextFlight, type PlanePosition, type Timing } from './api'
 import { saved } from './offline'
 
-export type PhaseId = 'boarding' | 'doors' | 'taxiOut' | 'climb' | 'cruise' | 'descent' | 'taxiIn'
+export type PhaseId = 'taxiOut' | 'climb' | 'cruise' | 'descent' | 'taxiIn'
 export type Phase = { id: PhaseId; title: string; start: number; end: number }
 
 const MIN = 60_000
 const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null)
 
 /**
- * The flight's phases, in order. With live data they follow the real out and off times and the expected landing; without,
- * they run from the schedule. Only live data moves them (L13): there's nothing to tap.
+ * The flight's phases, in order, from departure (DECISIONS.md 471: no boarding, which no data can tell). With live data
+ * they follow the real out and off times and the expected landing; without, they run from the schedule and the leg's own
+ * times (taxi, climb and descent worked out on the server). Only live data moves them (L13): there's nothing to tap.
  */
 export function phasesOf(l: LegLive, t: Timing): Phase[] {
   const x = l.times
@@ -31,8 +32,6 @@ export function phasesOf(l: LegLive, t: Timing): Phase[] {
   const climbEnd = Math.min(off + t.climb * MIN, on)
   const descentStart = Math.max(climbEnd, on - t.descent * MIN)
   return [
-    { id: 'boarding', title: 'Boarding', start: out - t.boarding * MIN, end: out - 5 * MIN },
-    { id: 'doors', title: 'Doors closed', start: out - 5 * MIN, end: out },
     { id: 'taxiOut', title: 'Taxi out', start: out, end: Math.max(out, off) },
     { id: 'climb', title: 'Takeoff and climb', start: off, end: climbEnd },
     { id: 'cruise', title: 'Cruise', start: climbEnd, end: descentStart },
@@ -41,7 +40,7 @@ export function phasesOf(l: LegLive, t: Timing): Phase[] {
   ]
 }
 
-/** The phase now, or "before" boarding, or "done" at the gate. */
+/** The phase now, or "before" departure, or "done" at the gate. */
 export function phaseNow(phases: Phase[], now: number): Phase | 'before' | 'done' {
   if (now < phases[0].start) return 'before'
   const p = phases.find((x) => now >= x.start && now < x.end)
@@ -89,13 +88,11 @@ export function useSaveBriefings(next: NextFlight | null) {
 // ---------------------------------------------------------------- the live flight, one picture (L13, DECISIONS.md 440)
 
 /**
- * The flight's steps, from boarding to the gate: the eight flight attendants use in the air, with boarding and doors
- * before. Each also names the timer phase it falls in.
+ * The flight's steps, from departure to the gate: taxi out, the eight flight attendants use in the air, and taxi in. Each
+ * also names the timer phase it falls in.
  */
-export type StepId = 'boarding' | 'doors' | 'taxiOut' | 'takeoff' | 'climbLow' | 'climbHigh' | 'cruise' | 'descent' | 'landing' | 'taxiIn'
+export type StepId = 'taxiOut' | 'takeoff' | 'climbLow' | 'climbHigh' | 'cruise' | 'descent' | 'landing' | 'taxiIn'
 export const STEP: Record<StepId, { title: string; phase: PhaseId }> = {
-  boarding: { title: 'Boarding', phase: 'boarding' },
-  doors: { title: 'Doors closed', phase: 'doors' },
   taxiOut: { title: 'Taxi out', phase: 'taxiOut' },
   takeoff: { title: 'Takeoff', phase: 'climb' },
   climbLow: { title: 'Climb out · below 10,000', phase: 'climb' },
@@ -107,7 +104,7 @@ export const STEP: Record<StepId, { title: string; phase: PhaseId }> = {
 }
 
 export type LiveFlight = {
-  /** Where the flight is now; before boarding, or done at the gate. */
+  /** Where the flight is now; before departure, or done at the gate. */
   step: StepId | 'before' | 'done'
   /** The next step and about when it starts, from the live altitude and climb when there are some, else the timers. */
   next: { title: string; at: number } | null
@@ -171,9 +168,7 @@ export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now
     else if (now < descentAt) step = 'cruise'
     else step = now >= on - 4 * MIN ? 'landing' : 'descent'
   } else if (phase === 'out' || (now >= P('taxiOut').start && now < off)) step = 'taxiOut'
-  else if (now >= P('doors').start && now < P('doors').end) step = 'doors'
-  else if (now >= P('boarding').start && now < P('boarding').end) step = 'boarding'
-  else if (now < P('boarding').start) step = 'before'
+  else if (now < P('taxiOut').start) step = 'before'
   else step = now >= gate ? 'done' : 'taxiOut'
 
   const after = (ms: number) => Math.max(now, ms)
@@ -181,11 +176,7 @@ export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now
   const nextOf = (): LiveFlight['next'] => {
     switch (step) {
       case 'before':
-        return { title: 'Boarding', at: P('boarding').start }
-      case 'boarding':
-        return { title: 'Doors closed', at: P('doors').start }
-      case 'doors':
-        return { title: 'Taxi out', at: P('taxiOut').start }
+        return { title: 'Departure', at: P('taxiOut').start }
       case 'taxiOut':
         return { title: 'Takeoff', at: after(off) }
       case 'takeoff':

@@ -559,7 +559,8 @@ function Gauge({ s, shown }: { s: HomeSummary; shown: ReturnType<typeof useShown
         >
           {formatCents(shown.left)}
         </p>
-        <p className="mt-0.5 text-xs text-ink-faint">
+        {/* Narrower than the amount, wrapping to two even lines: low in the ring, the inside is narrower (DECISIONS.md 472). */}
+        <p className="mx-auto mt-0.5 max-w-[62%] text-xs leading-tight text-balance text-ink-faint">
           {/* "until payday" (DECISIONS.md 424); money landing sooner says what it's waiting for: "until your paycheck lands",
               "until Jordan sends $800.00", "until Bonus lands Nov 20" (DECISIONS.md 457). */}
           {s.safeToSpend
@@ -650,9 +651,10 @@ function Summary({ summary: s, footer }: { summary: HomeSummary; footer: ReactNo
         {/* The next payday and about what it brings home (DECISIONS.md 424), in place of the level's name. */}
         {s.nextPayday && (
           <div className="mt-4 text-center">
-            <a href="#/income" className="inline-block rounded-2xl bg-ink/[0.06] px-4 py-1.5 text-xs font-semibold text-ink-soft">
-              <span className="block">Next Payday {formatDay(s.nextPayday.payDate)}</span>
-              {s.nextPayday.hasSchedule && <span className="block tabular-nums">{formatCents(s.nextPayday.netCents)}</span>}
+            {/* One line (DECISIONS.md 472): "Next Payday Jan 7 · $2,128.13". */}
+            <a href="#/income" className="inline-block rounded-full bg-ink/[0.06] px-4 py-1.5 text-xs font-semibold whitespace-nowrap text-ink-soft">
+              Next Payday {formatDay(s.nextPayday.payDate)}
+              {s.nextPayday.hasSchedule && <span className="tabular-nums"> · {formatCents(s.nextPayday.netCents)}</span>}
             </a>
           </div>
         )}
@@ -677,8 +679,8 @@ function Summary({ summary: s, footer }: { summary: HomeSummary; footer: ReactNo
 }
 
 /**
- * The Month overview card (DECISIONS.md 286), at the top of Breakdown since 408: the month's math, the bank check when
- * the budget couldn't fit the accounts, and the next payday.
+ * The Month overview card (DECISIONS.md 286), at the top of Breakdown since 408: the month's math, and the bank check when
+ * the budget couldn't fit the accounts. The next payday line is gone (DECISIONS.md 467): Home's bubble has it.
  */
 export function MonthOverviewCard({ s }: { s: HomeSummary }) {
   return (
@@ -692,20 +694,6 @@ export function MonthOverviewCard({ s }: { s: HomeSummary }) {
               <CashCheckRow cash={s.cash} shortCents={s.cashShortCents} pickUp={s.pickUp ?? null} />
             </Rows>
           </div>
-        )}
-        {s.nextPayday && (
-          <a href="#/income" className="mt-3 flex items-baseline justify-between gap-3 border-t border-ink/10 pt-3 text-xs text-ink-faint">
-            <span>
-              Payday {formatDay(s.nextPayday.payDate)}
-              {s.nextPayday.hasSchedule
-                ? s.nextPayday.lowNetCents === s.nextPayday.highNetCents
-                  ? ''
-                  : ` · ${formatCents(s.nextPayday.lowNetCents)}–${formatCents(s.nextPayday.highNetCents)}`
-                : ' · import your schedule to forecast it'}
-              {s.nextPayday.hasSchedule && s.nextPayday.lowConfidence ? ' · rough guess' : ''}
-            </span>
-            {s.nextPayday.hasSchedule && <span className="shrink-0 tabular-nums">≈ {formatCents(s.nextPayday.netCents)}</span>}
-          </a>
         )}
         </div>
       </Section>

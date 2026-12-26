@@ -606,11 +606,12 @@ function LegRow({ leg, next, after = false, done = false, wait = false }: { leg:
  * An overnight in its own card (L13, DECISIONS.md 441): the city, the hotel and how long, the van once you've typed it,
  * and, for a 24+ hour overnight, the report it runs to.
  */
-function OvernightCard({ night, until }: { night: OvernightRef; until: TripDay | null }) {
+/** The night's card; its step on the progress rail sits on the card itself, so the bed lines up with its middle. */
+function OvernightCard({ night, until, done }: { night: OvernightRef; until: TripDay | null; done: boolean }) {
   const long = until && night.night && until.date > addDays(night.night, 1)
   return (
     <Card title={`Overnight · ${night.city ? `${night.city} (${night.airport})` : night.airport}`}>
-      <a href={`#/flights/overnight/${night.id}`} className="flex items-start gap-3 p-5">
+      <a href={`#/flights/overnight/${night.id}`} className="flex items-start gap-3 p-5" {...step(done, false, 'overnight')}>
         <span className="w-7 shrink-0">{icons.hotel}</span>
         <span className="min-w-0 flex-1">
           <span className="block font-semibold">{night.hotel ?? 'Hotel not listed yet'}</span>
@@ -769,9 +770,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
               </Foldable>
               {d.overnight && (
                 <Foldable done={nightDone} title={`Overnight · ${d.overnight.city ?? d.overnight.airport}`} kind="overnight">
-                  <div {...step(nightDone, false, 'overnight')}>
-                    <OvernightCard night={d.overnight} until={until} />
-                  </div>
+                  <OvernightCard night={d.overnight} until={until} done={nightDone} />
                 </Foldable>
               )}
             </Fragment>

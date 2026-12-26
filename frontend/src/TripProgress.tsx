@@ -17,21 +17,21 @@ export function Foldable({ done, title, kind = 'flight', children }: { done: boo
   const [open, setOpen] = useState(false)
   if (!done) return <>{children}</>
   return (
-    // Folded, it's a thin line; open, its title is the section's (the section doesn't repeat it). Folded lines sit close
-    // to each other, but keep the full gap under a section that's open.
-    <div className={open ? 'mt-8' : 'fold-shut mt-8 first:mt-1 [.fold-shut+&]:mt-1'}>
+    // Folded or open, it's spaced like any section (DECISIONS.md 468): the same gap above, the divider, its title. Open, the
+    // title is the section's (the section doesn't repeat it).
+    <div className="mt-8">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className={`sec flex w-full items-center gap-1 px-1 text-left font-bold opacity-50 ${open ? 'text-base' : 'pt-2! pb-1 text-sm'}`}
+        className="sec flex w-full items-center gap-1 px-1 text-left text-base font-bold opacity-50"
         {...(open ? {} : step(true, false, kind))}
       >
         <Caret open={open} />
         <span className="min-w-0 flex-1 truncate">{title}</span>
       </button>
       {open && (
-        <div className="mt-3 opacity-50">
+        <div className="mt-2 opacity-50">
           <TitleShown.Provider value>{children}</TitleShown.Provider>
         </div>
       )}
@@ -77,12 +77,14 @@ export function TripRail({ children, now }: { children: ReactNode; now: number }
   const last = spots[spots.length - 1]?.y ?? 0
   const at = current >= 0 ? spots[current].y : first
   return (
-    <div ref={box} className="relative pr-9">
+    // The rail's column is wide enough that the step you're on (the larger icon) keeps a clear gap from the content.
+    <div ref={box} className="relative pr-12">
       {children}
       {spots.length > 1 && (
         <>
           <svg aria-hidden className="pointer-events-none absolute top-0 right-0 h-full w-8 overflow-visible">
-            <line x1={16} x2={16} y1={first} y2={last} className="stroke-ink-faint" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" />
+            {/* Dotted only past where you are, so none shows through the green. */}
+            <line x1={16} x2={16} y1={at} y2={last} className="stroke-ink-faint" strokeWidth={2} strokeDasharray="2 5" strokeLinecap="round" />
             <line x1={16} x2={16} y1={first} y2={at} className="stroke-good" strokeWidth={2.5} strokeLinecap="round" />
           </svg>
           {spots.map((s, k) => (

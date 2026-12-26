@@ -52,7 +52,7 @@ export function PhaseCard({
   if (leg.cancelled) return null
   const f = liveFlight(leg, timing, pos, now, cruiseFeet, assume)
   const cur = f.step
-  const title = cur === 'before' ? 'Before boarding' : cur === 'done' ? 'At the gate' : STEP[cur].title
+  const title = cur === 'before' ? 'Before departure' : cur === 'done' ? 'At the gate' : STEP[cur].title
   return (
     <Section title="Flight Phase">
       <div className="flex items-start justify-between gap-4">
@@ -67,6 +67,8 @@ export function PhaseCard({
           </span>
         )}
       </div>
+      {/* Until takeoff, where the taxi, climb and descent times come from (DECISIONS.md 471). */}
+      {timing.why && (cur === 'before' || cur === 'taxiOut') && <p className="mt-2 text-xs text-ink-soft">{timing.why}</p>}
     </Section>
   )
 }
@@ -74,8 +76,8 @@ export function PhaseCard({
 // ---------------------------------------------------------------- settings
 
 /**
- * Flights settings (L8, DECISIONS.md 443): the phase timers, and the flight numbers you fly for another carrier. Every flight
- * is United Express otherwise; the carrier sets boarding, and the airline code in the flight page's title.
+ * Flights settings (L8, DECISIONS.md 443, 471): taxi times for when no data says, and the flight numbers you fly for another
+ * carrier. Every flight is United Express otherwise; the carrier sets the airline code in the flight page's title.
  */
 export function PhaseSettingsCard({ onError }: { onError: (e: unknown) => void }) {
   const [s, setS] = useState<PhaseSettings | null>(null)
@@ -117,29 +119,30 @@ export function PhaseSettingsCard({ onError }: { onError: (e: unknown) => void }
   }
 
   if (!s || !t) return problem ? <ErrorNotice message={problem} /> : <Loading label="Loading phase settings" />
-  const num = (key: keyof Timing, label: string) => (
+  const num = (key: 'taxiOut' | 'taxiIn', label: string) => (
     <Field label={label}>
       <input className={fieldCls} type="number" inputMode="numeric" min={0} max={120} value={t[key]} onChange={(e) => setT({ ...t, [key]: Math.max(0, Math.min(120, Number(e.target.value) || 0)) })} />
     </Field>
   )
   return (
     <section className="neu mt-6 rounded-3xl p-5">
-      <h2 className="text-base font-bold">Phase Timers</h2>
+      <h2 className="text-base font-bold">Taxi Times</h2>
+      <p className="mt-1 text-xs text-ink-soft">
+        Used only for an airport with no data: each flight's taxi times come from your flights there or the airport's usual for the time of day, and climb and
+        descent from the altitude.
+      </p>
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault()
-          void run(() => flightsApi.savePhaseSettings(t), 'Saved')
+          void run(() => flightsApi.savePhaseSettings({ taxiOut: t.taxiOut, taxiIn: t.taxiIn }), 'Saved')
         }}
       >
         <div className="mt-2 grid grid-cols-2 gap-x-3">
-          {num('boarding', 'Boarding starts (min before)')}
           {num('taxiOut', 'Taxi out (min)')}
-          {num('climb', 'Climb (min)')}
-          {num('descent', 'Descent (min)')}
           {num('taxiIn', 'Taxi in (min)')}
         </div>
         <Button type="submit" disabled={busy} className="mt-4 w-full">
-          {busy ? 'Saving…' : 'Save Timers'}
+          {busy ? 'Saving…' : 'Save Taxi Times'}
         </Button>
       </form>
 

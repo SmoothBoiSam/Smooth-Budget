@@ -90,17 +90,20 @@ public sealed partial class FlightSearchService(AppDbContext db, TimeProvider cl
                 break;
             case ("add", "search" or "track"):
                 // A personal flight now (DECISIONS.md 433): in your flights and your flight stats, never in pay.
+                var pid = Guid.NewGuid();
                 db.PersonalFlights.Add(new PersonalFlight
                 {
-                    Id = Guid.NewGuid(), HouseholdId = householdId, TripId = Guid.NewGuid(), Date = w.Date, Ident = w.Flight, Origin = w.Origin,
+                    Id = pid, HouseholdId = householdId, TripId = pid, Date = w.Date, Ident = w.Flight, Origin = w.Origin,
                     Destination = w.Destination, Departure = w.Departure, Arrival = w.Arrival, Chosen = true, CreatedUtc = now,
                 });
                 (w.Watch, w.Personal, w.Seq) = ("added", true, 100);
                 break;
-            case ("remove", "added"):
+            // Yours: taken out. One added from search stays as a flight you looked up; one added by hand goes with its page.
+            case ("remove", "added" or null) when w.Personal:
                 db.PersonalFlights.RemoveRange(await db.PersonalFlights
                     .Where(f => f.HouseholdId == householdId && f.Date == w.Date && f.Ident == w.Flight && f.Origin == w.Origin).ToListAsync(ct));
-                (w.Watch, w.Personal, w.SearchedUtc) = ("search", false, now);
+                if (w.Watch is null) db.LegWatches.Remove(w);
+                else (w.Watch, w.Personal, w.SearchedUtc) = ("search", false, now);
                 break;
             default:
                 return (true, "That can't be done to this flight.");

@@ -84,6 +84,9 @@ public class TestApp : WebApplicationFactory<Program>
             // Never OpenStreetMap from tests (L13): the hotel lookup is off.
             services.RemoveAll<SmoothBudget.Api.Flights.HotelLookupOptions>();
             services.AddSingleton(new SmoothBudget.Api.Flights.HotelLookupOptions { Enabled = false });
+            // Never NOAA's turbulence grid from tests (DECISIONS.md 470): the estimate goes without it.
+            services.RemoveAll<SmoothBudget.Api.Flights.TurbulenceGridOptions>();
+            services.AddSingleton(new SmoothBudget.Api.Flights.TurbulenceGridOptions { Enabled = false });
             services.RemoveAll<SmoothBudget.Api.Flights.AircraftRegistryOptions>();
             services.AddSingleton(new SmoothBudget.Api.Flights.AircraftRegistryOptions { Enabled = false });
 

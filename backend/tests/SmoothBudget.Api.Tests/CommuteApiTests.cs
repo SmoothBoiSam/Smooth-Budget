@@ -117,11 +117,12 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal("11:13", home.LeaveBy);
         Assert.Equal("11:23", home.Commute!.Out!.Train.Departs);
 
-        // Days: a short Commute block before the trip, and the ride home after it.
+        // Days: a short Commute block before the trip, and one block home from release to the train getting you there.
         var items = (await c.GetFromJsonAsync<TimelinePage>("/api/timeline?from=2027-02-04&to=2027-02-07", Json))!.Items.Where(i => i.Kind == "commute").ToList();
-        Assert.Equal([("Commute", "2027-02-04 11:13", "2027-02-04 12:15"), ("Commute home", "2027-02-07 13:00", "2027-02-07 13:30")],
+        Assert.Equal([("Commute", "2027-02-04 11:13", "2027-02-04 12:15"), ("Commute home", "2027-02-07 12:06", "2027-02-07 13:30")],
             items.Select(i => (i.Title, i.Start.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), i.End!.Value.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture))));
         Assert.Equal("Catch the 11:23 A Line at Bravo Station", items[0].Detail);
+        Assert.Equal("Released 12:06, the 13:00 A Line from Airport Station, home about 13:30", items[1].Detail);
         Assert.Contains("T1001", Uri.UnescapeDataString(items[0].Link));
     }
 

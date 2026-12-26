@@ -31,9 +31,9 @@ public class FlightLiveTests
     [InlineData("NEG", "smooth")]
     [InlineData("SMTH-LGT", "light")]
     [InlineData("LGT", "light")]
-    [InlineData("LGT-MOD", "moderate")]
+    [InlineData("LGT-MOD", "light")]
     [InlineData("MOD", "moderate")]
-    [InlineData("SEV", "moderate")]
+    [InlineData("SEV", "severe")]
     [InlineData("", null)]
     public void Ride_reports_are_rated(string intensity, string? rating) => Assert.Equal(rating, FlightWeather.Rate(intensity));
 

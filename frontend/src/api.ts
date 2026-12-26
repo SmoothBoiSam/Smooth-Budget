@@ -2310,7 +2310,7 @@ export type LegLive = {
 }
 export type TimeKind = 'actual' | 'expected' | 'posted'
 export type LegTimes = { out: string; outKind: TimeKind; off: string | null; offKind: TimeKind | null; on: string | null; onKind: TimeKind | null; in: string; inKind: TimeKind }
-export type Rating = 'smooth' | 'light' | 'moderate'
+export type Rating = 'smooth' | 'light' | 'moderate' | 'severe'
 export type AirportWeather = {
   airport: string
   now: string | null
@@ -2326,7 +2326,8 @@ export type AirportWeather = {
 export type WeatherAreaInfo = { id: string; kind: string; hazard: string; rating: Rating; levels: string | null; untilUtc: string | null; text: string; area: [number, number][]; onRoute: boolean }
 export type RideReport = { lat: number; lon: number; rating: Rating; level: string | null; aircraft: string | null; seenUtc: string; raw: string; onRoute: boolean }
 export type LegWeather = { airports: AirportWeather[]; turbulence: Rating; summary: string; areas: WeatherAreaInfo[]; reports: RideReport[]; fetchedUtc: string }
-export type Timing = { boarding: number; taxiOut: number; climb: number; descent: number; taxiIn: number }
+/** A leg's taxi, climb and descent minutes (DECISIONS.md 471), and where they come from in a sentence. */
+export type Timing = { taxiOut: number; climb: number; descent: number; taxiIn: number; why?: string | null }
 /**
  * The altitude graph (L13): the planned profile with the ride at each slice, turbulence areas and pilot reports at their
  * levels along the route (along is 0 at takeoff, 1 at landing), the ride estimate and what it's from, and the live line.
@@ -2334,7 +2335,8 @@ export type Timing = { boarding: number; taxiOut: number; climb: number; descent
 export type RideProfile = {
   cruiseFeet: number
   cruiseFiled: boolean
-  slices: { along: number; feet: number; rating: Rating }[]
+  /** edr: the estimated turbulence there (DECISIONS.md 470). */
+  slices: { along: number; feet: number; rating: Rating; edr?: number }[]
   bands: { from: number; to: number; lowFeet: number; highFeet: number; rating: Rating; text: string }[]
   points: { along: number; feet: number; rating: Rating; text: string; seenUtc?: string | null }[]
   rating: Rating
@@ -2342,6 +2344,8 @@ export type RideProfile = {
   offUtc: string
   onUtc: string
   track: { utc: string; feet: number }[]
+  /** The ride where the plane is right now, while it flies (DECISIONS.md 470). */
+  now?: { along: number; feet: number; rating: Rating; edr: number } | null
 }
 /** route: the filed route's waypoints, [lat, lon] from takeoff to landing, once it's filed. */
 export type Briefing = { flight: NextFlight; weather: LegWeather | null; timing: Timing; savedUtc: string; profile?: RideProfile | null; route?: [number, number][] | null }
@@ -2448,26 +2452,24 @@ export type FriendTrip = {
 }
 /** solo: their flights that aren't part of a work trip, when they share their flights. */
 export type FriendTrips = { friendId: string; name: string; trips: FriendTrip[]; flights?: boolean; following?: boolean; solo?: FriendLeg[] | null }
-/** A personal flight (L13): never in pay or work stats. Standby keeps several options for one trip. */
+/** A personal flight (L13): never in pay or work stats. legId is its live row, the flight page a tap opens. */
 export type PersonalFlight = {
   id: string
-  tripId: string
   date: string
   ident: string
   origin: string
   destination: string
   departure: string
   arrival: string
-  chosen: boolean
   note: string | null
   miles: number | null
+  legId: string
 }
 export type FoundFlight = { id: string; flight: string; origin: string; destination: string; date: string; departure: string; arrival: string }
 export type FlightSearchResult = { flights: FoundFlight[] }
 /** A flight that isn't on your schedule: looked up ("search"), tracked ("track") or added to your flights from a search ("added"). */
 export type LegWatchKind = 'search' | 'track' | 'added'
-export type PersonalTrip = { tripId: string; date: string; options: PersonalFlight[] }
-export type PersonalFlightInput = { date: string; ident: string; origin: string; destination: string; departure: string; arrival: string; tripId: string | null; note: string | null }
+export type PersonalFlightInput = { date: string; ident: string; origin: string; destination: string; departure: string; arrival: string; note: string | null }
 export type FlightLookup = { origin: string; destination: string; departure: string; arrival: string }
 /** Your review of someone on one trip (L6). Tags and notes are sealed on the server; only you see them. */
 export type CrewReview = {
@@ -2726,11 +2728,9 @@ export const flightsApi = {
   pinOvernight: (id: string, lat: number, lon: number) => request<void>('PUT', `/flights/overnights/${id}/pin`, { lat, lon }),
   friends: () => request<FriendTrips[]>('GET', '/flights/friends'),
   follow: (friendId: string, on: boolean) => request<void>('PUT', `/flights/friends/${friendId}/follow`, { on }),
-  personal: () => request<PersonalTrip[]>('GET', '/flights/personal'),
+  personal: () => request<PersonalFlight[]>('GET', '/flights/personal'),
   lookupFlight: (flight: string, date: string) => request<FlightLookup[]>('GET', `/flights/personal/lookup?flight=${encodeURIComponent(flight)}&date=${date}`),
   addPersonal: (f: PersonalFlightInput) => request<PersonalFlight>('POST', '/flights/personal', f),
-  choosePersonal: (id: string) => request<void>('PUT', `/flights/personal/${id}/chosen`),
-  removePersonal: (id: string) => request<void>('DELETE', `/flights/personal/${id}`),
   now: () => request<NowInfo>('GET', '/flights/now'),
   /** Tonight's van time (L13); null clears it. */
   saveVan: (night: string, vanUtc: string | null) => request<void>('PUT', '/flights/van', { night, vanUtc }),
@@ -2775,5 +2775,5 @@ export const flightsApi = {
   weather: (id: string) => request<LegWeather>('GET', `/flights/legs/${id}/weather`),
   setCarrier: (flight: string, carrier: string | null) => request<void>('PUT', '/flights/carriers', { flight, carrier }),
   phaseSettings: () => request<PhaseSettings>('GET', '/flights/phase-settings'),
-  savePhaseSettings: (t: Timing) => request<void>('PUT', '/flights/phase-settings', t),
+  savePhaseSettings: (t: { taxiOut: number; taxiIn: number }) => request<void>('PUT', '/flights/phase-settings', t),
 }

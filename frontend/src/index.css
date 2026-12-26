@@ -26,6 +26,7 @@
   --color-chart-4: #b8578f; /* the Debt chart's fourth card: Okabe-Ito's reddish purple, darkened for contrast (DECISIONS.md 345) */
   --color-good: #23885a;
   --color-danger: #dc2626;
+  --color-severe: #9333ea; /* severe turbulence: purple, past red (DECISIONS.md 470) */
   --color-neu-dark: #c2c7d2;
   --color-neu-light: #ffffff;
 }
@@ -168,6 +169,7 @@ body {
   --color-chart-4: #d88bb6;
   --color-good: #4cc38a;
   --color-danger: #ef4444;
+  --color-severe: #c084fc;
   --color-neu-dark: #171717;
   --color-neu-light: #363636;
 

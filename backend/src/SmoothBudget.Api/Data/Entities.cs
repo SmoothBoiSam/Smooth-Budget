@@ -1125,7 +1125,10 @@ public class FlightSettings
     public List<string>? RonChecklist { get; set; }
     /// <summary>Was the hour from which a day's last leg away from base was "RON likely" (L7); no longer used (DECISIONS.md 465).</summary>
     public int RonAfterHour { get; set; } = 20;
-    /// <summary>The phase timers (L8): boarding starts this long before departure; taxi, climb and descent take about this long.</summary>
+    /// <summary>
+    /// Taxi out and in when no data says (L8, DECISIONS.md 471). Boarding, climb and descent are no longer used: boarding
+    /// isn't shown, and climb and descent come from the altitude.
+    /// </summary>
     public int BoardingMinutes { get; set; } = 30;
     public int TaxiOutMinutes { get; set; } = 15;
     public int ClimbMinutes { get; set; } = 20;
@@ -1223,6 +1226,12 @@ public class LegWatch
     public string? TerminalDestination { get; set; }
     /// <summary>The cruise altitude filed for it, in feet, when the flight data has it (L13).</summary>
     public int? FiledFeet { get; set; }
+    /// <summary>
+    /// The climb and descent rates its track showed once flown (feet a minute), for the next legs' timing (DECISIONS.md 471).
+    /// 0 means the track couldn't tell; null not looked at yet.
+    /// </summary>
+    public int? ClimbFpm { get; set; }
+    public int? DescentFpm { get; set; }
     /// <summary>Holding you entered (L13): unscheduled ground time over 30 minutes with passengers on board, paid flat by the minute.</summary>
     public int? HoldingMinutes { get; set; }
     /// <summary>A personal flight you're riding on (L13), not from your schedule: watched as a passenger, never paid.</summary>
@@ -1341,9 +1350,9 @@ public class Overnight
 }
 
 /// <summary>
-/// A flight you're taking for yourself (L13): by its number and date, with where and when. Non-rev standby has several
-/// options for one trip (the same TripId); the one you got on is Chosen. Shown in Flights and Days, watched live as a
-/// passenger, and never in pay or work stats.
+/// A flight you're taking for yourself (L13): by its number and date, with where and when. Shown in Flights and Days,
+/// watched live as a passenger, and never in pay or work stats. TripId and Chosen are left from standby options, removed
+/// (DECISIONS.md 467): each flight is its own trip and chosen now.
 /// </summary>
 public class PersonalFlight
 {

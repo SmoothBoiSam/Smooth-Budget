@@ -109,10 +109,10 @@ public sealed class FlightStatsService(FlightsService flights, AppDbContext db)
             top.Where(x => names.ContainsKey(x.Id)).Select(x => new CountDto(names[x.Id], x.Trips)).ToList(), await PersonalAsync(householdId, from, today, ct));
     }
 
-    /// <summary>Personal flights flown in the range (L13): each trip's chosen option, by the day it flew.</summary>
+    /// <summary>Personal flights flown in the range (L13), by the day each flew.</summary>
     private async Task<PersonalTravelDto?> PersonalAsync(Guid householdId, DateOnly? from, DateOnly today, CancellationToken ct)
     {
-        var flown = (await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Chosen && f.Date <= today && (from == null || f.Date >= from)).ToListAsync(ct));
+        var flown = (await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Date <= today && (from == null || f.Date >= from)).ToListAsync(ct));
         return flown.Count == 0 ? null : new PersonalTravelDto(flown.Count, flown.Sum(f => Airports.Miles(f.Origin, f.Destination) ?? 0));
     }
 

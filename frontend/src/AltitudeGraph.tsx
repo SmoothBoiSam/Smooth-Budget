@@ -15,8 +15,9 @@ const RATE: Record<Rating, { fill: string; text: string }> = {
   smooth: { fill: 'var(--color-good)', text: 'Smooth' },
   light: { fill: 'var(--color-gold)', text: 'Light' },
   moderate: { fill: 'var(--color-danger)', text: 'Moderate' },
+  severe: { fill: 'var(--color-severe)', text: 'Severe' },
 }
-const SEVERITY: Record<Rating, number> = { smooth: 0, light: 1, moderate: 2 }
+const SEVERITY: Record<Rating, number> = { smooth: 0, light: 1, moderate: 2, severe: 3 }
 /** A pilot report fades as it ages: solid when new, faint at 90 minutes (DECISIONS.md 455). */
 const REPORT_LIFE_MIN = 90
 const ageMin = (utc: string | null | undefined, now: number) => (utc ? Math.max(0, Math.round((now - Date.parse(utc)) / 60_000)) : null)
@@ -167,11 +168,14 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
             <span className="inline-block h-0.5 w-4 bg-accent" /> Live
           </span>
         )}
-        {(['smooth', 'light', 'moderate'] as Rating[]).map((r) => (
-          <span key={r} className="flex items-center gap-1">
-            <span className="inline-block size-2.5 rounded-full" style={{ background: RATE[r].fill }} /> {RATE[r].text}
-          </span>
-        ))}
+        {/* Severe only when the flight has some (DECISIONS.md 470). */}
+        {(['smooth', 'light', 'moderate', 'severe'] as Rating[])
+          .filter((r) => r !== 'severe' || [...profile.slices, ...profile.bands, ...points].some((s) => s.rating === 'severe'))
+          .map((r) => (
+            <span key={r} className="flex items-center gap-1">
+              <span className="inline-block size-2.5 rounded-full" style={{ background: RATE[r].fill }} /> {RATE[r].text}
+            </span>
+          ))}
       </div>
     </div>
   )

@@ -214,6 +214,19 @@ builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AviationWeatherClient>((
     http.Timeout = TimeSpan.FromSeconds(15);
     http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
 });
+// NOAA's turbulence nowcast (DECISIONS.md 470): one public file an hour from NOMADS, read into memory when a briefing needs it.
+builder.Services.AddSingleton(new SmoothBudget.Api.Flights.TurbulenceGridOptions
+{
+    Enabled = !string.Equals(Environment.GetEnvironmentVariable("TURBULENCE_GRID"), "off", StringComparison.OrdinalIgnoreCase),
+});
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.TurbulenceGridCache>();
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.TurbulenceGridClient>((sp, http) =>
+{
+    http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.TurbulenceGridOptions>().BaseAddress;
+    http.Timeout = TimeSpan.FromSeconds(90);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
+});
+builder.Services.AddScoped<SmoothBudget.Api.Flights.LegTimingService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightBriefingService>();
 builder.Services.AddHostedService<SmoothBudget.Api.Flights.FlightWatchBackground>();
 // The commute planner (L10, DECISIONS.md 416): RTD's free schedule and live feed, from the server with a generic app name.

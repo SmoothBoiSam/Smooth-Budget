@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Each US airport's usual taxi times, from a year of BTS on-time data (DECISIONS.md 471). -->
+    <EmbeddedResource Include="Flights\taxi-times.json" LogicalName="SmoothBudget.Core.Flights.taxi-times.json" />
+  </ItemGroup>
+
 </Project>

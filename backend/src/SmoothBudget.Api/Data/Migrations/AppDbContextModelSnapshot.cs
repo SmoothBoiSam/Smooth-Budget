@@ -1517,6 +1517,9 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<DateTime?>("CheckedUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("ClimbFpm")
+                        .HasColumnType("integer");
+
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
 
@@ -1525,6 +1528,9 @@ namespace SmoothBudget.Api.Data.Migrations
 
                     b.Property<TimeOnly>("Departure")
                         .HasColumnType("time without time zone");
+
+                    b.Property<int?>("DescentFpm")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Destination")
                         .IsRequired()

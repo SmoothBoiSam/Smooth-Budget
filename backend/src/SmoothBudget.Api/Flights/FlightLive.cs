@@ -102,7 +102,8 @@ public sealed partial class FlightLiveService(
             w.ActualOnUtc ?? w.EstimatedOnUtc, w.ActualOnUtc is not null ? "actual" : w.EstimatedOnUtc is not null ? "expected" : null,
             arr, w.ActualInUtc is not null ? "actual" : w.EstimatedInUtc is not null ? "expected" : "posted");
         return new LegLiveDto(w.Id, w.Date, w.Flight, w.Origin, w.Destination, w.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
-            w.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), w.Deadhead, tail, source, w.PlannedTail, w.TailFrom, aircraft,
+            // A deadhead only on your schedule (DECISIONS.md 472): a flight you added, looked up or track is a normal flight.
+            w.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), w.Deadhead && !w.Personal && w.Watch is null, tail, source, w.PlannedTail, w.TailFrom, aircraft,
             expectedOut is { } e ? Hm(e, from) : null, w.ActualOutUtc is { } ao ? Hm(ao, from) : null, w.ActualOffUtc is { } af ? Hm(af, from) : null,
             w.ActualOnUtc is { } an ? Hm(an, to) : null, w.ActualInUtc is null && w.EstimatedInUtc is { } ei ? Hm(ei, to) : null,
             w.ActualInUtc is { } ai ? Hm(ai, to) : null, delay, w.Status, w.Cancelled, phase, inbound, ron, dep, arr,

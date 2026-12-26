@@ -215,7 +215,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
             if (flights)
             {
                 var today = DateOnly.FromDateTime(now);
-                var mine = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == sharer.HouseholdId && f.Chosen && f.Date >= today.AddDays(-1)).ToListAsync(ct);
+                var mine = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == sharer.HouseholdId && f.Date >= today.AddDays(-1)).ToListAsync(ct);
                 var rows = mine.Count == 0 ? [] : await db.LegWatches.AsNoTracking()
                     .Where(w => w.HouseholdId == sharer.HouseholdId && w.Personal && w.Date >= today.AddDays(-1)).ToListAsync(ct);
                 solo = mine.OrderBy(f => f.Date).ThenBy(f => f.Departure).Select(f =>

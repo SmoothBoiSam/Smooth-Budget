@@ -125,22 +125,25 @@ public static class FlightWeather
     // ---------------------------------------------------------------- turbulence
 
     /// <summary>
-    /// A pilot report's or advisory's intensity rated the way the screen shows it: "smooth", "light" or "moderate" (meaning
-    /// moderate or worse). Null when it says nothing about turbulence.
+    /// A pilot report's or advisory's intensity rated the way the screen shows it: "smooth", "light", "moderate" or
+    /// "severe" (DECISIONS.md 470). An in-between word goes to the lighter side ("LGT-MOD" is light, "MOD-SEV" moderate):
+    /// the estimate weighs it exactly. Null when it says nothing about turbulence.
     /// </summary>
     public static string? Rate(string? intensity)
     {
         if (string.IsNullOrWhiteSpace(intensity)) return null;
         var i = intensity.ToUpperInvariant();
-        if (i.Contains("MOD", StringComparison.Ordinal) || i.Contains("SEV", StringComparison.Ordinal) || i.Contains("EXTRM", StringComparison.Ordinal)
-            || i.Contains("EXTREME", StringComparison.Ordinal)) return "moderate";
-        if (i.Contains("LGT", StringComparison.Ordinal) || i.Contains("LIGHT", StringComparison.Ordinal)) return "light";
+        bool Has(string s) => i.Contains(s, StringComparison.Ordinal);
+        if (Has("EXTM") || Has("EXTRM") || Has("EXTREME") || Has("SEV") && !Has("MOD-SEV") && !Has("MOD SEV")) return "severe";
+        if (Has("LGT-MOD") || Has("LGT MOD") || Has("LIGHT TO MOD")) return "light";
+        if (Has("MOD")) return "moderate";
+        if (Has("LGT") || Has("LIGHT")) return "light";
         if (i.Contains("NEG", StringComparison.Ordinal) || i.Contains("SMTH", StringComparison.Ordinal) || i.Contains("SMOOTH", StringComparison.Ordinal)
             || i == "NIL") return "smooth";
         return null;
     }
 
-    public static int Rank(string? rating) => rating switch { "moderate" => 3, "light" => 2, "smooth" => 1, _ => 0 };
+    public static int Rank(string? rating) => rating switch { "severe" => 4, "moderate" => 3, "light" => 2, "smooth" => 1, _ => 0 };
 
     // ---------------------------------------------------------------- along the route
 
@@ -215,7 +218,8 @@ public static class FlightWeather
         var sb = new StringBuilder();
         sb.Append(worst switch
         {
-            "moderate" => "Moderate or worse turbulence along the route",
+            "severe" => "Severe turbulence along the route",
+            "moderate" => "Moderate turbulence along the route",
             "light" => "Light turbulence along the route",
             _ => "Smooth along the route",
         });
@@ -223,7 +227,7 @@ public static class FlightWeather
         if (reports > 0) bits.Add($"{reports} pilot report{(reports == 1 ? "" : "s")}");
         if (advisories > 0) bits.Add($"{advisories} advisor{(advisories == 1 ? "y" : "ies")}");
         if (bits.Count > 0) sb.Append(" (").Append(string.Join(", ", bits)).Append(')');
-        else if (worst is not ("moderate" or "light")) sb.Append(" so far: no reports or advisories");
+        else if (worst is not ("severe" or "moderate" or "light")) sb.Append(" so far: no reports or advisories");
         return sb.Append('.').ToString();
     }
 }

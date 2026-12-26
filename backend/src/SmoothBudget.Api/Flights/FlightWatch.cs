@@ -158,9 +158,9 @@ public sealed class FlightWatchService(
                 }
             }
         }
-        // Personal flights (L13): the chosen option of each trip (the first while none is), as a passenger leg.
+        // Personal flights (L13): each one as a passenger leg.
         var personal = await db.PersonalFlights.AsNoTracking().Where(f => f.HouseholdId == householdId && f.Date >= from && f.Date <= to).ToListAsync(ct);
-        foreach (var f in personal.GroupBy(f => f.TripId).Select(g => g.FirstOrDefault(x => x.Chosen) ?? g.OrderBy(x => x.Date).ThenBy(x => x.Departure).First()))
+        foreach (var f in personal)
             wanted.Add(new LegWatch
             {
                 HouseholdId = householdId, Date = f.Date, Seq = 100, Flight = f.Ident, Ident = f.Ident, Personal = true, Origin = f.Origin, Destination = f.Destination,
@@ -235,9 +235,17 @@ public sealed class FlightWatchService(
         return checkedCount;
     }
 
-    /// <summary>About top of descent: the expected landing (or the arrival less taxi in) less the descent you set.</summary>
-    public static DateTime TopOfDescent(LegWatch w, FlightSettings? s, TimeZoneInfo home) =>
-        (w.ActualOnUtc ?? w.EstimatedOnUtc ?? ArrivalUtc(w, home).AddMinutes(-(s?.TaxiInMinutes ?? 8))).AddMinutes(-(s?.DescentMinutes ?? 25));
+    /// <summary>
+    /// About top of descent: the expected landing (or the arrival less taxi in) less the descent from the cruise altitude
+    /// (filed, else estimated by distance) at a regional jet's usual rate (DECISIONS.md 471).
+    /// </summary>
+    public static DateTime TopOfDescent(LegWatch w, FlightSettings? s, TimeZoneInfo home)
+    {
+        var cruise = w.FiledFeet is > 1000 and < 50_000 ? w.FiledFeet.Value
+            : Airports.Find(w.Origin) is { } a && Airports.Find(w.Destination) is { } b ? RideProfile.EstimatedCruise(FlightWeather.Nm(new(a.Lat, a.Lon), new(b.Lat, b.Lon))) : 24_000;
+        var landing = w.ActualOnUtc ?? w.EstimatedOnUtc ?? ArrivalUtc(w, home).AddMinutes(-(s?.TaxiInMinutes ?? 8));
+        return landing.AddMinutes(-PhaseTiming.Minutes(cruise, PhaseTiming.Rates(Turbulence.Medium).Descent));
+    }
 
     /// <summary>The plane stays the night, by your mark or the day's data (L8); nothing is guessed before then (DECISIONS.md 465).</summary>
     public static string? RonState(LegWatch w, FlightSettings? s) => w.RonMark ?? w.Ron;

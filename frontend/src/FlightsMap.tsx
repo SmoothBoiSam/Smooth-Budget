@@ -160,11 +160,11 @@ function lineData(lines: MapLine[]) {
 /** Where the plane has flown (L13): one line through the points. */
 /** A pilot report on the map (L13): where, and how rough. */
 /** seenUtc: when the pilot reported it; the dot fades as it ages, like the ride graph's (DECISIONS.md 455, 457). */
-export type MapReport = { lat: number; lon: number; rating: 'smooth' | 'light' | 'moderate'; seenUtc?: string | null }
+export type MapReport = { lat: number; lon: number; rating: 'smooth' | 'light' | 'moderate' | 'severe'; seenUtc?: string | null }
 /** A pilot report's dot: solid when new, faint at 90 minutes, the same as the ride graph. */
 const reportOpacity = (seenUtc: string | null | undefined, now: number) =>
   seenUtc ? Math.max(0.2, 1 - (0.8 * Math.max(0, (now - Date.parse(seenUtc)) / 60_000)) / 90) : 1
-const REPORT_COLOR = ['match', ['get', 'rating'], 'moderate', '#dc2626', 'light', '#f2b53a', '#23885a']
+const REPORT_COLOR = ['match', ['get', 'rating'], 'severe', '#9333ea', 'moderate', '#dc2626', 'light', '#f2b53a', '#23885a']
 
 function reportData(reports: MapReport[]) {
   return {
