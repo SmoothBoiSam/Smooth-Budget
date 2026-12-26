@@ -355,13 +355,13 @@ function MiniRide({ profile, from, to, along, done, estimated, now }: { profile:
             </circle>
           )
         })}
+        {/* The plane as a blue badge with a white plane in it, over the dots (DECISIONS.md 474): easy to find at a glance. */}
         {along != null && !done && (
-          <g transform={`translate(${x(along)} ${y}) rotate(90) scale(0.8) translate(-12 -12)`} opacity={estimated ? 0.5 : 1}>
-            <path
-              d="M12 2c.8 0 1.4.7 1.4 1.6v5.3l7.6 4.6v2l-7.6-2.4v4.6l2.2 1.7v1.6L12 20l-3.6 1v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.6-4.6V3.6C10.6 2.7 11.2 2 12 2z"
-              className="fill-accent stroke-surface"
-              strokeWidth={1.5}
-            />
+          <g transform={`translate(${x(along)} ${y})`} opacity={estimated ? 0.55 : 1}>
+            <circle r={10} className="fill-accent stroke-surface" strokeWidth={2} />
+            <g transform="rotate(90) scale(0.6) translate(-12 -12)">
+              <path d="M12 2c.8 0 1.4.7 1.4 1.6v5.3l7.6 4.6v2l-7.6-2.4v4.6l2.2 1.7v1.6L12 20l-3.6 1v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.6-4.6V3.6C10.6 2.7 11.2 2 12 2z" fill="white" />
+            </g>
           </g>
         )}
         <text x={x(0)} y={H - 1} className="fill-ink-soft text-[9px]">
@@ -517,9 +517,11 @@ function flightDays(l: LegLive) {
 /** One flight (yours, a friend's or one you track): its title, then the flight, small, until 6 hours after it's in. */
 function FlightCard({ title, leg, friend, nowMs }: { title: string; leg: LegLive; friend?: string; nowMs: number }) {
   const type = typeOf(leg.aircraft)
+  // The title opens the flight's page too, like the rest of the card (DECISIONS.md 474).
+  const href = friend ? `#/flights/friendleg/${friend}/${leg.id}` : `#/flights/leg/${leg.id}`
   return (
     <Card className="mt-0!">
-      <CardTitle title={title} sub={`${flightDays(leg)}${type ? ` • ${type}` : ''}`} />
+      <CardTitle title={title} sub={`${flightDays(leg)}${type ? ` • ${type}` : ''}`} href={href} />
       <div className="border-t border-ink/10 p-4">
         <MiniFlight leg={leg} friend={friend} now={nowMs} title={false} />
       </div>
@@ -588,7 +590,8 @@ function NothingNow({ now: n }: { now: NowInfo }) {
  * your friends' trips, their flights, the flights you track. With none, the next trip in one line.
  */
 export function NowSection({ now, next, cards, onChanged, onError }: { now: NowInfo; next: NextFlight | null; cards: NowCards | null; onChanged: () => void; onError: (e: unknown) => void }) {
-  const nowMs = useNow(5_000)
+  // Every second, so each card's countdown runs smoothly (DECISIONS.md 474).
+  const nowMs = useNow(1_000)
   const list: ReactNode[] = []
   if (now.state !== 'off' && now.trip) list.push(<TripCard key="trip" now={now} next={next} nowMs={nowMs} onChanged={onChanged} onError={onError} />)
   for (const l of cards?.flights ?? []) list.push(<FlightCard key={`f${l.id}`} title={`Your Flight • ${flightCode(l.flight, l.carrier)}`} leg={l} nowMs={nowMs} />)

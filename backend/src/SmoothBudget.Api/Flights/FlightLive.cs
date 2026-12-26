@@ -49,7 +49,7 @@ public sealed record ChecklistRequest(IReadOnlyList<string>? Checked);
 /// <summary>The next-flight screen and its settings (plan 5.4, L7, DECISIONS.md 412).</summary>
 public sealed partial class FlightLiveService(
     AppDbContext db, TimeProvider clock, FlightWatchService watch, AeroApiClient api, LiveFeedClient feed, FlightDataOptions options,
-    FlightDataMeter meter, AirportConditionsCache cache, AviationWeatherClient noaa)
+    FlightDataMeter meter, AirportConditionsCache cache, AviationWeatherClient noaa, AirportStatusClient faa)
 {
     private static string Hm(DateTime utc, TimeZoneInfo zone) => FlightWatchService.Local(utc, zone).ToString("HH:mm", CultureInfo.InvariantCulture);
 
@@ -148,34 +148,24 @@ public sealed partial class FlightLiveService(
         var dep = FlightWatchService.DepartureUtc(leg, home);
         // Weather (free, from NOAA) near the flight; delays from the paid service only while it's on.
         if (leg.ActualInUtc is null && dep - now < TimeSpan.FromHours(24))
-            conditions.AddRange(await ConditionsAsync([leg.Origin, leg.Destination], status.State == "on", ct));
+            conditions.AddRange(await ConditionsAsync([leg.Origin, leg.Destination], ct));
         return new NextFlightDto(Dto(leg, s, home, Carrier(leg)), later, FlightsService.Where(leg.Origin), FlightsService.Where(leg.Destination),
             leg.InboundOrigin is { } io && leg.InboundActualInUtc is null ? FlightsService.Where(io) : null, conditions, status);
     }
 
-    /// <summary>Each airport's weather now in plain English (NOAA, free) and, while the paid data is on, its delays (kept 30 minutes).</summary>
-    private async Task<List<ConditionsDto>> ConditionsAsync(string[] airports, bool paid, CancellationToken ct)
+    /// <summary>
+    /// Each airport's weather now in plain English (NOAA, free) and its delays or ground stop from the FAA's airport status
+    /// (free, DECISIONS.md 474; it replaced the paid flight data's airport delays).
+    /// </summary>
+    private async Task<List<ConditionsDto>> ConditionsAsync(string[] airports, CancellationToken ct)
     {
-        var now = clock.GetUtcNow().UtcDateTime;
         var metars = await noaa.MetarsAsync(airports, ct);
         var list = new List<ConditionsDto>();
-        foreach (var airport in airports)
+        for (var i = 0; i < airports.Length; i++)
         {
-            string? delay = null;
-            if (paid)
-            {
-                if (cache.Items.TryGetValue("delay:" + airport, out var hit) && now - hit.At < TimeSpan.FromMinutes(30)) delay = hit.Value as string;
-                else
-                {
-                    var delays = await api.DelaysAsync(db, airport, ct);
-                    if (delays is { DelaySecs: > 0 } d)
-                    {
-                        var why = d.Reasons?.Select(r => r.Reason).FirstOrDefault(r => !string.IsNullOrWhiteSpace(r));
-                        delay = $"Delays about {Math.Max(1, (int)Math.Round(d.DelaySecs.Value / 60.0))} min{(why is null ? "" : $": {why}")}";
-                    }
-                    if (delays is not null) cache.Items["delay:" + airport] = (now, delay);
-                }
-            }
+            var airport = airports[i];
+            var ops = await faa.ForAsync(airport, i == 0, ct);
+            var delay = ops is { Level: not "ok" } o2 ? (o2.Reason is null ? o2.Text : $"{o2.Text}: {o2.Reason}") : null;
             var m = metars.GetValueOrDefault(airport);
             var said = m is null ? null : SmoothBudget.Core.Flights.FlightWeather.Describe(AviationWeatherClient.Report(m));
             list.Add(new ConditionsDto(airport, string.IsNullOrEmpty(said) ? null : said, null, SmoothBudget.Core.Flights.FlightWeather.Category(m?.FltCat), m?.RawOb,

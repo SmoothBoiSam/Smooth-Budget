@@ -2320,9 +2320,13 @@ export type AirportWeather = {
   forecast: string | null
   forecastForUtc: string | null
   rawForecast: string | null
-  /** The flight rules now (L13). */
+  /** The flight rules now (L13); no longer shown (DECISIONS.md 474). */
   rules?: 'VFR' | 'MVFR' | 'IFR' | 'LIFR' | null
+  /** The airport's operations now, from the FAA (DECISIONS.md 474). */
+  ops?: AirportOps | null
 }
+/** "ok" (on time, green), "delay" (yellow) or "stop" (a ground stop or closed, red), in a few words, and why. */
+export type AirportOps = { level: 'ok' | 'delay' | 'stop'; text: string; reason?: string | null }
 export type WeatherAreaInfo = { id: string; kind: string; hazard: string; rating: Rating; levels: string | null; untilUtc: string | null; text: string; area: [number, number][]; onRoute: boolean }
 export type RideReport = { lat: number; lon: number; rating: Rating; level: string | null; aircraft: string | null; seenUtc: string; raw: string; onRoute: boolean }
 export type LegWeather = { airports: AirportWeather[]; turbulence: Rating; summary: string; areas: WeatherAreaInfo[]; reports: RideReport[]; fetchedUtc: string }

@@ -78,6 +78,8 @@ public class TestApp : WebApplicationFactory<Program>
             services.AddHttpClient<SmoothBudget.Api.Flights.AeroApiClient>().ConfigurePrimaryHttpMessageHandler(() => FlightData);
             services.AddHttpClient<SmoothBudget.Api.Flights.LiveFeedClient>().ConfigurePrimaryHttpMessageHandler(() => LiveFeed);
             services.AddHttpClient<SmoothBudget.Api.Flights.AviationWeatherClient>().ConfigurePrimaryHttpMessageHandler(() => Weather);
+            // The FAA's airport status answers from the same recorded weather (rule "airport-status-information").
+            services.AddHttpClient<SmoothBudget.Api.Flights.AirportStatusClient>().ConfigurePrimaryHttpMessageHandler(() => Weather);
             services.RemoveAll<SmoothBudget.Api.Flights.TransitOptions>();
             services.AddSingleton(new SmoothBudget.Api.Flights.TransitOptions { AirportStation = "Airport Station", RunInBackground = false });
             services.AddHttpClient<SmoothBudget.Api.Flights.TransitClient>().ConfigurePrimaryHttpMessageHandler(() => Transit);

@@ -85,6 +85,13 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
             new { tag = "1W", hazard = "TURB-LO", severity = "MOD", top = "150", @base = "SFC", forecastHour = 3, expireTime = Unix("2027-02-05T03:00:00Z"),
                 coords = new[] { new { lat = "48.0", lon = "-122.0" }, new { lat = "48.0", lon = "-120.0" }, new { lat = "46.0", lon = "-120.0" } } },
         });
+        // The FAA's airport status (DECISIONS.md 474): departure delays at DEN and a ground stop for flights into COS.
+        app.Weather.Rules["airport-status-information"] = """
+            <AIRPORT_STATUS_INFORMATION>
+            <Delay_type><Name>Ground Stops</Name><Ground_Stop_List><Program><ARPT>COS</ARPT><Reason>WX:Thunderstorms</Reason><End_Time>1:30 pm MST</End_Time></Program></Ground_Stop_List></Delay_type>
+            <Delay_type><Name>General Arrival/Departure Delay Info</Name><Arrival_Departure_Delay_List><Delay><ARPT>DEN</ARPT><Reason>VOL:Volume</Reason><Arrival_Departure Type="Departure"><Min>31 minutes</Min><Max>45 minutes</Max><Trend>Increasing</Trend></Arrival_Departure></Delay></Arrival_Departure_Delay_List></Delay_type>
+            </AIRPORT_STATUS_INFORMATION>
+            """;
         // A center advisory for moderate turbulence over the route below the SIGMET's top (DECISIONS.md 470).
         app.Weather.Rules["cwa?"] = JsonSerializer.Serialize(new object[]
         {
@@ -148,6 +155,15 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Contains("advisories at your levels", profile.Why);
         Assert.Contains(profile.Slices, s => s.Edr >= 0.2);
         Assert.True(app.Weather.Count("product=tango&fore=12") > 0);
+
+        // Each airport's operations from the FAA: delays at DEN (yellow), a ground stop into COS (red); asked once, then kept.
+        var ends = (await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json))!.Weather!.Airports;
+        Assert.Equal(new AirportOps("delay", "Departure delays 31–45 min", "Heavy traffic"), ends.Single(a => a.Airport == "DEN").Ops);
+        Assert.Equal(new AirportOps("stop", "Ground stop until 1:30 PM MST", "Thunderstorms"), ends.Single(a => a.Airport == "COS").Ops);
+        Assert.Equal("Ground stop until 1:30 PM MST: Thunderstorms", (await c.GetFromJsonAsync<NextFlightDto>("/api/flights/next", Json))!.Conditions.Single(x => x.Airport == "COS").Delay);
+        var faaAsked = app.Weather.Count("airport-status-information");
+        await c.GetFromJsonAsync<BriefingDto>($"/api/flights/legs/{leg.Id}/briefing", Json);
+        Assert.Equal(faaAsked, app.Weather.Count("airport-status-information"));
     }
 
     [Fact]

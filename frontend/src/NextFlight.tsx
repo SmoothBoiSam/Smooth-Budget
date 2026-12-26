@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { ApiError, flightsApi, type Briefing, type CommutePlan, type LegLive, type LiveSettings, type NextFlight, type PlanePosition, type RonInfo } from './api'
+import { ApiError, flightsApi, type AirportOps, type Briefing, type CommutePlan, type LegLive, type LiveSettings, type NextFlight, type PlanePosition, type RonInfo } from './api'
 import { typeName } from './aircraft'
 import { shortDay } from './days'
 import { CommuteLine } from './Commute'
@@ -145,11 +145,16 @@ function localTime(iso: string, zone: string | null | undefined) {
 
 const hoursMinutes = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
 
-/** The flight rules now, in the usual colors: VFR green, MVFR blue, IFR red, LIFR pink. */
-const RULES: Record<string, string> = { VFR: 'bg-good text-white', MVFR: 'bg-[#2f74ec] text-white', IFR: 'bg-danger text-white', LIFR: 'bg-[#d6409f] text-white' }
-function RulesPill({ rules }: { rules: string | null | undefined }) {
-  if (!rules) return <span className="text-xs text-ink-soft">—</span>
-  return <span className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${RULES[rules] ?? 'bg-ink/10'}`}>{rules}</span>
+/** The airport's operations now, from the FAA (DECISIONS.md 474): on time green, delays yellow, a ground stop or closed red. */
+const OPS: Record<AirportOps['level'], string> = { ok: 'bg-good text-white', delay: 'bg-gold text-[#2a2c33]', stop: 'bg-danger text-white' }
+function OpsPill({ ops }: { ops: AirportOps | null | undefined }) {
+  if (!ops) return <span className="text-xs text-ink-soft">—</span>
+  return (
+    <>
+      <span className={`inline-block rounded-2xl px-2.5 py-0.5 text-[11px] leading-snug font-bold ${OPS[ops.level]}`}>{ops.text}</span>
+      {ops.reason && <span className="mt-0.5 block text-[11px] text-ink-soft">{ops.reason}</span>}
+    </>
+  )
 }
 
 /**
@@ -204,9 +209,10 @@ export function AircraftSection({ l, action }: { l: LegLive; action?: ReactNode 
 
 /**
  * Both ends of a flight, side by side (DECISIONS.md 443): departure left and arrival right, each with its code, town, gate,
- * the scheduled time and the actual or estimated one, in its own local time. On the flight's page, the flight rules too.
+ * the scheduled time and the actual or estimated one, in its own local time. On the flight's page, each airport's operations
+ * from the FAA too (DECISIONS.md 474).
  */
-export function FlightSides({ l, data, rules }: { l: LegLive; data: { from: NextFlight['from']; to: NextFlight['to'] }; rules?: (code: string) => string | null | undefined }) {
+export function FlightSides({ l, data, ops }: { l: LegLive; data: { from: NextFlight['from']; to: NextFlight['to'] }; ops?: (code: string) => AirportOps | null | undefined }) {
   const postedIn = l.postedArrivalUtc ?? l.arrivalUtc
   const late = (iso: string, posted: string) => Date.parse(iso) - Date.parse(posted) >= 5 * 60_000
   const now2 = (kind: string, iso: string, posted: string, zone: string | null | undefined, gone: string, done: string) =>
@@ -235,9 +241,9 @@ export function FlightSides({ l, data, rules }: { l: LegLive; data: { from: Next
         <div key={x.code} className={i === 0 ? 'text-left' : 'text-right'}>
           <span className="block text-3xl font-bold tracking-wide">{x.code}</span>
           <span className="block min-h-5 truncate text-sm text-ink-soft">{x.place ?? ''}</span>
-          {rules && (
+          {ops && (
             <span className="mt-1.5 block">
-              <RulesPill rules={rules(x.code)} />
+              <OpsPill ops={ops(x.code)} />
             </span>
           )}
           <span className="mt-1.5 block text-sm">
@@ -271,7 +277,7 @@ function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFligh
   const day = new Date(`${l.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
   const postedIn = l.postedArrivalUtc ?? l.arrivalUtc
   const block = l.blockMinutes ?? Math.round((Date.parse(postedIn) - Date.parse(l.departureUtc)) / 60_000)
-  const rulesAt = (c: string) => brief.weather?.airports.find((a) => a.airport === c)?.rules
+  const opsAt = (c: string) => brief.weather?.airports.find((a) => a.airport === c)?.ops
   return (
     <section aria-label={`Flight ${code}`}>
       <div className="mt-3 text-center">
@@ -291,7 +297,7 @@ function FlightHead({ l, data, brief, live, now }: { l: LegLive; data: NextFligh
         </div>
       </div>
       <div className="mt-5">
-        <FlightSides l={l} data={data} rules={rulesAt} />
+        <FlightSides l={l} data={data} ops={opsAt} />
       </div>
     </section>
   )

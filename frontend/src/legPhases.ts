@@ -131,7 +131,9 @@ export const isAirborne = (p: PlanePosition | null, now: number) =>
  * has them, decide the step in the air; without them, the timers do.
  *
  * `assume` (offline, or the data hasn't come in yet): the clock moves the flight on from the last update, so the phase
- * keeps going through takeoff, cruise and landing by the expected times (DECISIONS.md 465).
+ * keeps going through takeoff, cruise and landing by the expected times (DECISIONS.md 465). It does the same whenever there's
+ * no fresh position (DECISIONS.md 474). Between positions the altitude is carried on at the last climb or descent rate, so
+ * the countdown keeps falling and the step changes on its own (climb to cruise, descent to landing).
  */
 export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now: number, cruiseFeet?: number | null, assume = false): LiveFlight {
   const phases = phasesOf(l, t)
@@ -144,13 +146,19 @@ export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now
   // the clock's when that's further along still.
   const known = pos?.phase && ORDER.indexOf(pos.phase) > ORDER.indexOf(l.phase) ? pos.phase : l.phase
   const byClock: LegLive['phase'] = now >= gate ? 'in' : now >= on ? 'landed' : now >= off ? 'air' : now >= P('taxiOut').start ? 'out' : 'before'
-  const phase = assume && !l.cancelled && ORDER.indexOf(byClock) > ORDER.indexOf(known) ? byClock : known
+  const fresh = !!pos && pos.source !== 'trail' && now - Date.parse(pos.seenUtc) < FRESH_POS_MS
+  const predict = assume || !fresh
+  const phase = predict && !l.cancelled && ORDER.indexOf(byClock) > ORDER.indexOf(known) ? byClock : known
   // Only once this flight has left the gate: before that, the tail is flying the one before it.
   const airborne = (phase === 'out' || phase === 'air') && isAirborne(pos, now)
-  const fresh = !!pos && pos.source !== 'trail' && now - Date.parse(pos.seenUtc) < FRESH_POS_MS
   const trailFeet = pos?.trail?.length ? pos.trail[pos.trail.length - 1].feet : null
-  const feet = airborne ? (pos!.altitudeFeet ?? trailFeet) : phase === 'air' ? (pos?.altitudeFeet ?? trailFeet) : null
+  const seenFeet = airborne ? (pos!.altitudeFeet ?? trailFeet) : phase === 'air' ? (pos?.altitudeFeet ?? trailFeet) : null
   const rate = airborne ? (pos!.climbFpm ?? null) : null
+  // Carried on from when it was seen at its rate, never past cruise or below the ground.
+  const feet =
+    seenFeet != null && rate != null
+      ? Math.round(Math.max(0, Math.min(rate > 0 && cruiseFeet ? Math.max(cruiseFeet, seenFeet) : 60_000, seenFeet + (rate * (now - Date.parse(pos!.seenUtc))) / MIN)))
+      : seenFeet
   const inAir = airborne || phase === 'air'
   const landed = phase === 'landed' || (fresh && !airborne && phase === 'air' && now > off + 5 * MIN)
 
@@ -160,7 +168,8 @@ export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now
   else if (inAir) {
     const sinceOff = now - Math.min(off, now)
     if (rate != null && rate < -300) step = now >= on - 4 * MIN || (feet != null && feet < 4000) ? 'landing' : 'descent'
-    else if (rate != null && rate > 300) step = sinceOff < 1.5 * MIN ? 'takeoff' : feet != null && feet < 10_000 ? 'climbLow' : 'climbHigh'
+    else if (rate != null && rate > 300)
+      step = sinceOff < 1.5 * MIN ? 'takeoff' : feet != null && cruiseFeet && feet >= cruiseFeet - 300 ? 'cruise' : feet != null && feet < 10_000 ? 'climbLow' : 'climbHigh'
     else if (rate != null) step = now >= descentAt ? 'descent' : feet != null && feet < 10_000 && sinceOff < 15 * MIN ? 'climbLow' : 'cruise'
     // No climb rate: the timers, with the altitude for which side of 10,000.
     else if (now < off + MIN) step = 'takeoff'

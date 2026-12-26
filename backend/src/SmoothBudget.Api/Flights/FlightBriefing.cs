@@ -8,10 +8,11 @@ namespace SmoothBudget.Api.Flights;
 
 /// <param name="Now">The latest report in a sentence.</param>
 /// <param name="Forecast">The forecast for when you leave (origin) or land (destination), if the forecast reaches that far.</param>
-/// <param name="Rules">The flight rules now: "VFR", "MVFR", "IFR" or "LIFR" (L13).</param>
+/// <param name="Rules">The flight rules now: "VFR", "MVFR", "IFR" or "LIFR" (L13); no longer shown (DECISIONS.md 474).</param>
+/// <param name="Ops">The airport's operations now, from the FAA (DECISIONS.md 474): on time, delays, a ground stop or closed.</param>
 public sealed record AirportWeatherDto(
     string Airport, string? Now, string? Category, DateTime? ObservedUtc, string? Raw, string? Forecast, DateTime? ForecastForUtc, string? RawForecast,
-    string? Rules = null);
+    string? Rules = null, AirportOps? Ops = null);
 /// <param name="Area">Corners as [lon, lat], ready for the map.</param>
 /// <param name="OnRoute">It touches your route (not just the map around it).</param>
 public sealed record AreaDto(string Id, string Kind, string Hazard, string Rating, string? Levels, DateTime? UntilUtc, string Text, IReadOnlyList<double[]> Area, bool OnRoute,
@@ -48,7 +49,7 @@ public sealed record CarrierRequest(string? Flight, string? Carrier);
 /// from NOAA, the altitude graph, and the phase timers' settings. It plans no service (DECISIONS.md 443).
 /// </summary>
 public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider clock, FlightLiveService live, AviationWeatherClient noaa, FlightWatchService watch,
-    AeroApiClient api, FlightDataOptions options, TurbulenceGridCache grids, LegTimingService timings)
+    AeroApiClient api, FlightDataOptions options, TurbulenceGridCache grids, LegTimingService timings, AirportStatusClient faa)
 {
     /// <summary>Reports within this many nautical miles of the route count as on it.</summary>
     public const double RouteNm = 50;
@@ -83,7 +84,7 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         var metars = await noaa.MetarsAsync([w.Origin, w.Destination], ct);
         var tafs = await noaa.TafsAsync([w.Origin, w.Destination], ct);
         foreach (var (code, at) in new[] { (w.Origin, FlightWatchService.DepartureUtc(w, home)), (w.Destination, FlightWatchService.ArrivalUtc(w, home)) })
-            airports.Add(Airport(code, metars.GetValueOrDefault(code), tafs.GetValueOrDefault(code), at));
+            airports.Add(Airport(code, metars.GetValueOrDefault(code), tafs.GetValueOrDefault(code), at) with { Ops = await faa.ForAsync(code, code == w.Origin, ct) });
 
         var areas = new List<AreaDto>();
         var reports = new List<RideDto>();

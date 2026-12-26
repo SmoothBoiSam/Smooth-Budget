@@ -226,6 +226,14 @@ builder.Services.AddHttpClient<SmoothBudget.Api.Flights.TurbulenceGridClient>((s
     http.Timeout = TimeSpan.FromSeconds(90);
     http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
 });
+// The FAA's airport status (DECISIONS.md 474): free, from the server with a generic app name, kept 5 minutes.
+builder.Services.AddSingleton<SmoothBudget.Api.Flights.AirportStatusOptions>();
+builder.Services.AddHttpClient<SmoothBudget.Api.Flights.AirportStatusClient>((sp, http) =>
+{
+    http.BaseAddress = sp.GetRequiredService<SmoothBudget.Api.Flights.AirportStatusOptions>().BaseAddress;
+    http.Timeout = TimeSpan.FromSeconds(15);
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("SmoothLife/1.0");
+});
 builder.Services.AddScoped<SmoothBudget.Api.Flights.LegTimingService>();
 builder.Services.AddScoped<SmoothBudget.Api.Flights.FlightBriefingService>();
 builder.Services.AddHostedService<SmoothBudget.Api.Flights.FlightWatchBackground>();
