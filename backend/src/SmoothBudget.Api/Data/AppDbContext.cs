@@ -359,6 +359,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(x => x.Ron).HasMaxLength(4);
             e.Property(x => x.RonMark).HasMaxLength(4);
             e.Property(x => x.Watch).HasMaxLength(8);
+            e.Property(x => x.SoldAs).HasMaxLength(2);
             e.HasIndex(x => new { x.HouseholdId, x.Date, x.Flight, x.Origin }).IsUnique();
             e.HasIndex(x => x.NextCheckUtc);
         });

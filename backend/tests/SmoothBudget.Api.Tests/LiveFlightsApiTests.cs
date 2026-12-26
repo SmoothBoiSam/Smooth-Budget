@@ -126,11 +126,9 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
     [Fact]
     public async Task The_plane_staying_overnight_comes_from_its_next_flight_and_you_can_say_otherwise()
     {
-        // 15:00 in Denver: the day's last leg (1103 to YQR, landing 21:30 there) is "RON likely" before any data.
+        // 15:00 in Denver: the day's last leg (1103 to YQR, landing 21:30 there) says nothing before the day's data: no guess.
         var (c, household, _) = await UserAsync(new DateTimeOffset(2027, 2, 4, 22, 0, 0, TimeSpan.Zero));
-        var guess = (await NextAsync(c))!.Later.Single(l => l.Flight == "1103");
-        Assert.Equal(("likely", "guess"), (guess.Ron!.State, guess.Ron.Source));
-        Assert.Equal(["Dump the ice", "Lock the liquor", "Lock the BOB"], guess.Ron.Checklist);
+        Assert.Null((await NextAsync(c))!.Later.Single(l => l.Flight == "1103").Ron);
 
         app.FlightData.Rules["flights/TST1103?"] = Flights(Flight("TST1103", "TST1103-1", Den, Yqr, "2027-02-05T01:00:00Z", "2027-02-05T03:30:00Z", "N100AA"));
         app.FlightData.Rules["flights/N100AA?ident_type=registration"] = Flights(
@@ -139,6 +137,7 @@ public class LiveFlightsApiTests(TestApp app) : IClassFixture<TestApp>
         await RunAsync(household);
         var leg = (await NextAsync(c))!.Later.Single(l => l.Flight == "1103");
         Assert.Equal(("yes", "data", "TST1188", "Fri 07:00"), (leg.Ron!.State, leg.Ron.Source, leg.Ron.NextFlight, leg.Ron.NextOut));
+        Assert.Equal(["Dump the ice", "Lock the liquor", "Lock the BOB"], leg.Ron.Checklist);
 
         // Checking items off keeps only the list's own; your "no" wins over the data.
         Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync($"/api/flights/legs/{leg.Id}/checklist", new ChecklistRequest(["Dump the ice", "Something else"]), Json)).StatusCode);

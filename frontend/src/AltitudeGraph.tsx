@@ -13,8 +13,8 @@ const H = 150
 const PAD = { left: 34, right: 8, top: 10, bottom: 22 }
 const RATE: Record<Rating, { fill: string; text: string }> = {
   smooth: { fill: 'var(--color-good)', text: 'Smooth' },
-  light: { fill: 'var(--color-gold)', text: 'Light chop' },
-  moderate: { fill: 'var(--color-danger)', text: 'Moderate or worse' },
+  light: { fill: 'var(--color-gold)', text: 'Light' },
+  moderate: { fill: 'var(--color-danger)', text: 'Moderate' },
 }
 const SEVERITY: Record<Rating, number> = { smooth: 0, light: 1, moderate: 2 }
 /** A pilot report fades as it ages: solid when new, faint at 90 minutes (DECISIONS.md 455). */
@@ -23,8 +23,11 @@ const ageMin = (utc: string | null | undefined, now: number) => (utc ? Math.max(
 const fl = (feet: number) => (feet >= 18_000 ? `FL${Math.round(feet / 100)}` : `${Math.round(feet / 1000)}k`)
 
 type Tip = { x: number; y: number; text: string } | null
-/** The plane now (L13): how far along from takeoff to landing, how high, and the trail it has flown. */
-export type GraphLive = { along: number; feet: number | null; track?: { utc: string; feet: number }[] } | null
+/**
+ * The plane now (L13): how far along from takeoff to landing, how high, and the trail it has flown. Estimated: nothing fresh
+ * from the plane, so it's placed by the times on the planned profile (DECISIONS.md 465), drawn lighter.
+ */
+export type GraphLive = { along: number; feet: number | null; track?: { utc: string; feet: number }[]; estimated?: boolean } | null
 
 export function AltitudeGraph({ profile, live: now = null }: { profile: RideProfile; live?: GraphLive }) {
   const [tip, setTip] = useState<Tip>(null)
@@ -119,7 +122,7 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
         {!marker && live.length > 0 && <circle cx={x(live[live.length - 1].along)} cy={y(live[live.length - 1].feet)} r={4} className="fill-accent stroke-surface" strokeWidth={2} />}
         {/* The plane now: a line down the graph and the plane at its altitude, turned to climb or descend with the profile. */}
         {marker && (
-          <g aria-hidden>
+          <g aria-hidden opacity={now?.estimated ? 0.5 : 1}>
             <line x1={marker.x} x2={marker.x} y1={PAD.top} y2={H - PAD.bottom} className="stroke-accent" strokeWidth={1.25} strokeDasharray="2 2" />
             <g transform={`translate(${marker.x} ${marker.y}) rotate(90) scale(0.95) translate(-12 -12)`}>
               <path
@@ -159,9 +162,6 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
         </span>
       )}
       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-soft">
-        <span className="flex items-center gap-1">
-          <span className="inline-block h-0 w-4 border-t-2 border-dashed border-ink-soft" /> Planned{profile.cruiseFiled ? '' : ' (estimated)'}
-        </span>
         {(live.length > 1 || marker) && (
           <span className="flex items-center gap-1">
             <span className="inline-block h-0.5 w-4 bg-accent" /> Live
@@ -178,7 +178,7 @@ export function AltitudeGraph({ profile, live: now = null }: { profile: RideProf
 }
 
 /** The altitude graph with the cruise level, for the flight's page and the Now section. */
-export function RideCard({ profile, live = null }: { profile: RideProfile; live?: GraphLive }) {
+export function RideCard({ profile, live = null, since = null }: { profile: RideProfile; live?: GraphLive; since?: number | null }) {
   return (
     <Section title="Ride">
       <div>
@@ -190,6 +190,7 @@ export function RideCard({ profile, live = null }: { profile: RideProfile; live?
               {' · '}Now <span className="font-semibold text-ink">{live.feet >= 18_000 ? fl(live.feet) : `${live.feet.toLocaleString()} ft`}</span>
             </>
           )}
+          {live?.estimated && since != null && <> · Estimated since {new Date(since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</>}
         </p>
         <div className="mt-3">
           <AltitudeGraph profile={profile} live={live} />

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { ApiError, api, flightsApi, lifeApi, mine, petsApi, questsApi, type FlightsHome, type HomeApps, type HomeSummary, type LifeTask, type Me, type PetsOverview, type QuestInfo, type Timeline } from './api'
 import { addDays, dayLabel, isoDay, lastDay, timeText } from './days'
 import { MiniRing } from './BudgetHome'
+import { flightCode } from './flightCode'
 import { formatCents } from './format'
 import { icons, taskIcon } from './icons'
 import { saved, useOnline, useResume } from './offline'
@@ -39,7 +40,7 @@ function flightWidget(f: FlightsHome | null): { title: string; sub: string; extr
     const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
     const leg = f.today.legs.find((l) => l.departure >= hhmm)
     return leg
-      ? { title: `${leg.origin} → ${leg.destination}`, sub: `${leg.flight} at ${leg.departure}`, extra: leg.tail ?? undefined }
+      ? { title: `${leg.origin} → ${leg.destination}`, sub: `${flightCode(leg.flight, leg.flown?.carrier)} at ${leg.departure}`, extra: leg.tail ?? undefined }
       : { title: f.today.overnight ? `Overnight in ${f.today.overnight.city ?? f.today.overnight.airport}` : 'Done flying today', sub: `Trip ${f.now.code}` }
   }
   if (f.next) {

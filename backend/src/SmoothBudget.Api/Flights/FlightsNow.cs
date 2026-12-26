@@ -14,9 +14,14 @@ namespace SmoothBudget.Api.Flights;
 /// the train home and the trip's summary).
 /// </summary>
 /// <param name="ReportUtc">The next report, for "commute" and "layover".</param>
+/// <param name="Steps">The trip's progress line, left to right (DECISIONS.md 465).</param>
+/// <param name="CommuteLeg">With "commute": "out" (to the trip) or "home" (after its last flight).</param>
 public sealed record NowDto(
     string State, TripSummaryDto? Trip, TripDayDto? Day, int? MinutesToReport, string? LeaveBy, CommutePlanDto? Commute, NowNightDto? Night, NowDoneDto? Done,
-    DateTime? ReportUtc = null);
+    DateTime? ReportUtc = null, IReadOnlyList<TripStepDto>? Steps = null, string? CommuteLeg = null);
+
+/// <summary>A step on a trip's progress line (DECISIONS.md 465): "commute", "flight" or "overnight", when it starts and ends, and whether it's done.</summary>
+public sealed record TripStepDto(string Kind, string Label, DateTime StartUtc, DateTime EndUtc, bool Done);
 
 /// <summary>The night away you're on (L13): the hotel as you keep it, the next report, and the van.</summary>
 /// <param name="VanUtc">The van time you typed for tonight.</param>
@@ -34,8 +39,14 @@ public sealed record VanRequest(DateOnly Night, DateTime? VanUtc);
 
 public sealed partial class FlightsService
 {
-    /// <summary>How long after a trip's last release the Now section still shows its summary and the train home.</summary>
-    public const int DoneHours = 12;
+    /// <summary>How long after the trip home the Now section still shows the trip's summary (DECISIONS.md 465).</summary>
+    public const int DoneHours = 18;
+    /// <summary>A friend's trip summary stays this long after their last flight is in.</summary>
+    public const int FriendDoneHours = 12;
+    /// <summary>A flight's card (yours, a friend's, one you track) stays this long after it's in.</summary>
+    public const int FlightDoneHours = 6;
+    /// <summary>A flight's card shows from this long before it leaves (or once the plane coming in for it is in the air).</summary>
+    public const int FlightSoonHours = 3;
     /// <summary>A trip starting within this many hours counts as today's, before report.</summary>
     public const int CommuteHours = 16;
     /// <summary>The van with nothing to go on: this long before report.</summary>
@@ -64,61 +75,173 @@ public sealed partial class FlightsService
 
     public async Task<NowDto> NowAsync(Guid householdId, CancellationToken ct)
     {
-        var trips = (await TripsAsync(householdId, ct)).Where(t => !t.Dropped).ToList();
+        var trips = (await TripsAsync(householdId, ct)).Where(t => !t.Dropped && t.Worked.Count > 0).ToList();
         var planes = await PlanesAsync(householdId, ct);
         var now = await NowLocalAsync(householdId, ct);
         var zone = await HomeZoneAsync(householdId, ct);
-        var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
-
         var nowUtc = clock.GetUtcNow().UtcDateTime;
-        var current = trips.FirstOrDefault(t => t.Pairing.Start <= now && now <= t.End)
-                      ?? trips.FirstOrDefault(t => t.Worked.Count > 0 && WindowUtc(t.Worked[0], zone).Report <= nowUtc && nowUtc <= WindowUtc(t.Worked[^1], zone).Release);
-        if (current is not null)
+        var settings = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(s => s.HouseholdId == householdId, ct);
+        var carriers = await CarriersAsync(householdId, ct);
+
+        // A trip's card (DECISIONS.md 465) shows from the day before it to 18 hours after the trip home. One on the way wins
+        // over one that's done.
+        TripWindow? active = null, done = null;
+        foreach (var t in trips.Where(t => DayBefore(t, zone) <= nowUtc && nowUtc <= WindowUtc(t.Worked[^1], zone).Release.AddHours(DoneHours + 8)))
         {
-            // A day at the hotel on a 24+ hour overnight isn't duty here: the overnight runs to the next report (DECISIONS.md 439).
-            var days = current.Worked;
-            var flown = await FlownAsync(householdId, current.FirstDay, current.LastDay, ct);
-            if (days.FirstOrDefault(d => WindowUtc(d, zone) is var w && w.Report <= nowUtc && nowUtc <= w.Release) is { } on)
-                return new NowDto("work", Summary(current, now, planes), Day(current, on, overnights, flown, zone), null, null, null, null, null);
-            var before = days.LastOrDefault(d => WindowUtc(d, zone).Release < nowUtc);
-            var after = days.FirstOrDefault(d => WindowUtc(d, zone).Report > nowUtc);
-            if (before is not null && after is not null)
-            {
-                var report = WindowUtc(after, zone).Report;
-                var night = await NightAsync(householdId, current, before, after, report, overnights, ct);
-                // Once the van has left, the overnight is over: the day's first flight takes its place.
-                if (night?.VanUtc is { } van && nowUtc >= van)
-                    return new NowDto("work", Summary(current, now, planes), Day(current, after, overnights, flown, zone), (int)Math.Ceiling((report - nowUtc).TotalMinutes),
-                        null, null, null, null, report);
-                return new NowDto("layover", Summary(current, now, planes), Day(current, before, overnights, flown, zone), (int)Math.Ceiling((report - nowUtc).TotalMinutes),
-                    null, null, night, null, report);
-            }
+            var x = await WindowAsync(householdId, t, zone, settings, ct);
+            if (nowUtc >= x.ShowFromUtc && nowUtc <= x.HomeEndUtc) active ??= x;
+            else if (nowUtc > x.HomeEndUtc && nowUtc <= x.HomeEndUtc.AddHours(DoneHours)) done = x;
+        }
+        if (active is not null) return await ActiveAsync(householdId, active, trips, now, nowUtc, zone, planes, carriers, settings, ct);
+        if (done is not null)
+        {
+            var last = done.Trip;
+            var trip = await TripAsync(householdId, last.Year, last.Month, last.Pairing.Key, ct);
+            var summary = trip is null ? null : new NowDoneDto(
+                last.Pairing.Days.Sum(d => d.Legs.Count(l => !l.Deadhead)), last.Pairing.BlockMinutes, last.Pairing.CreditMinutes, last.Pairing.TafbMinutes,
+                last.Nights.Count(), trip.Pay?.TotalCents, trip.Pay?.AfterTaxCents, trip.Pay?.FlatNetPercent);
+            return new NowDto("done", Summary(last, now, planes), null, null, null, done.Plan?.Home is null ? null : done.Plan, null, summary, null,
+                Steps(done, nowUtc, carriers));
         }
 
         var next = trips.FirstOrDefault(t => t.Pairing.Start > now);
-        var last = trips.LastOrDefault(t => t.End < now);
-        var startsSoon = next is not null && (next.Pairing.Start - now).TotalHours <= CommuteHours && DateOnly.FromDateTime(next.Pairing.Start) <= DateOnly.FromDateTime(now).AddDays(1);
-        if (last is not null && (now - last.End).TotalHours <= DoneHours && !(startsSoon && (next!.Pairing.Start - now).TotalHours <= 3))
-        {
-            var trip = await TripAsync(householdId, last.Year, last.Month, last.Pairing.Key, ct);
-            var plan = await commute.PlanAsync(householdId, last.Pairing, ct);
-            var done = trip is null ? null : new NowDoneDto(
-                last.Pairing.Days.Sum(d => d.Legs.Count(l => !l.Deadhead)), last.Pairing.BlockMinutes, last.Pairing.CreditMinutes, last.Pairing.TafbMinutes,
-                last.Nights.Count(), trip.Pay?.TotalCents, trip.Pay?.AfterTaxCents, trip.Pay?.FlatNetPercent);
-            return new NowDto("done", Summary(last, now, planes), null, null, null, plan?.Home is null ? null : plan, null, done);
-        }
         if (next is null) return new NowDto("off", null, null, null, null, null, null, null);
-
         var minutes = (int)Math.Ceiling((next.Pairing.Start - now).TotalMinutes);
         // When to leave for it, on a day off too: the train (L10), or your minutes before report.
-        var settings = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(s => s.HouseholdId == householdId, ct);
-        var out_ = await commute.PlanAsync(householdId, next.Pairing, ct);
-        var leaveBy = out_?.Out?.LeaveBy
+        var plan = await commute.PlanAsync(householdId, next.Pairing, ct);
+        var leaveBy = plan?.Out?.LeaveBy
                       ?? (settings?.LeaveMinutes is { } lm ? next.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
-        if (!startsSoon) return new NowDto("off", Summary(next, now, planes), null, minutes, leaveBy, out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
-        var first = next.Pairing.Days[0];
-        return new NowDto("commute", Summary(next, now, planes), Day(next, first, overnights, await FlownAsync(householdId, first.Date, first.Date, ct), zone), minutes, leaveBy,
-            out_?.Out is null ? null : out_, null, null, Utc(next.Pairing.Start, zone));
+        return new NowDto("off", Summary(next, now, planes), null, minutes, leaveBy, plan?.Out is null ? null : plan, null, null, Utc(next.Pairing.Start, zone));
+    }
+
+    /// <summary>The trip on the way (DECISIONS.md 465): the commute out, a flight, an overnight, or the commute home.</summary>
+    private async Task<NowDto> ActiveAsync(Guid householdId, TripWindow x, List<FlownTrip> trips, DateTime now, DateTime nowUtc, TimeZoneInfo zone,
+        Dictionary<(DateOnly, string, string), string> planes, Dictionary<string, string> carriers, FlightSettings? settings, CancellationToken ct)
+    {
+        var t = x.Trip;
+        var days = x.Days;
+        var overnights = await OvernightsByKeyAsync(householdId, trips, ct);
+        var flown = await FlownAsync(householdId, t.FirstDay, t.LastDay, ct);
+        var steps = Steps(x, nowUtc, carriers);
+        var summary = Summary(t, now, planes);
+        int Until(DateTime at) => (int)Math.Ceiling((at - nowUtc).TotalMinutes);
+        if (nowUtc < x.CommuteEndUtc)
+        {
+            var leaveBy = x.Plan?.Out?.LeaveBy
+                          ?? (settings?.LeaveMinutes is { } lm ? t.Pairing.Start.AddMinutes(-lm).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture) : null);
+            return new NowDto("commute", summary, Day(t, days[0].Day, overnights, flown, zone), Until(days[0].ReportUtc), leaveBy,
+                x.Plan?.Out is null ? null : x.Plan, null, null, days[0].ReportUtc, steps, "out");
+        }
+        for (var i = 0; i < days.Count; i++)
+        {
+            var start = i == 0 ? x.CommuteEndUtc : x.NightEndsUtc[i - 1];
+            if (nowUtc >= start && nowUtc <= days[i].LastInUtc)
+                return new NowDto("work", summary, Day(t, days[i].Day, overnights, flown, zone), nowUtc < days[i].ReportUtc ? Until(days[i].ReportUtc) : null,
+                    null, null, null, null, days[i].ReportUtc, steps);
+            if (i < days.Count - 1 && nowUtc > days[i].LastInUtc && nowUtc < x.NightEndsUtc[i])
+            {
+                var night = await NightAsync(householdId, t, days[i].Day, days[i + 1].Day, days[i + 1].ReportUtc, overnights, ct);
+                return new NowDto("layover", summary, Day(t, days[i].Day, overnights, flown, zone), Until(days[i + 1].ReportUtc), null, null, night, null,
+                    days[i + 1].ReportUtc, steps);
+            }
+        }
+        // After the trip's last flight: the way home.
+        return new NowDto("commute", summary, Day(t, days[^1].Day, overnights, flown, zone), null, null, x.Plan?.Home is null ? null : x.Plan, null, null, null,
+            steps, "home");
+    }
+
+    /// <summary>When a trip's card starts showing: the start of the day before its first day, at home.</summary>
+    private static DateTime DayBefore(FlownTrip t, TimeZoneInfo zone) => Utc(t.FirstDay.AddDays(-1).ToDateTime(TimeOnly.MinValue), zone);
+
+    /// <summary>
+    /// When each part of a trip happens (DECISIONS.md 465): the card from the day before; the commute out until the train
+    /// leaves (else your minutes before report, else report); each day from then, or from the van, to its last flight at the
+    /// gate; each overnight to the van, else the next report; the trip home to when you're home (else 90 minutes after release).
+    /// </summary>
+    private sealed record TripWindow(FlownTrip Trip, List<DayTime> Days, DateTime ShowFromUtc, DateTime CommuteEndUtc, List<DateTime> NightEndsUtc,
+        DateTime HomeEndUtc, CommutePlanDto? Plan);
+
+    /// <summary>One flight's times as flown (else as expected, else as scheduled), with its live row when there is one.</summary>
+    private sealed record LegTime(DutyDay Day, ScheduleLeg Leg, DateTime StartUtc, DateTime EndUtc, LegWatch? Watch)
+    {
+        /// <summary>Done once it's touched down (DECISIONS.md 465), not only at the gate.</summary>
+        public bool Done(DateTime nowUtc) => nowUtc >= EndUtc || Watch?.ActualOnUtc is not null || Watch?.ActualInUtc is not null;
+    }
+
+    private sealed record DayTime(DutyDay Day, DateTime ReportUtc, DateTime ReleaseUtc, List<LegTime> Legs)
+    {
+        /// <summary>When the day's last flight is at the gate: the overnight (or the way home) starts then.</summary>
+        public DateTime LastInUtc => Legs.Count > 0 ? Legs[^1].EndUtc : ReleaseUtc;
+    }
+
+    private static List<DayTime> Times(FlownTrip t, TimeZoneInfo zone, IReadOnlyList<LegWatch> watches) =>
+        t.Worked.Select(d =>
+        {
+            var (report, release) = WindowUtc(d, zone);
+            var legs = d.Legs.Select(l =>
+            {
+                var dep = At(d.Date, l.Departure, l.Origin, zone);
+                var arr = At(d.Date, l.Arrival, l.Destination, zone);
+                if (arr < dep) arr = At(d.Date.AddDays(1), l.Arrival, l.Destination, zone);
+                if (dep < report) (dep, arr) = (dep.AddDays(1), arr.AddDays(1));
+                var w = watches.FirstOrDefault(x => x.Date == d.Date && x.Flight == l.Flight && x.Origin == l.Origin.ToUpperInvariant());
+                return new LegTime(d, l, w?.ActualOutUtc ?? w?.EstimatedOutUtc ?? dep, w?.ActualInUtc ?? w?.EstimatedInUtc ?? arr, w);
+            }).ToList();
+            return new DayTime(d, report, release, legs);
+        }).ToList();
+
+    private Task<List<LegWatch>> WatchesAsync(Guid householdId, FlownTrip t, CancellationToken ct) =>
+        db.LegWatches.AsNoTracking().Where(w => w.HouseholdId == householdId && w.Watch == null && !w.Personal && w.Date >= t.FirstDay && w.Date <= t.LastDay).ToListAsync(ct);
+
+    private async Task<Dictionary<string, string>> CarriersAsync(Guid householdId, CancellationToken ct) =>
+        await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Flight, c => c.Carrier, ct);
+
+    /// <summary>A day's "HH:mm" at home, in UTC.</summary>
+    private static DateTime AtHome(DateOnly date, string hm, TimeZoneInfo zone) =>
+        Utc(date.ToDateTime(TimeOnly.ParseExact(hm, "HH:mm", System.Globalization.CultureInfo.InvariantCulture)), zone);
+
+    private async Task<TripWindow> WindowAsync(Guid householdId, FlownTrip t, TimeZoneInfo zone, FlightSettings? settings, CancellationToken ct)
+    {
+        var days = Times(t, zone, await WatchesAsync(householdId, t, ct));
+        var plan = await commute.PlanAsync(householdId, t.Pairing, ct);
+        var vans = await db.VanTimes.AsNoTracking().Where(v => v.HouseholdId == householdId && v.Night >= t.FirstDay && v.Night <= t.LastDay)
+            .ToDictionaryAsync(v => v.Night, v => DateTime.SpecifyKind(v.VanUtc, DateTimeKind.Utc), ct);
+        var report = days[0].ReportUtc;
+        var commuteEnd = plan?.Out is { } o ? AtHome(o.Date, o.Train.Departs, zone) : settings?.LeaveMinutes is { } lm ? report.AddMinutes(-lm) : report;
+        if (commuteEnd > report) commuteEnd = report;
+        var nightEnds = days.Take(days.Count - 1).Select((d, i) =>
+            vans.TryGetValue(d.Day.Date, out var van) && van > d.LastInUtc && van < days[i + 1].ReportUtc ? van : days[i + 1].ReportUtc).ToList();
+        var last = days[^1];
+        var homeEnd = last.ReleaseUtc.AddMinutes(90);
+        if (plan?.Home is { } h)
+        {
+            homeEnd = AtHome(h.Date, h.Home, zone);
+            if (homeEnd < AtHome(h.Date, h.Train.Departs, zone)) homeEnd = homeEnd.AddDays(1);
+        }
+        if (homeEnd < last.LastInUtc) homeEnd = last.LastInUtc.AddMinutes(90);
+        return new TripWindow(t, days, DayBefore(t, zone), commuteEnd, nightEnds, homeEnd, plan);
+    }
+
+    /// <summary>The trip's progress line (DECISIONS.md 465): the commute, each flight, each overnight, the commute home.</summary>
+    private static List<TripStepDto> Steps(TripWindow x, DateTime nowUtc, Dictionary<string, string> carriers, bool commutes = true)
+    {
+        var steps = new List<TripStepDto>();
+        if (commutes && x.Plan?.Out is not null) steps.Add(new("commute", "Commute", x.ShowFromUtc, x.CommuteEndUtc, nowUtc >= x.CommuteEndUtc));
+        for (var i = 0; i < x.Days.Count; i++)
+        {
+            var d = x.Days[i];
+            foreach (var l in d.Legs)
+                steps.Add(new("flight", $"{FlightCodes.Code(l.Leg.Flight, carriers.GetValueOrDefault(l.Leg.Flight) ?? l.Watch?.SoldAs)} {l.Leg.Origin.ToUpperInvariant()} → {l.Leg.Destination.ToUpperInvariant()}",
+                    l.StartUtc, l.EndUtc, l.Done(nowUtc)));
+            if (i < x.Days.Count - 1)
+            {
+                var end = x.NightEndsUtc.Count > i ? x.NightEndsUtc[i] : x.Days[i + 1].ReportUtc;
+                var airport = x.Trip.Nights.FirstOrDefault(n => n.Night == d.Day.Date).Airport ?? d.Legs.LastOrDefault()?.Leg.Destination.ToUpperInvariant() ?? "";
+                steps.Add(new("overnight", $"Overnight · {Airports.Find(airport)?.City ?? airport}", d.LastInUtc, end, nowUtc >= end));
+            }
+        }
+        if (commutes && x.Plan?.Home is not null) steps.Add(new("commute", "Commute home", x.Days[^1].LastInUtc, x.HomeEndUtc, nowUtc >= x.HomeEndUtc));
+        return steps;
     }
 
     private async Task<NowNightDto?> NightAsync(Guid householdId, FlownTrip t, DutyDay before, DutyDay after, DateTime reportUtc,

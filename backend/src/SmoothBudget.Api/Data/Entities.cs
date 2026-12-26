@@ -1123,7 +1123,7 @@ public class FlightSettings
     public string? OperatorCode { get; set; }
     /// <summary>What you do when the plane stays overnight (L7). Null means the default list.</summary>
     public List<string>? RonChecklist { get; set; }
-    /// <summary>A day's last leg landing at an outstation from this hour is "RON likely" when there's no data (L7).</summary>
+    /// <summary>Was the hour from which a day's last leg away from base was "RON likely" (L7); no longer used (DECISIONS.md 465).</summary>
     public int RonAfterHour { get; set; } = 20;
     /// <summary>The phase timers (L8): boarding starts this long before departure; taxi, climb and descent take about this long.</summary>
     public int BoardingMinutes { get; set; } = 30;
@@ -1229,6 +1229,8 @@ public class LegWatch
     public bool Personal { get; set; }
     /// <summary>The full flight number to look up ("UA1234"), for a personal flight; your airline's code plus the number otherwise.</summary>
     public string? Ident { get; set; }
+    /// <summary>The airline the flight is sold as ("UA"), from the flight data's codeshares (DECISIONS.md 465).</summary>
+    public string? SoldAs { get; set; }
     /// <summary>When the top-of-descent RON reminder went (L8).</summary>
     public DateTime? RonRemindedUtc { get; set; }
     public string? FaFlightId { get; set; }

@@ -83,6 +83,19 @@ public class CommuteApiTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task A_late_train_keeps_your_leave_by_and_says_how_late_it_is()
+    {
+        // Thursday 10:45: your 11:23 from Bravo is running 20 minutes late. Late trains often catch up, so you still leave by
+        // 11:13 for it (DECISIONS.md 465); only a cancelled train moves you to another.
+        var (c, _, _) = await UserAsync(new DateTimeOffset(2027, 2, 4, 17, 45, 0, TimeSpan.Zero));
+        Assert.Equal(HttpStatusCode.NoContent, (await SaveAsync(c, "200")).StatusCode);
+        app.Transit.Live = MadeUpTransit.Feed(new MadeUpTransit.Update(MadeUpTransit.Out("11:13"), "20270204", Delay: 1200));
+        app.Services.GetRequiredService<TransitCache>().Live = null;
+        var o = (await PlanAsync(c))!.Out!;
+        Assert.Equal(("11:13", "11:23", "20 min late", (string?)null), (o.LeaveBy, o.Train.ScheduledDeparts, o.Train.Status, o.Change));
+    }
+
+    [Fact]
     public async Task A_trip_shows_when_to_leave_which_train_a_backup_and_the_ride_home()
     {
         var (c, _, _) = await UserAsync(new DateTimeOffset(2027, 2, 1, 15, 0, 0, TimeSpan.Zero));

@@ -44,8 +44,10 @@ public sealed record FriendTripDto(string Key, DateOnly FirstDay, DateOnly LastD
 /// One of a friend's flights (L13): its number, cities and times, local at each airport, and what their own live flight
 /// data says ("before", "out", "air", "landed", "in"), with the delay and the expected landing.
 /// </summary>
+/// <param name="Carrier">The airline it's sold as, for its code ("UA5813").</param>
+/// <param name="Id">Their watched leg, for its card and page (DECISIONS.md 465), when their live data follows it.</param>
 public sealed record FriendLegDto(DateOnly Date, string Flight, string Origin, string Destination, string Departure, string Arrival, bool Deadhead,
-    string? Phase, int? DelayMinutes, string? ExpectedIn, bool Cancelled);
+    string? Phase, int? DelayMinutes, string? ExpectedIn, bool Cancelled, string Carrier = "UA", Guid? Id = null);
 /// <summary>Someone who shares their trips with you, and their trips from today on. Flights: they share those too; Following: you get a push when each lands.</summary>
 /// <param name="Solo">Their flights that aren't part of a work trip (personal flights), with "Your flights" shared (DECISIONS.md 455).</param>
 public sealed record FriendTripsDto(Guid FriendId, string Name, IReadOnlyList<FriendTripDto> Trips, bool Flights = false, bool Following = false,
@@ -199,7 +201,7 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
                         var live = w is null ? null : FlightLiveService.Dto(w, null, zone);
                         return new FriendLegDto(d.Date, l.Flight, l.Origin.ToUpperInvariant(), l.Destination.ToUpperInvariant(),
                             l.Departure.ToString("HH:mm", CultureInfo.InvariantCulture), l.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), l.Deadhead,
-                            live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false);
+                            live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false, live?.Carrier ?? FlightCodes.CarrierOf(l.Flight), w?.Id);
                     })).ToList();
                     // On a layover: the city they're in tonight (never the hotel).
                     if (t.Pairing.Days.LastOrDefault(d => WindowUtc(d, zone).Release < nowUtc) is { } before && t.Pairing.Days.Any(d => WindowUtc(d, zone).Report > nowUtc)
@@ -221,7 +223,8 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
                     var w = rows.FirstOrDefault(x => x.Date == f.Date && x.Flight == f.Ident && x.Origin == f.Origin);
                     var live = w is null ? null : FlightLiveService.Dto(w, null, zone);
                     return new FriendLegDto(f.Date, f.Ident, f.Origin, f.Destination, f.Departure.ToString("HH:mm", CultureInfo.InvariantCulture),
-                        f.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), true, live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false);
+                        f.Arrival.ToString("HH:mm", CultureInfo.InvariantCulture), true, live?.Phase, live?.DelayMinutes, live?.ActualIn ?? live?.ExpectedIn, live?.Cancelled ?? false,
+                        live?.Carrier ?? FlightCodes.CarrierOf(f.Ident), w?.Id);
                 })
                 // Yesterday's only while it's still flying.
                 .Where(l => l.Date >= today || l.Phase is "out" or "air" or "landed").ToList();
@@ -329,10 +332,11 @@ public sealed partial class FlightsService(AppDbContext db, TimeProvider clock, 
         if (rows.Count == 0) return [];
         var home = ScheduleCsvParser.FindZone(await db.Households.Where(h => h.Id == householdId).Select(h => h.TimeZoneId).SingleAsync(ct)) ?? TimeZoneInfo.Utc;
         var s = await db.FlightSettings.AsNoTracking().SingleOrDefaultAsync(x => x.HouseholdId == householdId, ct);
+        var carriers = await db.CarrierOverrides.AsNoTracking().Where(c => c.HouseholdId == householdId).ToDictionaryAsync(c => c.Flight, c => c.Carrier, ct);
         return rows.ToDictionary(w => (w.Date, w.Flight, w.Origin), w =>
         {
-            var d = FlightLiveService.Dto(w, s, home);
-            return new LegFlownDto(w.Id, d.Tail, d.TailFrom, d.ActualOut, d.ActualIn, d.Ron?.State, d.Aircraft);
+            var d = FlightLiveService.Dto(w, s, home, carriers.GetValueOrDefault(w.Flight));
+            return new LegFlownDto(w.Id, d.Tail, d.TailFrom, d.ActualOut, d.ActualIn, d.Ron?.State, d.Aircraft, d.ActualOn, d.Carrier);
         });
     }
 

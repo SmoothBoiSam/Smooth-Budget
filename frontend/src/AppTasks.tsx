@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { lifeApi, mine, type LifeTask } from './api'
 import { icons, taskIcon } from './icons'
 import { CountBubble, Row, Rows } from './ui'
+import { onTasksChanged } from './taskEvents'
 
 /**
  * An app's tasks, at the top right of its home page (DECISIONS.md 351): a round button with the tasks icon and how many
@@ -15,10 +16,14 @@ export function AppTasks({ source, name }: { source: string; name: string }) {
   const close = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    lifeApi
-      .tasks()
-      .then(setTasks)
-      .catch(() => undefined) // no button until they load
+    const load = () =>
+      void lifeApi
+        .tasks()
+        .then(setTasks)
+        .catch(() => undefined) // no button until they load
+    load()
+    // Again after a sync brings in something new (an instant update's transactions to review), so the bubble shows it.
+    return onTasksChanged(load)
   }, [])
 
   useEffect(() => {

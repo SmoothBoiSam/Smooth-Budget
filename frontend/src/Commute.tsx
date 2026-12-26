@@ -43,46 +43,49 @@ export function CommuteCard({ year, month, tripKey, part }: { year: number; mont
       .catch(() => setPlan(null))
   }, [year, month, tripKey])
   if (!plan) return null
-  const o = plan.out
-  const h = plan.home
-  if (part === 'out' && !o && !plan.note) return null
-  if (part === 'home' && !h) return null
+  if (part === 'out' && !plan.out && !plan.note) return null
+  if (part === 'home' && !plan.home) return null
   return (
     <Section title={part === 'out' ? 'Commute' : 'Commute Home'}>
-      {part === 'out' ? (
-        <div>
-          {o ? (
-            <>
-              <p className="text-xs text-ink-soft">{shortDay(o.date)}</p>
-              <p className="text-lg font-bold text-gold-ink">Leave home by {o.leaveBy}</p>
-              <p className="text-sm">
-                Take the <b>{o.train.departs}</b> {o.train.route} from {plan.station}
-                <Status t={o.train} />
-              </p>
-              {o.change && <p className="mt-2 rounded-2xl bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-ink">{o.change}</p>}
-              {o.backup && <p className="mt-1 text-xs text-ink-soft">Backup: the {o.backup.departs}</p>}
-            </>
-          ) : (
-            <p className="text-sm text-ink-soft">{plan.note}</p>
-          )}
-        </div>
-      ) : (
-        h && (
-          <div>
-            <p className="text-xs text-ink-soft">
-              {shortDay(h.date)} · released {h.release}
-            </p>
-            <p className="text-lg font-bold">Train home at {h.train.departs}</p>
-            <p className="text-sm">
-              The {h.train.route} from {plan.airport}
-              <Status t={h.train} />
-            </p>
-            {h.home && <p className="mt-1 text-xs text-ink-soft">Home about {h.home}</p>}
-          </div>
-        )
-      )}
+      <CommuteBody plan={plan} part={part} />
     </Section>
   )
+}
+
+/** The commute out or home, as the trip page and the Now section show it (DECISIONS.md 465): no title. */
+export function CommuteBody({ plan, part }: { plan: CommutePlan; part: 'out' | 'home' }) {
+  const o = plan.out
+  const h = plan.home
+  return part === 'out' ? (
+    <div>
+      {o ? (
+        <>
+          <p className="text-xs text-ink-soft">{shortDay(o.date)}</p>
+          <p className="text-lg font-bold text-gold-ink">Leave home by {o.leaveBy}</p>
+          <p className="text-sm">
+            Take the <b>{o.train.departs}</b> {o.train.route} from {plan.station}
+            <Status t={o.train} />
+          </p>
+          {o.change && <p className="mt-2 rounded-2xl bg-gold/20 px-3 py-2 text-xs font-semibold text-gold-ink">{o.change}</p>}
+          {o.backup && <p className="mt-1 text-xs text-ink-soft">Backup: the {o.backup.departs}</p>}
+        </>
+      ) : (
+        <p className="text-sm text-ink-soft">{plan.note}</p>
+      )}
+    </div>
+  ) : h ? (
+    <div>
+      <p className="text-xs text-ink-soft">
+        {shortDay(h.date)} · released {h.release}
+      </p>
+      <p className="text-lg font-bold">Train home at {h.train.departs}</p>
+      <p className="text-sm">
+        The {h.train.route} from {plan.airport}
+        <Status t={h.train} />
+      </p>
+      {h.home && <p className="mt-1 text-xs text-ink-soft">Home about {h.home}</p>}
+    </div>
+  ) : null
 }
 
 const clamp = (v: string) => Math.max(0, Math.min(180, Number(v.replace(/\D/g, '')) || 0))

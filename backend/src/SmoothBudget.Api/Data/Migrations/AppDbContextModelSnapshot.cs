@@ -1691,6 +1691,10 @@ namespace SmoothBudget.Api.Data.Migrations
                     b.Property<int>("Seq")
                         .HasColumnType("integer");
 
+                    b.Property<string>("SoldAs")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
                     b.Property<string>("Status")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { flightsApi, type FoundFlight, type LegLive } from './api'
 import { shortDay } from './days'
+import { flightCode } from './flightCode'
 import { icons } from './icons'
 import { fieldCls, labelCls } from './pets'
 import { Button, ErrorNotice, Page, PageHeader, Row, Rows, Section, sheetCls } from './ui'
@@ -88,7 +89,7 @@ export function FlightSearchScreen() {
           <div className="neu overflow-hidden rounded-3xl">
             <Rows>
               {found.map((f) => (
-                <Row key={f.id} icon={icons.plane} label={`${f.flight} · ${f.origin} → ${f.destination}`} hint={`${shortDay(f.date)} · ${f.departure}–${f.arrival}`} href={`#/flights/leg/${f.id}`} />
+                <Row key={f.id} icon={icons.plane} label={`${flightCode(f.flight)} · ${f.origin} → ${f.destination}`} hint={`${shortDay(f.date)} · ${f.departure}–${f.arrival}`} href={`#/flights/leg/${f.id}`} />
               ))}
             </Rows>
           </div>
@@ -154,8 +155,8 @@ export function WatchBubble({ leg, onChanged }: { leg: LegLive; onChanged: () =>
       {open &&
         createPortal(
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setOpen(false)}>
-            <div className={sheetCls} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Flight ${leg.flight}`}>
-              <h2 className="text-lg font-bold">Flight {leg.flight}</h2>
+            <div className={sheetCls} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={`Flight ${flightCode(leg.flight, leg.carrier)}`}>
+              <h2 className="text-lg font-bold">Flight {flightCode(leg.flight, leg.carrier)}</h2>
               <div className="mt-4 grid gap-2">
                 {options.map((o) => (
                   <Button key={o.action} disabled={busy} kind={o.danger ? 'secondary' : 'primary'} className={o.danger ? 'text-danger' : ''} onClick={() => void act(o.action)}>
@@ -194,7 +195,7 @@ export function TrackingSection({ onError }: { onError: (e: unknown) => void }) 
               <Row
                 key={l.id}
                 icon={icons.plane}
-                label={`${l.flight} · ${l.origin} → ${l.destination}`}
+                label={`${flightCode(l.flight, l.carrier)} · ${l.origin} → ${l.destination}`}
                 hint={[shortDay(l.date), `${l.departure}–${l.arrival}`, status(l)].filter(Boolean).join(' · ')}
                 href={`#/flights/leg/${l.id}`}
               />

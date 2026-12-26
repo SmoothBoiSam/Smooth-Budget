@@ -88,8 +88,19 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         // The morning of the trip, before report (12:15): the first flight and how long until report.
         At(4, 10);
         var commute = await NowAsync(c);
-        Assert.Equal(("commute", 135, "T1001"), (commute.State, commute.MinutesToReport, commute.Trip!.Code));
+        Assert.Equal(("commute", 135, "T1001", "out"), (commute.State, commute.MinutesToReport, commute.Trip!.Code, commute.CommuteLeg));
         Assert.Equal(new DateOnly(2027, 2, 4), commute.Day!.Date);
+        // The progress line (DECISIONS.md 465): each flight and overnight in order (no commute set up here), nothing done yet.
+        var steps = commute.Steps!;
+        Assert.Equal(trip.Trip.Legs + trip.Trip.Overnights.Count, steps.Count);
+        Assert.Equal("flight", steps[0].Kind);
+        Assert.StartsWith("UA", steps[0].Label);
+        Assert.Contains(steps, s => s.Kind == "overnight");
+        Assert.All(steps, s => Assert.False(s.Done));
+
+        // The day before the trip, the card already shows: the commute out.
+        At(3, 9);
+        Assert.Equal(("commute", "out"), ((await NowAsync(c)).State, (await NowAsync(c)).CommuteLeg));
 
         // On duty: the day's flights (the screen follows the live flight itself).
         At(4, 14);
@@ -123,14 +134,22 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         Assert.Equal(HttpStatusCode.BadRequest,
             (await c.PutAsJsonAsync($"/api/flights/overnights/{night.OvernightId}", new OvernightRequest(Rating: 6), Json)).StatusCode);
 
-        // The trip's last release: what it came to, for 12 hours, then a day off again.
-        var end = trip.Trip.End;
-        At(end.Day, end.Hour + 1);
+        // After the trip's last flight: the way home (90 minutes after release with no commute set up), then what the trip
+        // came to, for 18 hours, then a day off again.
+        var end = DateTime.SpecifyKind(trip.Trip.End, DateTimeKind.Unspecified);
+        void After(int hours) => app.Clock.SetUtcNow(new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(end.AddHours(hours), Denver), TimeSpan.Zero));
+        After(1);
+        var home = await NowAsync(c);
+        Assert.Equal(("commute", "home"), (home.State, home.CommuteLeg));
+        After(2);
         var done = await NowAsync(c);
         Assert.Equal(("done", "T1001"), (done.State, done.Trip!.Code));
         Assert.Equal((trip.Trip.Legs, trip.TafbMinutes, 3), (done.Done!.Flights, done.Done.TafbMinutes, done.Done.Nights));
         Assert.Equal(trip.Pay!.AfterTaxCents, done.Done.AfterTaxCents);
-        At(end.Day + 1, end.Hour + 1);
+        Assert.All(done.Steps!, s => Assert.True(s.Done));
+        After(19);
+        Assert.Equal("done", (await NowAsync(c)).State);
+        After(25);
         Assert.Equal("off", (await NowAsync(c)).State);
     }
 
@@ -342,6 +361,30 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         var held = (await c.GetFromJsonAsync<TripDto>($"/api/flights/trip?year=2027&month=2&key={Uri.EscapeDataString(Key)}", Json))!;
         Assert.Equal(11_25, held.Pay!.HoldingCents);
         Assert.Equal(after.Pay.TotalCents + 11_25, held.Pay.TotalCents);
+    }
+
+    [Fact]
+    public async Task Your_own_flight_has_a_now_card_from_3_hours_before_it_leaves_to_6_hours_after_it_lands()
+    {
+        var c = await UserAsync();
+        await c.PostAsJsonAsync("/api/flights/personal", new PersonalFlightRequest(new DateOnly(2027, 2, 20), "UA1234", "DEN", "LAX", "08:00", "09:45", null, null), Json);
+        async Task<NowCardsDto> CardsAsync()
+        {
+            await c.GetAsync("/api/flights/next"); // the flight's live row
+            return (await c.GetFromJsonAsync<NowCardsDto>("/api/flights/now-cards", Json))!;
+        }
+        At(20, 4);
+        Assert.Empty((await CardsAsync()).Flights);
+        At(20, 6);
+        var card = Assert.Single((await CardsAsync()).Flights);
+        Assert.Equal(("UA1234", "UA"), (card.Flight, card.Carrier));
+        // It lands at 09:45 in Los Angeles (10:45 in Denver): the card stays until 16:45 Denver time.
+        At(20, 16, 30);
+        Assert.Single((await CardsAsync()).Flights);
+        At(20, 17);
+        Assert.Empty((await CardsAsync()).Flights);
+        Assert.Empty((await CardsAsync()).Tracked);
+        Assert.Empty((await CardsAsync()).Friends);
     }
 
     [Fact]

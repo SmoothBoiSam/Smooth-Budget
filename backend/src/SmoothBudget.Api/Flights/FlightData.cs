@@ -80,7 +80,8 @@ public sealed record FaFlight(
     [property: JsonPropertyName("terminal_origin")] string? TerminalOrigin = null,
     [property: JsonPropertyName("gate_destination")] string? GateDestination = null,
     [property: JsonPropertyName("terminal_destination")] string? TerminalDestination = null,
-    [property: JsonPropertyName("filed_altitude")] int? FiledAltitude = null);
+    [property: JsonPropertyName("filed_altitude")] int? FiledAltitude = null,
+    [property: JsonPropertyName("codeshares_iata")] IReadOnlyList<string>? CodesharesIata = null);
 
 public sealed record FaFlights([property: JsonPropertyName("flights")] IReadOnlyList<FaFlight>? Flights);
 

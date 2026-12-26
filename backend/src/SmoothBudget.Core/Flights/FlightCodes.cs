@@ -19,6 +19,26 @@ public static class FlightCodes
         return Carriers.ContainsKey(letters) ? letters : "UA";
     }
 
+    /// <summary>
+    /// The airline a flight is sold as (DECISIONS.md 465): the first of the flight data's codeshares ("UA5813") with the same
+    /// number and an airline the app knows. Null when none has.
+    /// </summary>
+    public static string? SoldAs(IReadOnlyList<string>? codeshares, string flight)
+    {
+        var digits = new string(flight.SkipWhile(char.IsAsciiLetter).ToArray());
+        if (digits.Length == 0 || codeshares is null) return null;
+        foreach (var c in codeshares)
+        {
+            var letters = new string(c.TakeWhile(char.IsAsciiLetterOrDigit).Take(2).ToArray()).ToUpperInvariant();
+            if (Carriers.ContainsKey(letters) && c.Length > 2 && c[2..].TrimStart('0') == digits.TrimStart('0')) return letters;
+        }
+        return null;
+    }
+
+    /// <summary>A flight number with its airline in front ("UA5813"); one that already has letters stays as it is.</summary>
+    public static string Code(string flight, string? carrier) =>
+        flight.Length > 0 && char.IsAsciiLetter(flight[0]) ? flight.ToUpperInvariant() : (carrier ?? CarrierOf(flight)) + flight;
+
     /// <summary>"CRJ200", "CRJ700", "E175" from a CSV type, the flight-data service's type code or the short code the app shows ("550").</summary>
     public static string? AircraftName(string? code) => code is null ? null : new string(code.Where(char.IsAsciiLetterOrDigit).ToArray()).ToUpperInvariant() switch
     {

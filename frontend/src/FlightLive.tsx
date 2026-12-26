@@ -33,9 +33,24 @@ export function LiveBadge({ live, savedUtc, now }: { live: boolean; savedUtc: st
  * The phase of flight (L13, DECISIONS.md 440, 443): where the flight is now, big, and a countdown to the next phase, from the
  * live plane when the feed sees it, else the timers. Only live data moves it.
  */
-export function PhaseCard({ leg, timing, now, pos, cruiseFeet }: { leg: LegLive; timing: Timing; now: number; pos: PlanePosition | null; cruiseFeet: number | null }) {
+export function PhaseCard({
+  leg,
+  timing,
+  now,
+  pos,
+  cruiseFeet,
+  assume = false,
+}: {
+  leg: LegLive
+  timing: Timing
+  now: number
+  pos: PlanePosition | null
+  cruiseFeet: number | null
+  /** Offline or not updated yet: the clock moves the phase on (DECISIONS.md 465). */
+  assume?: boolean
+}) {
   if (leg.cancelled) return null
-  const f = liveFlight(leg, timing, pos, now, cruiseFeet)
+  const f = liveFlight(leg, timing, pos, now, cruiseFeet, assume)
   const cur = f.step
   const title = cur === 'before' ? 'Before boarding' : cur === 'done' ? 'At the gate' : STEP[cur].title
   return (

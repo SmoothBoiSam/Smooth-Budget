@@ -251,15 +251,18 @@ public sealed class CommuteService(
     }
 
     /// <param name="planned">Your scheduled train as the live feed has it now: null when it's cancelled or skips your station.</param>
+    /// <remarks>
+    /// A late train keeps your plan (DECISIONS.md 465): it shows how late it's running, but you still leave by the scheduled
+    /// time, since late trains often catch up. Only a train that's cancelled or skips your station moves you to the next one.
+    /// </remarks>
     private static CommuteOutDto OutDto(CommuteOut plan, CommuteOut? live, TrainTime? planned, DateTime report, bool backup, Timetable table)
     {
-        var use = live ?? plan;
-        string? change = null;
-        // Your scheduled train is gone or now too late: say which; the plan shown is the next option.
-        if (live is not null && live.Train.Trip.Id != plan.Train.Trip.Id)
-            change = $"Your {Hm(plan.Train.ScheduledDeparts)} {plan.Train.Trip.Route} is " + (planned is null ? "cancelled." : $"running {planned.LateMinutes} min late.");
-        return new CommuteOutDto(DateOnly.FromDateTime(use.LeaveBy), Hm(use.LeaveBy), Train(use.Train, table),
-            backup && use.Backup is { } b ? Train(b, table) : null, Hm(use.ArriveBy), Hm(report), change);
+        if (live is null || planned is not null)
+            return new CommuteOutDto(DateOnly.FromDateTime(plan.LeaveBy), Hm(plan.LeaveBy), Train(planned ?? plan.Train, table),
+                backup && plan.Backup is { } pb ? Train(pb, table) : null, Hm(plan.ArriveBy), Hm(report), null);
+        var change = live.Train.Trip.Id != plan.Train.Trip.Id ? $"Your {Hm(plan.Train.ScheduledDeparts)} {plan.Train.Trip.Route} is cancelled." : null;
+        return new CommuteOutDto(DateOnly.FromDateTime(live.LeaveBy), Hm(live.LeaveBy), Train(live.Train, table),
+            backup && live.Backup is { } b ? Train(b, table) : null, Hm(live.ArriveBy), Hm(report), change);
     }
 
     private static TrainDto Train(TrainTime t, Timetable table) => new(

@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using SmoothBudget.Api.Auth;
+using SmoothBudget.Api.Data;
 using SmoothBudget.Core.Flights;
 
 namespace SmoothBudget.Api.Flights;
@@ -41,6 +43,20 @@ public static class FlightsEndpoints
             await f.WeatherAsync(ctx.User.HouseholdId(), id, ct) is { } w ? Results.Ok(w) : Results.NotFound());
         g.MapGet("/legs/{id:guid}/briefing", async (Guid id, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
             await f.BriefingAsync(ctx.User.HouseholdId(), id, ct) is { } b ? Results.Ok(b) : Results.NotFound());
+        // A friend's flight, read-only (DECISIONS.md 465): while they share their flights, its page and plane, from their own data.
+        g.MapGet("/friends/{friendId:guid}/legs/{id:guid}/briefing", async (Guid friendId, Guid id, HttpContext ctx, FlightsService flights, FlightBriefingService f,
+            AppDbContext db, CancellationToken ct) =>
+            await flights.FlightsSharerAsync(ctx.User.HouseholdId(), friendId, ct) is { } sharer && await FriendLegAsync(db, sharer, id, ct)
+                && await f.BriefingAsync(sharer, id, ct) is { } b
+                ? Results.Ok(b with { Flight = b.Flight with { Leg = b.Flight.Leg is { } l ? l with { Ron = null, Watch = null } : null, Later = [] } })
+                : Results.NotFound());
+        g.MapGet("/friends/{friendId:guid}/legs/{id:guid}/position", async (Guid friendId, Guid id, HttpContext ctx, FlightsService flights, FlightLiveService f,
+            AppDbContext db, CancellationToken ct) =>
+            await flights.FlightsSharerAsync(ctx.User.HouseholdId(), friendId, ct) is { } sharer && await FriendLegAsync(db, sharer, id, ct)
+                ? await f.PositionAsync(sharer, id, ct) is { } p ? Results.Ok(p) : Results.NoContent()
+                : Results.NotFound());
+        // The Now section's other cards (DECISIONS.md 465): your flights, friends' trips and flights, and the flights you track.
+        g.MapGet("/now-cards", async (HttpContext ctx, FlightsService f, CancellationToken ct) => Results.Ok(await f.NowCardsAsync(ctx.User.HouseholdId(), ct)));
         g.MapPut("/carriers", async (CarrierRequest req, HttpContext ctx, FlightBriefingService f, CancellationToken ct) =>
             Answer(await f.SetCarrierAsync(ctx.User.HouseholdId(), req, ct)));
         g.MapGet("/phase-settings", async (HttpContext ctx, FlightBriefingService f, CancellationToken ct) => Results.Ok(await f.SettingsAsync(ctx.User.HouseholdId(), ct)));
@@ -193,6 +209,10 @@ public static class FlightsEndpoints
         problem is null ? Results.NoContent()
         : problem == "not found" ? Results.NotFound()
         : Results.Problem(problem, statusCode: StatusCodes.Status400BadRequest);
+
+    /// <summary>A leg a friend shares with you: one of their own (their trips or flights they took), never one they only looked up or track.</summary>
+    private static Task<bool> FriendLegAsync(AppDbContext db, Guid sharer, Guid id, CancellationToken ct) =>
+        db.LegWatches.AnyAsync(w => w.Id == id && w.HouseholdId == sharer && (w.Watch == null || w.Watch == "added"), ct);
 
     private static IResult Answer((PlaceDto? Place, string? Problem) r) =>
         r.Problem is not null ? Results.Problem(r.Problem, statusCode: StatusCodes.Status400BadRequest)

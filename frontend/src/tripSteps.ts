@@ -14,16 +14,18 @@ const shift = (scheduled: string, flown: string) => ((((mins(flown) - mins(sched
 
 /**
  * When a flight leaves and arrives: as flown when the data has it, else as scheduled. The schedule's times are local at
- * each airport, so they come from the server as instants; the phone's own time zone never enters into it.
+ * each airport, so they come from the server as instants; the phone's own time zone never enters into it. A flight is
+ * done once it touches down (DECISIONS.md 465), so an early landing moves the progress line on before the gate.
  */
 export function legTimes(date: string, l: FlightLeg) {
+  const landed = l.flown?.in ?? l.flown?.on
   if (l.departureUtc && l.arrivalUtc) {
     const start = Date.parse(l.departureUtc) + (l.flown?.out ? shift(l.departure, l.flown.out) * MIN : 0)
-    const end = Date.parse(l.arrivalUtc) + (l.flown?.in ? shift(l.arrival, l.flown.in) * MIN : 0)
+    const end = Date.parse(l.arrivalUtc) + (landed ? shift(l.arrival, landed) * MIN : 0)
     return { start, end }
   }
   const start = when(date, l.flown?.out ?? l.departure)
-  let end = when(date, l.flown?.in ?? l.arrival)
+  let end = when(date, landed ?? l.arrival)
   if (end < start) end += 24 * 60 * MIN
   return { start, end }
 }

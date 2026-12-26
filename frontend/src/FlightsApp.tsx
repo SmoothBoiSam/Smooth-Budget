@@ -15,6 +15,7 @@ import {
   type FriendTrip,
   type FriendTrips,
   type NextFlight,
+  type NowCards,
   type NowInfo,
   type OvernightInfo,
   type OvernightInput,
@@ -43,7 +44,8 @@ import { NowSection } from './FlightsNow'
 import { PinHereButton } from './PinHere'
 import { HotelDetails } from './HotelDetails'
 import { hotelInput } from './hotelInput'
-import { useNow, useSaveBriefings } from './legPhases'
+import { useLiveResume, useNow, useSaveBriefings } from './legPhases'
+import { flightCode } from './flightCode'
 import { Foldable, TripRail } from './TripProgress'
 import { legTimes, releaseOf, reportOf, step } from './tripSteps'
 import { useResume } from './offline'
@@ -110,6 +112,7 @@ export default function FlightsApp({ onSignedOut }: { onSignedOut: () => void })
   if (page === 'schedule') return <ScheduleScreen onSignedOut={onSignedOut} />
   if (page === 'settings') return <SettingsScreen onSignedOut={onSignedOut} />
   if (page === 'leg' && a) return <LegScreen key={a} id={a} onSignedOut={onSignedOut} />
+  if (page === 'friendleg' && a && b) return <LegScreen key={`${a}-${b}`} id={b} friend={a} onSignedOut={onSignedOut} />
   return <FlightsHomeScreen onSignedOut={onSignedOut} />
 }
 
@@ -119,13 +122,20 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
   const [home, setHome] = useState<FlightsHome | null>(null)
   const [next, setNext] = useState<NextFlight | null>(null)
   const [now, setNow] = useState<NowInfo | null>(null)
+  const [cards, setCards] = useState<NowCards | null>(null)
   const [error, setError] = useState<string | null>(null)
   const fail = useFail(onSignedOut, setError)
   const load = useCallback(() => {
     flightsApi.next().then(setNext).catch(() => undefined)
     flightsApi.now().then(setNow).catch(() => undefined)
+    flightsApi.nowCards().then(setCards).catch(() => undefined)
     return flightsApi.home().then(setHome).catch(fail)
   }, [fail])
+  // The Now section keeps up by itself (DECISIONS.md 465): every minute while it's in front and online.
+  useEffect(() => {
+    const t = window.setInterval(() => document.visibilityState === 'visible' && navigator.onLine && void load(), 60_000)
+    return () => window.clearInterval(t)
+  }, [load])
   // The briefings for the next flight and the rest of its day stay on the phone, for flights without wifi (L8).
   useSaveBriefings(next)
   useEffect(() => {
@@ -157,7 +167,9 @@ function FlightsHomeScreen({ onSignedOut }: { onSignedOut: () => void }) {
           <Button>Upload a Schedule</Button>
         </a>
       )}
-      {home?.hasSchedule && now && <NowSection now={now} next={next} onChanged={() => void load()} onError={fail} />}
+      {home && now && (home.hasSchedule || (cards && (cards.flights.length > 0 || cards.friends.length > 0 || cards.tracked.length > 0))) && (
+        <NowSection now={now} next={next} cards={cards} onChanged={() => void load()} onError={fail} />
+      )}
       {home?.hasSchedule && now?.state === 'off' && home.leaveMinutes == null && !home.commute && (
         <p className="mt-2 px-1 text-xs text-ink-soft">
           <a href="#/flights/settings" className="font-semibold text-accent">
@@ -381,18 +393,18 @@ function friendStatus(t: FriendTrip): { title: string; line: string } | null {
   const moving = day.find((l) => l.phase === 'out' || l.phase === 'air' || l.phase === 'landed')
   if (moving)
     return moving.phase === 'landed'
-      ? { title: `Just landed in ${moving.destination}`, line: `${moving.flight} from ${moving.origin}` }
+      ? { title: `Just landed in ${moving.destination}`, line: `${flightCode(moving.flight, moving.carrier)} from ${moving.origin}` }
       : {
           title: moving.phase === 'out' ? `Taxiing out of ${moving.origin}` : `In the air to ${moving.destination}`,
-          line: `${moving.flight} ${moving.origin} → ${moving.destination} · lands ${moving.expectedIn ?? moving.arrival}${moving.deadhead ? ' · deadheading' : ''}`,
+          line: `${flightCode(moving.flight, moving.carrier)} ${moving.origin} → ${moving.destination} · lands ${moving.expectedIn ?? moving.arrival}${moving.deadhead ? ' · deadheading' : ''}`,
         }
   const done = day.filter((l) => l.phase === 'in')
   const next = day.find((l) => l.phase !== 'in')
   if (next) {
     const late = next.delayMinutes != null && next.delayMinutes >= 5 ? `, ${next.delayMinutes} min late` : ''
     return done.length > 0
-      ? { title: `On a turn in ${next.origin}`, line: `Next: ${next.flight} to ${next.destination} at ${next.departure}${late}` }
-      : { title: `Flying today from ${next.origin}`, line: `First: ${next.flight} to ${next.destination} at ${next.departure}${late}` }
+      ? { title: `On a turn in ${next.origin}`, line: `Next: ${flightCode(next.flight, next.carrier)} to ${next.destination} at ${next.departure}${late}` }
+      : { title: `Flying today from ${next.origin}`, line: `First: ${flightCode(next.flight, next.carrier)} to ${next.destination} at ${next.departure}${late}` }
   }
   return day.length > 0 ? { title: 'Done flying today', line: `Last in to ${day[day.length - 1].destination}` } : null
 }
@@ -519,7 +531,7 @@ function FriendsTripsScreen({ onSignedOut }: { onSignedOut: () => void }) {
               <Row
                 key={`${f.friendId}-${l.date}-${l.flight}`}
                 icon={<span className="flex size-7 items-center justify-center"><FriendDot color={color.get(f.friendId)!} /></span>}
-                label={<span className="font-semibold">{f.name} · {l.flight} {l.origin} → {l.destination}</span>}
+                label={<span className="font-semibold">{f.name} · {flightCode(l.flight, l.carrier)} {l.origin} → {l.destination}</span>}
                 hint={[shortDay(l.date), `${l.departure}–${l.arrival}`, l.cancelled ? 'Cancelled' : l.phase === 'air' ? 'In the air' : l.phase === 'in' ? 'Arrived' : l.delayMinutes && l.delayMinutes >= 5 ? `${l.delayMinutes} min late` : null].filter(Boolean).join(' · ')}
               />
             ))}
@@ -547,8 +559,8 @@ function LegRow({ leg, next, after = false, done = false, wait = false }: { leg:
   const swap = turn != null && !!tail && !!tailOf(next!) && tail !== tailOf(next!)
   return (
     <li className={`relative flex items-start gap-3 px-5 text-sm ${after ? 'pt-6' : 'pt-3.5'} ${turn != null ? 'pb-6' : 'pb-3.5'} ${done ? 'opacity-50' : ''}`} {...step(done, wait)}>
-      {f && <a href={`#/flights/leg/${f.id}`} className="absolute inset-0" aria-label={`Flight ${leg.flight}: live details`} />}
-      <span className="w-12 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-soft">{leg.flight}</span>
+      {f && <a href={`#/flights/leg/${f.id}`} className="absolute inset-0" aria-label={`Flight ${flightCode(leg.flight, f.carrier)}: live details`} />}
+      <span className="w-14 shrink-0 pt-0.5 text-xs font-semibold tabular-nums text-ink-soft">{flightCode(leg.flight, f?.carrier)}</span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 font-semibold">
           {leg.origin} → {leg.destination}
@@ -576,7 +588,7 @@ function LegRow({ leg, next, after = false, done = false, wait = false }: { leg:
           </span>
         )}
         {f?.ron && f.ron !== 'no' && (
-          <span className="mt-1 inline-block rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-bold text-gold-ink">{f.ron === 'yes' ? 'RON' : 'RON likely'}</span>
+          <span className="mt-1 inline-block rounded-full bg-gold/20 px-2 py-0.5 text-[10px] font-bold text-gold-ink">RON</span>
         )}
       </span>
       {turn != null && (
@@ -639,6 +651,15 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
   useEffect(() => {
     void load()
   }, [load])
+  // While the trip is on, its flights' times as flown every minute (DECISIONS.md 465), so the progress line moves on when a
+  // flight lands, early or late, without opening the page again; and at once when the app comes back.
+  const on = trip?.trip.status === 'now'
+  useEffect(() => {
+    if (!on) return
+    const t = window.setInterval(() => document.visibilityState === 'visible' && navigator.onLine && void load(), 60_000)
+    return () => window.clearInterval(t)
+  }, [on, load])
+  useLiveResume(load)
   const [picking, setPicking] = useState(false)
   const [saving, setSaving] = useState(false)
   const now = useNow(30_000)
@@ -1666,8 +1687,8 @@ function StatsScreen({ onSignedOut }: { onSignedOut: () => void }) {
           <Section title="Records">
             <div className="-mx-5">
             <Rows>
-              {s.longest && <Row label="Longest Flight" hint={`${s.longest.flight} · ${shortDay(s.longest.date)}`} value={`${s.longest.origin}–${s.longest.destination} · ${s.longest.miles} mi`} />}
-              {s.shortest && <Row label="Shortest Flight" hint={`${s.shortest.flight} · ${shortDay(s.shortest.date)}`} value={`${s.shortest.origin}–${s.shortest.destination} · ${s.shortest.miles} mi`} />}
+              {s.longest && <Row label="Longest Flight" hint={`${flightCode(s.longest.flight)} · ${shortDay(s.longest.date)}`} value={`${s.longest.origin}–${s.longest.destination} · ${s.longest.miles} mi`} />}
+              {s.shortest && <Row label="Shortest Flight" hint={`${flightCode(s.shortest.flight)} · ${shortDay(s.shortest.date)}`} value={`${s.shortest.origin}–${s.shortest.destination} · ${s.shortest.miles} mi`} />}
               {s.longestDuty && <Row label="Longest Duty Day" hint={`Trip ${s.longestDuty.code} · ${shortDay(s.longestDuty.date)}`} value={hm(s.longestDuty.dutyMinutes)} />}
             </Rows>
             </div>

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SmoothBudget.Api.Auth;
 using SmoothBudget.Api.Flights;
@@ -177,8 +178,8 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
     [Fact]
     public async Task The_RON_reminder_comes_once_at_about_top_of_descent()
     {
-        // 1103 lands in YQR at 03:30Z, late and away from base: "RON likely". Top of descent is 03:30 less 8 minutes of taxi
-        // and 25 of descent: 02:57Z.
+        // 1103 lands in YQR at 03:30Z, and the day's data says the plane stays (nothing is guessed: DECISIONS.md 465). Top of
+        // descent is 03:30 less 8 minutes of taxi and 25 of descent: 02:57Z.
         var (_, household, endpoint) = await UserAsync(new DateTimeOffset(2027, 2, 5, 2, 30, 0, TimeSpan.Zero));
         async Task RunAsync()
         {
@@ -189,11 +190,17 @@ public class LiveServiceApiTests(TestApp app) : IClassFixture<TestApp>
 
         await RunAsync();
         Assert.Empty(Ron());
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SmoothBudget.Api.Data.AppDbContext>();
+            (await db.LegWatches.SingleAsync(w => w.HouseholdId == household && w.Flight == "1103")).Ron = "yes";
+            await db.SaveChangesAsync();
+        }
         app.Clock.SetUtcNow(new DateTimeOffset(2027, 2, 5, 3, 0, 0, TimeSpan.Zero));
         await RunAsync();
         await RunAsync();
         var push = Assert.Single(Ron());
         Assert.Equal("RON prep", push.Title);
-        Assert.Equal("Top of descent into YQR: the plane likely stays the night. Dump the ice, Lock the liquor, Lock the BOB.", push.Body);
+        Assert.Equal("Top of descent into YQR: the plane stays the night. Dump the ice, Lock the liquor, Lock the BOB.", push.Body);
     }
 }

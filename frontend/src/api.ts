@@ -2230,8 +2230,19 @@ export type FlightLeg = {
   departureUtc?: string | null
   arrivalUtc?: string | null
 }
-export type LegFlown = { id: string; tail: string | null; tailFrom: string | null; out: string | null; in: string | null; ron: RonState | null; aircraft?: string | null }
-export type RonState = 'yes' | 'no' | 'likely'
+/** on: touchdown, before the gate; carrier: the airline it's sold as (DECISIONS.md 465). */
+export type LegFlown = {
+  id: string
+  tail: string | null
+  tailFrom: string | null
+  out: string | null
+  in: string | null
+  ron: RonState | null
+  aircraft?: string | null
+  on?: string | null
+  carrier?: string | null
+}
+export type RonState = 'yes' | 'no'
 export type InboundInfo = {
   flight: string | null
   from: string | null
@@ -2418,6 +2429,10 @@ export type FriendLeg = {
   delayMinutes: number | null
   expectedIn: string | null
   cancelled: boolean
+  /** The airline it's sold as, for its code (DECISIONS.md 465). */
+  carrier?: string
+  /** Their watched leg, for its read-only page, when their live data follows it. */
+  id?: string | null
 }
 export type FriendTrip = {
   key: string
@@ -2545,7 +2560,30 @@ export type NowInfo = {
   night: NowNight | null
   done: NowDone | null
   reportUtc: string | null
+  /** The trip's progress line, left to right (DECISIONS.md 465). */
+  steps?: TripStep[] | null
+  /** With commute: out to the trip, or home after its last flight. */
+  commuteLeg?: 'out' | 'home' | null
 }
+export type TripStep = { kind: 'commute' | 'flight' | 'overnight'; label: string; startUtc: string; endUtc: string; done: boolean }
+/** A friend's card (DECISIONS.md 465): their trip now (flight, overnight, summary; "trip" without their flights) or a flight of theirs. */
+export type FriendNow = {
+  friendId: string
+  name: string
+  kind: 'trip' | 'flight'
+  state: 'flight' | 'overnight' | 'summary' | 'trip'
+  firstDay: string
+  lastDay: string
+  aircraft: string | null
+  steps: TripStep[]
+  leg: LegLive | null
+  overnightCity: string | null
+  nextFlightUtc: string | null
+  nextFlight: string | null
+  done: { flights: number; blockMinutes: number; tafbMinutes: number; nights: number } | null
+  endUtc: string | null
+}
+export type NowCards = { flights: LegLive[]; friends: FriendNow[]; tracked: LegLive[] }
 export type FlightsHome = {
   hasSchedule: boolean
   now: TripSummary | null
@@ -2729,8 +2767,11 @@ export const flightsApi = {
   setHolding: (id: string, minutes: number | null) => request<void>('PUT', `/flights/legs/${id}/holding`, { minutes }),
   setChecked: (id: string, checked: string[]) => request<void>('PUT', `/flights/legs/${id}/checklist`, { checked }),
   liveSettings: () => request<LiveSettings>('GET', '/flights/live-settings'),
-  saveLiveSettings: (s: { operatorCode: string | null; ronChecklist: string[]; ronAfterHour: number }) => request<void>('PUT', '/flights/live-settings', s),
+  saveLiveSettings: (s: { operatorCode: string | null; ronChecklist: string[] }) => request<void>('PUT', '/flights/live-settings', s),
   briefing: (id: string) => request<Briefing>('GET', `/flights/legs/${id}/briefing`),
+  friendBriefing: (friendId: string, id: string) => request<Briefing>('GET', `/flights/friends/${friendId}/legs/${id}/briefing`),
+  friendPosition: (friendId: string, id: string) => request<PlanePosition | undefined>('GET', `/flights/friends/${friendId}/legs/${id}/position`),
+  nowCards: () => request<NowCards>('GET', '/flights/now-cards'),
   weather: (id: string) => request<LegWeather>('GET', `/flights/legs/${id}/weather`),
   setCarrier: (flight: string, carrier: string | null) => request<void>('PUT', '/flights/carriers', { flight, carrier }),
   phaseSettings: () => request<PhaseSettings>('GET', '/flights/phase-settings'),

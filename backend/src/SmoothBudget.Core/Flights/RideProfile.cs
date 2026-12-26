@@ -1,7 +1,9 @@
 namespace SmoothBudget.Core.Flights;
 
 /// <summary>A turbulence or thunderstorm area for the profile: its corners, rating and the levels it covers (feet).</summary>
-public sealed record RideArea(IReadOnlyList<GeoPoint> Area, string Rating, int? LowFeet, int? HighFeet, string Text);
+/// <param name="Broad">A broad forecast over a big area (a G-AIRMET): it counts one step lighter unless a pilot report agrees
+/// (DECISIONS.md 465).</param>
+public sealed record RideArea(IReadOnlyList<GeoPoint> Area, string Rating, int? LowFeet, int? HighFeet, string Text, bool Broad = false);
 
 /// <summary>A pilot report for the profile: where, how rough, at what altitude (feet) and what it said.</summary>
 /// <param name="SeenUtc">When the pilot reported it: the graph fades it as it ages.</param>
@@ -34,6 +36,22 @@ public static class RideProfile
     public const int ReportFeet = 4000;
     /// <summary>An area counts for a slice within this many nautical miles of its edge.</summary>
     public const double AreaNm = 20;
+    /// <summary>A pilot report this recent, in or near a broad forecast area and at its levels, confirms it at full weight.</summary>
+    public static readonly TimeSpan ConfirmWithin = TimeSpan.FromHours(2);
+
+    /// <summary>
+    /// What a broad forecast area counts as for the ride (DECISIONS.md 465): one step lighter (moderate as light, light as
+    /// nothing), unless a recent pilot report in or near it, at its levels, is as rough. Most flights through them are smooth.
+    /// </summary>
+    public static string? Weight(RideArea a, IReadOnlyList<RideReportPoint> reports, DateTime? nowUtc)
+    {
+        if (!a.Broad) return a.Rating;
+        var confirmed = reports.Any(r => r.Feet is { } f && f >= (a.LowFeet ?? 0) - ReportFeet && f <= (a.HighFeet ?? 45_000) + ReportFeet
+            && (nowUtc is null || r.SeenUtc is null || nowUtc.Value - r.SeenUtc.Value <= ConfirmWithin)
+            && FlightWeather.Rank(r.Rating) >= FlightWeather.Rank(a.Rating)
+            && (FlightWeather.Inside(a.Area, r.At) || a.Area.Any(c => FlightWeather.Nm(c, r.At) <= AreaNm)));
+        return confirmed ? a.Rating : a.Rating == "moderate" ? "light" : null;
+    }
 
     /// <summary>
     /// A cruise altitude when none was filed: about what a regional jet flies for the distance (L13). Short hops stay low.
@@ -56,8 +74,9 @@ public static class RideProfile
     /// <param name="descentFraction">The share spent descending.</param>
     /// <param name="path">The filed route's waypoints, from takeoff to landing, when the flight data has them: the graph follows
     /// them instead of the straight line.</param>
+    /// <param name="nowUtc">For how recent a pilot report is when it confirms a broad forecast.</param>
     public static RideProfileResult Build(GeoPoint from, GeoPoint to, int? filedFeet, double climbFraction, double descentFraction,
-        IReadOnlyList<RideArea> areas, IReadOnlyList<RideReportPoint> reports, IReadOnlyList<GeoPoint>? path = null)
+        IReadOnlyList<RideArea> areas, IReadOnlyList<RideReportPoint> reports, IReadOnlyList<GeoPoint>? path = null, DateTime? nowUtc = null)
     {
         var nm = FlightWeather.Nm(from, to);
         var cruise = filedFeet is > 1000 and < 50_000 ? filedFeet.Value : EstimatedCruise(nm);
@@ -77,6 +96,7 @@ public static class RideProfile
 
         // Areas along the route, at their levels: where along the route a point of it is inside or near the area.
         var bands = new List<RideBand>();
+        var weights = new List<string?>();
         foreach (var a in areas.Where(a => a.Area.Count >= 3))
         {
             var hits = Enumerable.Range(0, route.Count)
@@ -84,6 +104,7 @@ public static class RideProfile
             if (hits.Count == 0) continue;
             var span = Math.Max(1, route.Count - 1);
             bands.Add(new RideBand((double)hits.Min() / span, (double)hits.Max() / span, a.LowFeet ?? 0, a.HighFeet ?? 45_000, a.Rating, a.Text));
+            weights.Add(Weight(a, reports, nowUtc));
         }
         // Reports near the route, placed where they are along it and at their altitude.
         var points = reports.Where(r => r.Feet is not null && FlightWeather.FromRoute(r.At, route) <= ReportNm)
@@ -95,8 +116,10 @@ public static class RideProfile
             var along = (i + 0.5) / SliceCount;
             var feet = PlannedFeet(along, cruise, climb, descent);
             var at = PointAt(along);
-            var rating = bands.Where(b => along >= b.From - 0.5 / SliceCount && along <= b.To + 0.5 / SliceCount && feet >= b.LowFeet && feet <= b.HighFeet)
-                .Select(b => b.Rating)
+            // Each band at its weight: a broad forecast counts one step lighter unless a report agrees.
+            var rating = bands.Select((b, k) => (b, w: weights[k]))
+                .Where(x => x.w is not null && along >= x.b.From - 0.5 / SliceCount && along <= x.b.To + 0.5 / SliceCount && feet >= x.b.LowFeet && feet <= x.b.HighFeet)
+                .Select(x => x.w!)
                 .Concat(reports.Where(r => r.Feet is { } f && Math.Abs(f - feet) <= ReportFeet && FlightWeather.Nm(r.At, at) <= ReportNm).Select(r => r.Rating))
                 .MaxBy(FlightWeather.Rank) ?? "smooth";
             slices.Add(new RideSlice(along, feet, rating));
@@ -115,7 +138,7 @@ public static class RideProfile
         if (bandsHit > 0) from.Add($"{bandsHit} turbulence {(bandsHit == 1 ? "forecast" : "forecasts")} at your levels");
         var rough = slices.Where(s => s.Rating == worst && worst != "smooth").ToList();
         var where = rough.Count == 0 ? "" : rough.All(s => s.Feet < cruise) ? (rough[0].Along < 0.5 ? " in the climb" : " in the descent") : rough.Any(s => s.Feet == cruise) ? " at cruise" : "";
-        var head = worst switch { "moderate" => $"Moderate or worse{where}", "light" => $"Light chop{where}", _ => "Smooth" };
+        var head = worst switch { "moderate" => $"Moderate{where}", "light" => $"Light{where}", _ => "Smooth" };
         return from.Count == 0 ? $"{head}: nothing reported or forecast near your route and altitude." : $"{head}, from {string.Join(" and ", from)}.";
     }
 

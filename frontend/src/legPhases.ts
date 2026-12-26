@@ -118,6 +118,8 @@ export type LiveFlight = {
   along: number | null
   /** The plane is seen in the air right now. */
   airborne: boolean
+  /** In the air with no fresh position: where it is (along, and the plane on the map) is a guess from the times (DECISIONS.md 465). */
+  estimated: boolean
 }
 
 const FRESH_POS_MS = 3 * MIN
@@ -130,16 +132,22 @@ export const isAirborne = (p: PlanePosition | null, now: number) =>
  * The live flight as one picture (L13): the step it's in, the next one and when, how high and how far along. The map, the
  * phase card and the altitude graph all read this, so they move together. The plane's altitude and climb, when the feed
  * has them, decide the step in the air; without them, the timers do.
+ *
+ * `assume` (offline, or the data hasn't come in yet): the clock moves the flight on from the last update, so the phase
+ * keeps going through takeoff, cruise and landing by the expected times (DECISIONS.md 465).
  */
-export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now: number, cruiseFeet?: number | null): LiveFlight {
+export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now: number, cruiseFeet?: number | null, assume = false): LiveFlight {
   const phases = phasesOf(l, t)
   const P = (id: PhaseId) => phases.find((p) => p.id === id)!
   const off = P('climb').start
   const on = P('taxiIn').start
   const gate = P('taxiIn').end
   const descentAt = P('descent').start
-  // The server's latest phase: the position's when it's further along (it saw a takeoff or landing first).
-  const phase = pos?.phase && ORDER.indexOf(pos.phase) > ORDER.indexOf(l.phase) ? pos.phase : l.phase
+  // The server's latest phase: the position's when it's further along (it saw a takeoff or landing first); with `assume`,
+  // the clock's when that's further along still.
+  const known = pos?.phase && ORDER.indexOf(pos.phase) > ORDER.indexOf(l.phase) ? pos.phase : l.phase
+  const byClock: LegLive['phase'] = now >= gate ? 'in' : now >= on ? 'landed' : now >= off ? 'air' : now >= P('taxiOut').start ? 'out' : 'before'
+  const phase = assume && !l.cancelled && ORDER.indexOf(byClock) > ORDER.indexOf(known) ? byClock : known
   // Only once this flight has left the gate: before that, the tail is flying the one before it.
   const airborne = (phase === 'out' || phase === 'air') && isAirborne(pos, now)
   const fresh = !!pos && pos.source !== 'trail' && now - Date.parse(pos.seenUtc) < FRESH_POS_MS
@@ -199,7 +207,9 @@ export function liveFlight(l: LegLive, t: Timing, pos: PlanePosition | null, now
     }
   }
   const along = inAir && !landed ? Math.max(0, Math.min(1, (now - off) / Math.max(MIN, on - off))) : null
-  return { step, next: nextOf(), phases, feet, along, airborne }
+  // A guess while it flies with nothing fresh: no altitude from an old position (the graph uses the plan there).
+  const estimated = along != null && !fresh
+  return { step, next: nextOf(), phases, feet: estimated ? null : feet, along, airborne, estimated }
 }
 
 // ---------------------------------------------------------------- the plane's position, shared
@@ -208,13 +218,16 @@ type PosEntry = { pos: PlanePosition | null; listeners: Set<(p: PlanePosition | 
 const positions = new Map<string, PosEntry>()
 const POS_EVERY_MS = 30_000
 
+/** A friend's flight's key for its plane and its kept briefing (DECISIONS.md 465): their friend id and the leg. */
+export const friendKey = (friendId: string, legId: string) => `f:${friendId}:${legId}`
+
 function askPosition(id: string) {
   const e = positions.get(id)
   if (!e || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return
   if (Date.now() - e.asked < 5_000) return
   e.asked = Date.now()
-  flightsApi
-    .position(id)
+  const [, friend, leg] = id.startsWith('f:') ? id.split(':') : []
+  ;(friend ? flightsApi.friendPosition(friend, leg) : flightsApi.position(id))
     .then((p) => {
       e.pos = p ?? null
       e.listeners.forEach((f) => f(e.pos))

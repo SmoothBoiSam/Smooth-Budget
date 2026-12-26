@@ -8,6 +8,7 @@ import { saved, useOnline, useResume } from './offline'
 import { BackPill, Card, Chevron, Loading, Remember, Notice, Row, Rows, Section } from './ui'
 import { HOME_BACK, usePageTitle } from './nav'
 import { AppTasks } from './AppTasks'
+import { tasksChanged } from './taskEvents'
 
 /**
  * How Left to Spend looks (DECISIONS.md 188): green with plenty left, yellow once it's getting low (under 40% of the
@@ -101,6 +102,7 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
     setSyncing(true)
     await plaidApi.syncAll().catch(() => undefined) // a failed sync shows up in summary.sync
     await load()
+    tasksChanged()
     setSyncing(false)
   }
 
@@ -142,12 +144,15 @@ export default function BudgetHome({ me, onSignedOut }: { me: Me; onSignedOut: (
         plaidApi
           .syncAll()
           .then(() => load())
+          .then(tasksChanged)
           .catch(() => {})
       }, 30_000)
     } catch (e) {
       setBankNote(e instanceof Error ? e.message : 'Couldn’t reach your banks.')
     }
     await load()
+    // New transactions to review show in the task bubble at the top at once (DECISIONS.md 465).
+    tasksChanged()
     setSyncing(false)
   }
 

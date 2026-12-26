@@ -188,9 +188,9 @@ public sealed partial class FlightBriefingService(AppDbContext db, TimeProvider 
         var air = Math.Max(10, (on - off).TotalMinutes);
         static IReadOnlyList<GeoPoint> Polygon(IReadOnlyList<double[]> a) => a.Select(p => new GeoPoint(p[1], p[0])).ToList();
         var r = RideProfile.Build(new(from.Lat, from.Lon), new(to.Lat, to.Lon), w.FiledFeet, timing.Climb / air, timing.Descent / air,
-            weather.Areas.Where(a => a.Hazard is "turbulence" or "thunderstorms").Select(a => new RideArea(Polygon(a.Area), a.Rating, a.LowFeet, a.HighFeet, a.Text)).ToList(),
+            weather.Areas.Where(a => a.Hazard is "turbulence" or "thunderstorms").Select(a => new RideArea(Polygon(a.Area), a.Rating, a.LowFeet, a.HighFeet, a.Text, a.Kind == "G-AIRMET")).ToList(),
             weather.Reports.Select(x => new RideReportPoint(new(x.Lat, x.Lon), x.Rating, x.Feet, x.Raw, x.SeenUtc)).ToList(),
-            route?.Select(p => new GeoPoint(p[0], p[1])).ToList());
+            route?.Select(p => new GeoPoint(p[0], p[1])).ToList(), clock.GetUtcNow().UtcDateTime);
         var track = await db.LegTrackPoints.AsNoTracking().Where(x => x.LegWatchId == w.Id).OrderBy(x => x.SeenUtc)
             .Select(x => new TrackPointDto(x.SeenUtc, x.AltitudeFeet)).ToListAsync(ct);
         return new ProfileDto(r.CruiseFeet, r.CruiseFiled, r.Slices, r.Bands, r.Points, r.Rating, r.Why, off, on, track);

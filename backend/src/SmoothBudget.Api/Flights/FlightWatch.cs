@@ -111,8 +111,26 @@ public sealed class FlightWatchService(
 
     // ---------------------------------------------------------------- the legs, from the schedule
 
+    // Two requests at once (the Now section and the flight it shows) could make the same leg's row twice: one at a time per
+    // household (DECISIONS.md 465).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> SyncGates = new();
+
     /// <summary>Makes a row for each flown leg from yesterday to 3 days out, and drops ones the schedule no longer has (unless flown).</summary>
     public async Task<List<LegWatch>> SyncAsync(Guid householdId, CancellationToken ct)
+    {
+        var gate = SyncGates.GetOrAdd(householdId, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct);
+        try
+        {
+            return await SyncOnceAsync(householdId, ct);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<List<LegWatch>> SyncOnceAsync(Guid householdId, CancellationToken ct)
     {
         var home = await HomeZoneAsync(householdId, ct);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -221,22 +239,20 @@ public sealed class FlightWatchService(
     public static DateTime TopOfDescent(LegWatch w, FlightSettings? s, TimeZoneInfo home) =>
         (w.ActualOnUtc ?? w.EstimatedOnUtc ?? ArrivalUtc(w, home).AddMinutes(-(s?.TaxiInMinutes ?? 8))).AddMinutes(-(s?.DescentMinutes ?? 25));
 
-    /// <summary>The plane stays the night, by your mark, the data or the guess (L8).</summary>
-    public static string? RonState(LegWatch w, FlightSettings? s) =>
-        w.RonMark ?? w.Ron ?? (RonLikely(w, s?.RonAfterHour ?? 20) ? "likely" : null);
+    /// <summary>The plane stays the night, by your mark or the day's data (L8); nothing is guessed before then (DECISIONS.md 465).</summary>
+    public static string? RonState(LegWatch w, FlightSettings? s) => w.RonMark ?? w.Ron;
 
     /// <summary>Once, from about top of descent until it lands, on a day's last leg where the plane stays (DECISIONS.md 414).</summary>
     public static bool RonReminderDue(LegWatch w, FlightSettings? s, TimeZoneInfo home, DateTime now) =>
         w.LastOfDay && !w.Cancelled && !w.Deadhead && w.RonRemindedUtc is null && w.ActualOnUtc is null && w.ActualInUtc is null
-        && RonState(w, s) is "yes" or "likely" && (w.ActualOutUtc is not null || now >= DepartureUtc(w, home).AddMinutes(10))
+        && RonState(w, s) == "yes" && (w.ActualOutUtc is not null || now >= DepartureUtc(w, home).AddMinutes(10))
         && now >= TopOfDescent(w, s, home) && now <= ArrivalUtc(w, home).AddMinutes(30);
 
     private Task RonReminderAsync(LegWatch w, FlightSettings? s, CancellationToken ct)
     {
         var list = (IReadOnlyList<string>?)s?.RonChecklist ?? DefaultChecklist;
-        var likely = RonState(w, s) == "likely";
         return notes.SendEventAsync(w.HouseholdId, "ron", $"ron:{w.Id}", new PushMessage("RON prep",
-            $"Top of descent into {w.Destination}: the plane {(likely ? "likely stays" : "stays")} the night.{(list.Count > 0 ? " " + string.Join(", ", list) + "." : "")}",
+            $"Top of descent into {w.Destination}: the plane stays the night.{(list.Count > 0 ? " " + string.Join(", ", list) + "." : "")}",
             $"#/flights/leg/{w.Id}", "ron"), ct);
     }
 
@@ -356,6 +372,7 @@ public sealed class FlightWatchService(
         (w.GateDestination, w.TerminalDestination) = (G(f.GateDestination) ?? w.GateDestination, G(f.TerminalDestination) ?? w.TerminalDestination);
         // The filed cruise altitude, in hundreds of feet (L13).
         if (f.FiledAltitude is > 10 and < 500) w.FiledFeet = f.FiledAltitude.Value * 100;
+        if (FlightCodes.SoldAs(f.CodesharesIata, w.Flight) is { } sold) w.SoldAs = sold;
     }
 
     private async Task InboundAsync(LegWatch w, FaFlight f, TimeZoneInfo home, CancellationToken ct)
@@ -405,8 +422,9 @@ public sealed class FlightWatchService(
         && now <= ArrivalUtc(w, home).AddHours(3);
 
     /// <summary>
-    /// Does the plane stay the night (DECISIONS.md 412)? From its next flight out of where you land: the next calendar day
-    /// there, after 4 hours or more on the ground, is a yes. Asked up to 3 times, 2 hours apart, near the end of the day.
+    /// Does the plane stay the night (DECISIONS.md 412, 465)? From its next flight out of where you land: leaving on a later
+    /// day there than the duty day itself, after 4 hours or more on the ground, is a yes. The duty day, not the landing, so a
+    /// late flight landing after midnight still counts as that day's. Asked up to 3 times, 2 hours apart, near the end of the day.
     /// </summary>
     private async Task RonAsync(LegWatch w, TimeZoneInfo home, DateTime now, CancellationToken ct)
     {
@@ -419,14 +437,12 @@ public sealed class FlightWatchService(
         if (next is null) return;
         var zone = Zone(ZoneAt(w.DestinationZone, w.Destination), home);
         var outUtc = U(next.ScheduledOut)!.Value;
-        var nextDay = DateOnly.FromDateTime(Local(outUtc, zone)) > DateOnly.FromDateTime(Local(arrive, zone));
+        var nextDay = DateOnly.FromDateTime(Local(outUtc, zone)) > w.Date;
         w.Ron = nextDay && outUtc - arrive >= TimeSpan.FromHours(4) ? "yes" : "no";
         w.RonNextFlight = next.IdentIata ?? next.Ident;
         w.RonNextOutUtc = outUtc;
     }
 
-    /// <summary>"RON likely" without data: a day's last leg landing away from base at or after the hour you set.</summary>
-    public static bool RonLikely(LegWatch w, int afterHour) => w.LastOfDay && !w.EndsAtBase && w.Arrival.Hour >= afterHour;
 }
 
 /// <summary>Checks every household's legs each minute, while flight data is set up (DECISIONS.md 412).</summary>
