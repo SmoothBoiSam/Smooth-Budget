@@ -90,11 +90,12 @@ public class FlightsReworkApiTests(TestApp app) : IClassFixture<TestApp>
         var commute = await NowAsync(c);
         Assert.Equal(("commute", 135, "T1001", "out"), (commute.State, commute.MinutesToReport, commute.Trip!.Code, commute.CommuteLeg));
         Assert.Equal(new DateOnly(2027, 2, 4), commute.Day!.Date);
-        // The progress line (DECISIONS.md 465): each flight and overnight in order (no commute set up here), nothing done yet.
+        // The progress line (DECISIONS.md 465, 466): each day's flights as one step and each overnight, in order (no commute
+        // set up here), nothing done yet.
         var steps = commute.Steps!;
-        Assert.Equal(trip.Trip.Legs + trip.Trip.Overnights.Count, steps.Count);
+        Assert.Equal(trip.Days.Count(d => !d.HotelDay && d.Legs.Count > 0) + trip.Trip.Overnights.Count, steps.Count);
         Assert.Equal("flight", steps[0].Kind);
-        Assert.StartsWith("UA", steps[0].Label);
+        Assert.Contains(" · UA", steps[0].Label);
         Assert.Contains(steps, s => s.Kind == "overnight");
         Assert.All(steps, s => Assert.False(s.Done));
 

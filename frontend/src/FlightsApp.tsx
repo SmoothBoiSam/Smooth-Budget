@@ -751,8 +751,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
       {/* The progress line down the right (DECISIONS.md 453): done steps fade, done sections fold. */}
       <TripRail now={now}>
         {t.status !== 'done' && !t.dropped && worked[0] && (
-          <Foldable done={now >= reportOf(worked[0])} title="Commute">
-            <div {...step(now >= reportOf(worked[0]))}>
+          <Foldable done={now >= reportOf(worked[0])} title="Commute" kind="commute">
+            <div {...step(now >= reportOf(worked[0]), false, 'commute')}>
               <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="out" />
             </div>
           </Foldable>
@@ -768,8 +768,8 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
                 <TripDayCard day={d} isToday={d.date === today} now={now} />
               </Foldable>
               {d.overnight && (
-                <Foldable done={nightDone} title={`Overnight · ${d.overnight.city ?? d.overnight.airport}`}>
-                  <div {...step(nightDone)}>
+                <Foldable done={nightDone} title={`Overnight · ${d.overnight.city ?? d.overnight.airport}`} kind="overnight">
+                  <div {...step(nightDone, false, 'overnight')}>
                     <OvernightCard night={d.overnight} until={until} />
                   </div>
                 </Foldable>
@@ -779,7 +779,7 @@ function TripScreen({ year, month, tripKey, onSignedOut }: { year: number; month
         })}
 
         {t.status !== 'done' && !t.dropped && worked.length > 0 && (
-          <div {...step(now >= releaseOf(worked[worked.length - 1]) + 90 * 60_000)}>
+          <div {...step(now >= releaseOf(worked[worked.length - 1]) + 90 * 60_000, false, 'commute')}>
             <CommuteCard year={t.year} month={t.month} tripKey={t.key} part="home" />
           </div>
         )}

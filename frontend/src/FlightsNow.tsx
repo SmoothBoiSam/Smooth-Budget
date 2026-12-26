@@ -11,6 +11,7 @@ import FlightsMap, { type MapPin, type Spot } from './FlightsMap'
 import { formatCents } from './format'
 import { clock, countdown, friendKey, liveFlight, STEP, untilText, useNow, usePlanePosition, type LiveFlight } from './legPhases'
 import { FlightSides } from './NextFlight'
+import { StepStop } from './stepIcons'
 import { saved, useOnline } from './offline'
 import { fieldCls } from './pets'
 import { Button, Card, Loading, SectionTitle } from './ui'
@@ -168,7 +169,10 @@ function LayoverCard({ night, now, onChanged, onError }: { night: NowNight; now:
       </div>
       {pins.length > 0 && (
         <div className="mt-3">
-          <FlightsMap pins={pins} bleed height={220} label={`Map of ${night.hotel ?? night.airport}`} />
+          {/* Edge to edge of the card, inside it (its padding is 16 px). */}
+          <div className="-mx-4">
+            <FlightsMap pins={pins} flush height={220} label={`Map of ${night.hotel ?? night.airport}`} />
+          </div>
         </div>
       )}
       <div className="mt-3 px-1">
@@ -254,89 +258,25 @@ function DoneBody({ now: n }: { now: NowInfo }) {
 
 // ---------------------------------------------------------------- the progress line, left to right
 
-const KIND_SIZE = { big: 26, small: 16 }
-
-function StepIcon({ kind, size }: { kind: TripStep['kind']; size: number }) {
-  if (kind === 'flight')
-    return (
-      <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-        <path
-          transform="rotate(90 12 12)"
-          d="M12 2c.8 0 1.4.7 1.4 1.6v5.3l7.6 4.6v2l-7.6-2.4v4.6l2.2 1.7v1.6L12 20l-3.6 1v-1.6l2.2-1.7v-4.6L3 15.5v-2l7.6-4.6V3.6C10.6 2.7 11.2 2 12 2z"
-          fill="currentColor"
-        />
-      </svg>
-    )
-  if (kind === 'overnight')
-    return (
-      <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 6v13M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6" />
-        <circle cx="7" cy="11.5" r="1.8" fill="currentColor" stroke="none" />
-      </svg>
-    )
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="5" y="3" width="14" height="14" rx="3" />
-      <path d="M5 11h14M9 21l1.5-4M15 21l-1.5-4" />
-      <circle cx="9" cy="14" r="0.6" fill="currentColor" />
-      <circle cx="15" cy="14" r="0.6" fill="currentColor" />
-    </svg>
-  )
-}
-
-type LineItem = { step: TripStep; dot: boolean; done: boolean }
-
-/** More than 16 steps don't fit across a phone: each finished day shrinks to one small dot (DECISIONS.md 465). */
-function lineItems(steps: TripStep[]): LineItem[] {
-  const all = steps.map((step) => ({ step, dot: false, done: step.done }))
-  if (all.length <= 16) return all
-  const out: LineItem[] = []
-  let day: LineItem[] = []
-  for (const x of all) {
-    if (!x.done) {
-      if (day.length) out.push({ step: day[day.length - 1].step, dot: true, done: true })
-      day = []
-      out.push(x)
-      continue
-    }
-    day.push(x)
-    if (x.step.kind === 'overnight') {
-      out.push({ step: x.step, dot: true, done: true })
-      day = []
-    }
-  }
-  if (day.length) out.push({ step: day[day.length - 1].step, dot: true, done: true })
-  return out
-}
-
 /**
- * The trip's progress line (DECISIONS.md 465): dotted from left to right, an icon at each step (a train for a commute, a plane
- * for a flight, a bed for an overnight). The step you're on is green and larger; behind it the line is solid green.
+ * The trip's progress line (DECISIONS.md 465, 466): dotted from left to right, an icon at each step (a train for a commute,
+ * a plane for a day's flights, a bed for an overnight). The step you're on is green and larger; behind it the line is solid
+ * green.
  */
 function TripLine({ steps }: { steps: TripStep[] }) {
-  const items = lineItems(steps)
-  const at = items.findIndex((x) => !x.done)
-  const current = at === -1 ? items.length - 1 : at
-  const share = items.length > 1 ? (current / (items.length - 1)) * 100 : 0
+  const at = steps.findIndex((x) => !x.done)
+  const current = at === -1 ? steps.length - 1 : at
+  const share = steps.length > 1 ? current / (steps.length - 1) : 0
   return (
-    <div className="relative mt-4 h-8" role="img" aria-label={`Trip progress: ${items[current]?.step.label ?? ''}`}>
+    <div className="relative mt-4 h-8" role="img" aria-label={`Trip progress: ${steps[current]?.label ?? ''}`}>
       <span aria-hidden className="absolute inset-x-2 top-1/2 border-t-2 border-dotted border-ink/25" />
-      <span aria-hidden className="absolute left-2 top-1/2 h-0.5 -translate-y-px bg-good" style={{ width: `calc((100% - 1rem) * ${share / 100})` }} />
+      <span aria-hidden className="absolute left-2 top-1/2 h-0.5 -translate-y-px bg-good" style={{ width: `calc((100% - 1rem) * ${share})` }} />
       <span className="absolute inset-x-0 top-0 flex h-8 items-center justify-between">
-        {items.map((x, i) => {
-          const now = i === current && at !== -1
-          if (x.dot) return <span key={i} title={x.step.label} className="relative size-2 rounded-full bg-good" />
-          const size = now ? KIND_SIZE.big : KIND_SIZE.small
-          return (
-            <span
-              key={i}
-              title={x.step.label}
-              className={`relative flex items-center justify-center rounded-full ${now ? 'size-8 bg-good text-white' : x.done ? 'size-5 bg-surface text-good' : 'size-5 bg-surface text-ink-faint'}`}
-            >
-              <StepIcon kind={x.step.kind} size={now ? size - 8 : size - 2} />
-            </span>
-          )
-        })}
+        {steps.map((x, i) => (
+          <span key={i} title={x.label}>
+            <StepStop kind={x.kind} now={i === current && at !== -1} done={x.done} />
+          </span>
+        ))}
       </span>
     </div>
   )

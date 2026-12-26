@@ -222,7 +222,7 @@ public sealed partial class FlightsService
         return new TripWindow(t, days, DayBefore(t, zone), commuteEnd, nightEnds, homeEnd, plan);
     }
 
-    /// <summary>The trip's progress line (DECISIONS.md 465): the commute, each flight, each overnight, the commute home.</summary>
+    /// <summary>The trip's progress line (DECISIONS.md 465, 466): the commute, each day's flights, each overnight, the commute home.</summary>
     private static List<TripStepDto> Steps(TripWindow x, DateTime nowUtc, Dictionary<string, string> carriers, bool commutes = true)
     {
         var steps = new List<TripStepDto>();
@@ -230,9 +230,13 @@ public sealed partial class FlightsService
         for (var i = 0; i < x.Days.Count; i++)
         {
             var d = x.Days[i];
-            foreach (var l in d.Legs)
-                steps.Add(new("flight", $"{FlightCodes.Code(l.Leg.Flight, carriers.GetValueOrDefault(l.Leg.Flight) ?? l.Watch?.SoldAs)} {l.Leg.Origin.ToUpperInvariant()} → {l.Leg.Destination.ToUpperInvariant()}",
-                    l.StartUtc, l.EndUtc, l.Done(nowUtc)));
+            // A day's flights are one step (DECISIONS.md 466): a whole trip's flights don't fit across a phone one by one.
+            if (d.Legs.Count > 0)
+            {
+                var route = string.Join(" → ", d.Legs.Select(l => l.Leg.Origin.ToUpperInvariant()).Append(d.Legs[^1].Leg.Destination.ToUpperInvariant()));
+                var codes = string.Join(", ", d.Legs.Select(l => FlightCodes.Code(l.Leg.Flight, carriers.GetValueOrDefault(l.Leg.Flight) ?? l.Watch?.SoldAs)));
+                steps.Add(new("flight", $"{route} · {codes}", d.Legs[0].StartUtc, d.Legs[^1].EndUtc, d.Legs.All(l => l.Done(nowUtc))));
+            }
             if (i < x.Days.Count - 1)
             {
                 var end = x.NightEndsUtc.Count > i ? x.NightEndsUtc[i] : x.Days[i + 1].ReportUtc;

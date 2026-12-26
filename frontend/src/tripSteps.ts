@@ -41,5 +41,13 @@ export function releaseOf(d: TripDay) {
   return release < report ? release + 24 * 60 * MIN : release
 }
 
-/** The props a step's element carries for the rail: where it is, whether it's done, and whether you're waiting for it (a turn). */
-export const step = (done: boolean, wait = false) => ({ 'data-step': '', 'data-done': done ? '1' : '0', ...(wait ? { 'data-wait': '1' } : {}) })
+/**
+ * The props a step's element carries for the rail: where it is, whether it's done, whether you're waiting for it (a turn),
+ * and its kind, for its icon (DECISIONS.md 466).
+ */
+export const step = (done: boolean, wait = false, kind: 'commute' | 'flight' | 'overnight' = 'flight') => ({
+  'data-step': '',
+  'data-done': done ? '1' : '0',
+  'data-kind': kind,
+  ...(wait ? { 'data-wait': '1' } : {}),
+})

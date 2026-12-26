@@ -236,6 +236,7 @@ export default function FlightsMap({
   radar = false,
   reports = [],
   bleed = false,
+  flush = false,
 }: {
   lines?: MapLine[]
   pins?: MapPin[]
@@ -251,6 +252,8 @@ export default function FlightsMap({
   reports?: MapReport[]
   /** Out of any card and edge to edge on a phone; as wide as the cards on a wider screen (L13). */
   bleed?: boolean
+  /** Inside a card, edge to edge of it: no border or rounding of its own; the card's padding is taken back around it. */
+  flush?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const map = useRef<MapLibreMap | null>(null)
@@ -490,7 +493,12 @@ export default function FlightsMap({
   }, [planeAt, state])
 
   return (
-    <div className={bleed ? 'relative -mx-5 overflow-hidden min-[488px]:mx-0 min-[488px]:rounded-3xl' : 'relative overflow-hidden rounded-3xl neu'} style={{ height }}>
+    <div
+      className={
+        flush ? 'relative overflow-hidden' : bleed ? 'relative -mx-5 overflow-hidden min-[488px]:mx-0 min-[488px]:rounded-3xl' : 'relative overflow-hidden rounded-3xl neu'
+      }
+      style={{ height }}
+    >
       <div ref={box} className="h-full w-full" role="region" aria-label={label} />
       {/* The map data's credit, which its license asks for: small, in a corner. */}
       <span className="pointer-events-none absolute bottom-1 left-2 text-[9px] text-ink-soft/70">
